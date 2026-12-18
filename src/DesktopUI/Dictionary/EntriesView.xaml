@@ -1,0 +1,76 @@
+<UserControl xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="clr-namespace:DesktopUI" x:Class="DesktopUI.EntriesView">
+  <UserControl.Resources>
+    <ResourceDictionary Source="/DesktopUI;component/Styles/System.xaml"/>
+  </UserControl.Resources>
+  <StackPanel>
+    <StackPanel.Style>
+      <Style TargetType="StackPanel">
+        <Setter Property="Visibility" Value="Collapsed"/>
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding Title}" Value="Dictionary">
+            <Setter Property="Visibility" Value="Visible"/>
+          </DataTrigger>
+          <DataTrigger Binding="{Binding Title}" Value="Snippets">
+            <Setter Property="Visibility" Value="Visible"/>
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
+    </StackPanel.Style>
+    <TextBlock Text="{Binding Title}" Style="{StaticResource Heading}"/>
+    <TextBlock Text="Keep a list of preferred spellings, replacements and spoken shortcuts." Style="{StaticResource Hint}"/>
+    <TextBlock Text="Search entries" Style="{StaticResource Label}"/>
+    <TextBox AutomationProperties.Name="Search entries" Text="{Binding Query,UpdateSourceTrigger=PropertyChanged}"/>
+    <WrapPanel>
+      <Button Content="Add entry" Command="{Binding Edit}" Style="{StaticResource Primary}"/>
+      <Button Content="Import JSON" Command="{Binding Run}" CommandParameter="ImportEntries"/>
+      <Button Content="Export JSON" Command="{Binding Run}" CommandParameter="ExportEntries"/>
+    </WrapPanel>
+    <StackPanel Visibility="{Binding Editing,Converter={StaticResource Bool}}">
+      <Border Style="{StaticResource Panel}">
+        <StackPanel>
+          <StackPanel Visibility="{Binding Title,Converter={StaticResource If},ConverterParameter=Dictionary}">
+            <TextBlock Text="Type" Style="{StaticResource Label}"/>
+            <ComboBox AutomationProperties.Name="Type" SelectedItem="{Binding Kind}" ItemsSource="{Binding Kinds}"/>
+          </StackPanel>
+          <TextBlock Text="Spoken form" Style="{StaticResource Label}"/>
+          <TextBox AutomationProperties.Name="Spoken form" Text="{Binding Phrase,UpdateSourceTrigger=PropertyChanged}"/>
+          <TextBlock Text="Written form" Style="{StaticResource Label}"/>
+          <TextBox AutomationProperties.Name="Written form" Text="{Binding Result,UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="70"/>
+          <TextBlock Text="Language" Style="{StaticResource Label}"/>
+          <ComboBox AutomationProperties.Name="Language" SelectedItem="{Binding Language}" ItemsSource="{Binding Data.Languages}"/>
+          <CheckBox Content="Enabled" IsChecked="{Binding Enabled}"/>
+          <WrapPanel>
+            <Button Content="Save entry" Command="{Binding Run}" CommandParameter="AddEntry" Style="{StaticResource Primary}"/>
+            <Button Content="Cancel" Command="{Binding Run}" CommandParameter="CloseEditor"/>
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+    <TextBlock Visibility="{Binding EmptyEntries,Converter={StaticResource Bool}}" Style="{StaticResource Hint}" Text="No entries here yet. Add one or change your search."/>
+    <ItemsControl ItemsSource="{Binding Entries}" Margin="0,12,0,0">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate>
+          <Border Style="{StaticResource Panel}">
+            <StackPanel>
+              <DockPanel>
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                  <Button Content="Edit" Command="{Binding DataContext.Edit,RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                  <Button Content="Delete" Command="{Binding DataContext.Delete,RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                </StackPanel>
+                <TextBlock Text="{Binding Phrase}" Style="{StaticResource Label}"/>
+              </DockPanel>
+              <TextBlock Text="{Binding Result}"/>
+              <WrapPanel>
+                <TextBlock Text="{Binding Type}" Style="{StaticResource Hint}"/>
+                <TextBlock Text="   ·   "/>
+                <TextBlock Text="{Binding Language}" Style="{StaticResource Hint}"/>
+                <TextBlock Text="   ·   Enabled" Visibility="{Binding Enabled,Converter={StaticResource Bool}}"/>
+                <TextBlock Text="   ·   Disabled" Visibility="{Binding Enabled,Converter={StaticResource If},ConverterParameter=False}"/>
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </StackPanel>
+</UserControl>

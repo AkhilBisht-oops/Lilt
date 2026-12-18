@@ -1,0 +1,136 @@
+<UserControl xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="clr-namespace:DesktopUI" x:Class="DesktopUI.SettingsView">
+  <UserControl.Resources>
+    <ResourceDictionary Source="/DesktopUI;component/Styles/System.xaml"/>
+  </UserControl.Resources>
+  <StackPanel>
+    <TextBlock Text="Settings" Style="{StaticResource Heading}"/>
+    <ListBox Margin="0,0,0,16" ItemsSource="{Binding Tabs}" AutomationProperties.Name="Settings category" SelectedItem="{Binding Setting}">
+      <ListBox.ItemsPanel>
+        <ItemsPanelTemplate>
+          <WrapPanel/>
+        </ItemsPanelTemplate>
+      </ListBox.ItemsPanel>
+    </ListBox>
+    <Border Style="{StaticResource Panel}">
+      <StackPanel>
+        <StackPanel Visibility="{Binding Setting,Converter={StaticResource If},ConverterParameter=General}">
+          <TextBlock Text="Theme" Style="{StaticResource Label}"/>
+          <ComboBox AutomationProperties.Name="Theme" SelectedItem="{Binding Options.Style}" ItemsSource="{Binding Themes}"/>
+          <TextBlock Text="Overlay position" Style="{StaticResource Label}"/>
+          <ComboBox AutomationProperties.Name="Overlay position" SelectedItem="{Binding Options.Position}" ItemsSource="{Binding Positions}"/>
+          <TextBlock Text="Interface language" Style="{StaticResource Label}"/>
+          <ComboBox AutomationProperties.Name="Interface language" SelectedItem="{Binding Options.AppLanguage}" ItemsSource="{Binding Locales}"/>
+          <CheckBox Content="Reduce motion" IsChecked="{Binding Options.Quiet}"/>
+          <CheckBox Content="Launch at startup" IsChecked="{Binding Options.AutoStart}"/>
+          <CheckBox Content="Minimise to the system tray" IsChecked="{Binding Options.Tray}"/>
+        </StackPanel>
+        <StackPanel Visibility="{Binding Setting,Converter={StaticResource If},ConverterParameter=Audio}">
+          <TextBlock Text="Microphone" Style="{StaticResource Label}"/>
+          <ComboBox AutomationProperties.Name="Microphone" SelectedItem="{Binding Options.Microphone}" ItemsSource="{Binding Data.Inputs}"/>
+          <ProgressBar Height="7" Maximum="100" Value="{Binding Level,Mode=OneWay}" AutomationProperties.Name="Input level" Margin="0,2,10,10" Foreground="{DynamicResource Emphasis}"/>
+          <WrapPanel>
+            <Button Content="Test microphone" Command="{Binding Run}" CommandParameter="TestInput"/>
+            <Button Content="Permissions" Command="{Binding Run}" CommandParameter="PermissionSettings"/>
+          </WrapPanel>
+          <CheckBox Content="Detect pauses in speech" IsChecked="{Binding Options.VoiceDetection}"/>
+        </StackPanel>
+        <StackPanel Visibility="{Binding Setting,Converter={StaticResource If},ConverterParameter=Dictation}">
+          <TextBlock Text="Recording shortcut" Style="{StaticResource Label}"/>
+          <TextBox AutomationProperties.Name="Recording shortcut" Text="{Binding Options.Shortcut,UpdateSourceTrigger=PropertyChanged}"/>
+          <TextBlock Text="Output language" Style="{StaticResource Label}"/>
+          <ComboBox AutomationProperties.Name="Output language" SelectedItem="{Binding Options.Language}" ItemsSource="{Binding Data.Languages}"/>
+          <CheckBox Content="Hold to talk instead of toggle" IsChecked="{Binding Options.Hold}"/>
+          <CheckBox Content="Automatic punctuation" IsChecked="{Binding Options.Punctuation}"/>
+          <CheckBox Content="Format paragraphs" IsChecked="{Binding Options.Format}"/>
+        </StackPanel>
+        <StackPanel Visibility="{Binding Setting,Converter={StaticResource If},ConverterParameter=Models}">
+          <ItemsControl ItemsSource="{Binding Data.Models}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Style="{StaticResource Panel}">
+                  <StackPanel>
+                    <TextBlock Text="{Binding Name}" Style="{StaticResource Label}"/>
+                    <WrapPanel>
+                      <TextBlock Text="{Binding Size}" Style="{StaticResource Hint}"/>
+                      <TextBlock Text="   ·   "/>
+                      <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}"/>
+                    </WrapPanel>
+                    <TextBlock Visibility="{Binding Compatible,Converter={StaticResource If},ConverterParameter=False}" Text="Unavailable on this device"/>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Text="Selected model" Style="{StaticResource Label}"/>
+          <ComboBox AutomationProperties.Name="Selected model" SelectedItem="{Binding Options.Model}" ItemsSource="{Binding ModelNames}"/>
+          <WrapPanel>
+            <Button Content="Download selected" Command="{Binding Run}" CommandParameter="Download" Style="{StaticResource Primary}"/>
+            <Button Content="Import local model" Command="{Binding Run}" CommandParameter="ImportModel"/>
+            <Button Content="Cancel" Command="{Binding Run}" CommandParameter="Abort"/>
+          </WrapPanel>
+          <ProgressBar Height="6" Value="{Binding Live.Percent,Mode=OneWay,TargetNullValue=0}" AutomationProperties.Name="Transfer progress" Margin="0,10"/>
+          <TextBlock Text="{Binding Live.Notice}" Style="{StaticResource Hint}"/>
+          <TextBlock Text="Performance preference" Style="{StaticResource Label}"/>
+          <ComboBox AutomationProperties.Name="Performance preference" SelectedItem="{Binding Options.Performance}" ItemsSource="{Binding Profiles}"/>
+        </StackPanel>
+        <StackPanel Visibility="{Binding Setting,Converter={StaticResource If},ConverterParameter=Privacy}">
+          <TextBlock Text="{Binding Data.Permissions}" Style="{StaticResource Hint}"/>
+          <CheckBox Content="Keep transcription history on this computer" IsChecked="{Binding Options.History}"/>
+          <TextBlock Text="History retention" Style="{StaticResource Label}"/>
+          <ComboBox AutomationProperties.Name="History retention" SelectedItem="{Binding Options.Retention}" ItemsSource="{Binding Durations}"/>
+          <CheckBox Content="Allow optional diagnostics" IsChecked="{Binding Options.Diagnostics}"/>
+          <TextBlock Text="Clearing history deletes stored entries. Exported files remain on disk." Style="{StaticResource Hint}"/>
+          <WrapPanel>
+            <Button Content="Clear history" Command="{Binding Run}" CommandParameter="ClearHistory"/>
+            <Button Content="Clear local data" Command="{Binding Run}" CommandParameter="ClearLocal"/>
+          </WrapPanel>
+        </StackPanel>
+        <StackPanel Visibility="{Binding Setting,Converter={StaticResource If},ConverterParameter=Account}">
+          <TextBlock Text="{Binding Data.AccountInfo}" Style="{StaticResource Label}"/>
+          <TextBlock Text="Local dictation does not require an account." Style="{StaticResource Hint}"/>
+          <TextBlock Visibility="{Binding Preview,Converter={StaticResource Bool}}" Text="Account, device and billing services are unavailable in the preview." Style="{StaticResource Hint}"/>
+          <WrapPanel>
+            <Button Content="Sign in" Command="{Binding Run}" CommandParameter="SignIn"/>
+            <Button Content="Create account" Command="{Binding Run}" CommandParameter="Register"/>
+            <Button Content="Sign out" Command="{Binding Run}" CommandParameter="SignOut"/>
+            <Button Content="Manage devices" Command="{Binding Run}" CommandParameter="Devices"/>
+          </WrapPanel>
+          <TextBlock Text="Subscription" Style="{StaticResource Label}"/>
+          <TextBlock Text="{Binding Data.PlanInfo}" Style="{StaticResource Hint}"/>
+          <WrapPanel>
+            <Button Content="Manage subscription" Command="{Binding Run}" CommandParameter="Subscription"/>
+          </WrapPanel>
+          <TextBlock Text="Licence activation" Style="{StaticResource Label}"/>
+          <TextBlock Text="The account provider handles activation. No keys are stored in this interface." Style="{StaticResource Hint}"/>
+          <WrapPanel>
+            <Button Content="Activate licence" Command="{Binding Run}" CommandParameter="Activate"/>
+          </WrapPanel>
+        </StackPanel>
+        <StackPanel Visibility="{Binding Setting,Converter={StaticResource If},ConverterParameter=Updates}">
+          <TextBlock Text="{Binding Data.Version}" Style="{StaticResource Label}"/>
+          <TextBlock Text="{Binding Data.ReleaseInfo}" Style="{StaticResource Hint}"/>
+          <WrapPanel>
+            <Button Content="Check for updates" Command="{Binding Run}" CommandParameter="Update"/>
+          </WrapPanel>
+          <ProgressBar Height="6" Value="{Binding Live.Percent,Mode=OneWay,TargetNullValue=0}" AutomationProperties.Name="Transfer progress" Margin="0,10"/>
+          <TextBlock Text="{Binding Live.Notice}" Style="{StaticResource Hint}"/>
+        </StackPanel>
+        <StackPanel Visibility="{Binding Setting,Converter={StaticResource If},ConverterParameter=About}">
+          <TextBlock Text="{Binding Name}" Style="{StaticResource Heading}"/>
+          <TextBlock Text="{Binding Data.Version}" Style="{StaticResource Label}"/>
+          <TextBlock Text="Windows desktop • x64" Style="{StaticResource Hint}"/>
+          <TextBlock Text="Open-source licences" Style="{StaticResource Label}"/>
+          <TextBlock Text="{Binding Data.Licences}" Style="{StaticResource Hint}"/>
+          <WrapPanel>
+            <Button Content="Guide and support" Command="{Binding Run}" CommandParameter="OpenGuide"/>
+            <Button Content="Privacy" Command="{Binding Go}" CommandParameter="Privacy"/>
+          </WrapPanel>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+    <WrapPanel>
+      <Button Content="Apply settings" Command="{Binding Run}" CommandParameter="Apply" Style="{StaticResource Primary}"/>
+      <Button Content="Discard changes" Command="{Binding Run}" CommandParameter="Revert"/>
+    </WrapPanel>
+  </StackPanel>
+</UserControl>

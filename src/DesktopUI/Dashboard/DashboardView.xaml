@@ -1,0 +1,90 @@
+<UserControl xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="clr-namespace:DesktopUI" x:Class="DesktopUI.DashboardView">
+  <UserControl.Resources>
+    <ResourceDictionary Source="/DesktopUI;component/Styles/System.xaml"/>
+  </UserControl.Resources>
+  <StackPanel>
+    <Grid Margin="0,0,0,22">
+      <StackPanel>
+        <TextBlock Text="{Binding Greeting}" Style="{StaticResource Heading}"/>
+        <TextBlock Text="Choose a text field, then use your shortcut to start dictation." Style="{StaticResource Hint}"/>
+      </StackPanel>
+      <TextBlock HorizontalAlignment="Right" VerticalAlignment="Top" FontSize="12" Foreground="{DynamicResource Muted}" Text="{Binding Data.Availability}"/>
+    </Grid>
+    <Border Background="#123F38" CornerRadius="16" ClipToBounds="True" Padding="24,20" Margin="0,0,0,21">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="1.3*"/>
+          <ColumnDefinition/>
+        </Grid.ColumnDefinitions>
+        <StackPanel>
+          <StackPanel Orientation="Horizontal">
+            <Ellipse Fill="#9FE6BE" Width="8" Height="8" Margin="0,0,9,0"/>
+            <TextBlock Text="{Binding Status}" Foreground="#C1EBDC" FontSize="14"/>
+          </StackPanel>
+          <TextBlock Text="Voice typing" Foreground="#FFFDF4" FontSize="31" FontFamily="Georgia" Margin="0,9,0,13"/>
+          <WrapPanel>
+            <Button Background="#F8FAF2" Foreground="#123F38" BorderBrush="#F8FAF2" Command="{Binding Run}" CommandParameter="Record">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock VerticalAlignment="Center" FontFamily="Segoe MDL2 Assets" Text="{Binding RecordIcon}" Margin="0,0,8,0"/>
+                <TextBlock Text="{Binding RecordLabel}"/>
+              </StackPanel>
+            </Button>
+            <TextBlock FontSize="13" Foreground="#F6F7F1" Text="{Binding Options.Shortcut}" VerticalAlignment="Center" Margin="6,0"/>
+          </WrapPanel>
+        </StackPanel>
+        <l:SoundLines Grid.Column="1" ClipToBounds="True" Margin="0,2"/>
+      </Grid>
+    </Border>
+    <UniformGrid Columns="3" Margin="0,0,0,19">
+      <StackPanel Margin="2,0,5,0">
+        <TextBlock Text="Words dictated" Style="{StaticResource Hint}"/>
+        <TextBlock FontWeight="SemiBold" FontSize="26" Text="{Binding Data.Words}"/>
+      </StackPanel>
+      <StackPanel Margin="2,0,5,0">
+        <TextBlock Text="Time saved · estimate" Style="{StaticResource Hint}"/>
+        <TextBlock FontWeight="SemiBold" FontSize="26" Text="{Binding Data.SavedTime}"/>
+      </StackPanel>
+      <StackPanel Margin="2,0,5,0">
+        <TextBlock Text="Sessions" Style="{StaticResource Hint}"/>
+        <TextBlock FontWeight="SemiBold" FontSize="26" Text="{Binding Data.Sessions}"/>
+      </StackPanel>
+    </UniformGrid>
+    <Border Style="{StaticResource Panel}">
+      <StackPanel>
+        <DockPanel>
+          <TextBlock Style="{StaticResource Label}" Text="Your setup"/>
+          <Button HorizontalAlignment="Right" Command="{Binding Go}" CommandParameter="Settings" Content="Edit settings"/>
+        </DockPanel>
+        <UniformGrid Columns="3" Margin="0,8,0,3">
+          <StackPanel Margin="0,0,6,0">
+            <TextBlock Text="Microphone" Style="{StaticResource Hint}"/>
+            <TextBlock Text="{Binding Data.Options.Microphone}" FontWeight="SemiBold"/>
+          </StackPanel>
+          <StackPanel Margin="0,0,6,0">
+            <TextBlock Text="Speech model" Style="{StaticResource Hint}"/>
+            <TextBlock Text="{Binding Data.Options.Model}" FontWeight="SemiBold"/>
+          </StackPanel>
+          <StackPanel Margin="0,0,6,0">
+            <TextBlock Text="Language" Style="{StaticResource Hint}"/>
+            <TextBlock Text="{Binding Data.Options.Language}" FontWeight="SemiBold"/>
+          </StackPanel>
+        </UniformGrid>
+      </StackPanel>
+    </Border>
+    <DockPanel>
+      <TextBlock Text="Recent dictations" Style="{StaticResource Label}"/>
+      <Button HorizontalAlignment="Right" Command="{Binding Go}" CommandParameter="History" Content="View history"/>
+    </DockPanel>
+    <TextBlock Visibility="{Binding NoHistory,Converter={StaticResource Bool}}" Style="{StaticResource Hint}" Text="History is off. Nothing is saved here."/>
+    <ItemsControl ItemsSource="{Binding Recent}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate>
+          <StackPanel Margin="0,0,0,12">
+            <TextBlock Text="{Binding Title}" Style="{StaticResource Hint}"/>
+            <TextBlock Text="{Binding Text}" MaxHeight="44" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </StackPanel>
+</UserControl>

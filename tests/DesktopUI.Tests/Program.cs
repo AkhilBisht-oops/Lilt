@@ -1,0 +1,163 @@
+using DesktopUI;
+using UIPreview;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using System.Diagnostics;
+using System.IO;
+class Prompts : IDialogs
+{
+    public string? PickFile(Request r) => null;
+    public Action? OnConfirm { get; set; }
+    public bool Confirm(string s) { OnConfirm?.Invoke(); return true; }
+}
+class Check
+{
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    static extern IntPtr GetStyle(IntPtr handle, int index);
+    static int checks;
+    static void Assert(bool value, string name) { if (!value) throw new Exception(name); checks++; }
+    static void Wait(Task task)
+    {
+        var d = Dispatcher.CurrentDispatcher;
+        while (!task.IsCompleted) { d.Invoke(() => { }, DispatcherPriority.ApplicationIdle); Thread.Sleep(5); }
+        task.GetAwaiter().GetResult();
+    }
+    [STAThread]
+    public static void Main(string[] args)
+    {
+        var a = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var errors = new StringWriter();
+        PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Error;
+        PresentationTraceSources.DataBindingSource.Listeners.Add(new TextWriterTraceListener(errors));
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(a.Dispatcher));
+        var host = new DemoHost();
+        var prompts = new Prompts();
+        using var vm = new Shell(host, prompts);
+        var main = new DesktopWindow(vm);
+        var view = (MainView)main.Content;
+        main.Content = null; view.DataContext = vm;
+        using var window = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("UI test") { WindowStyle = unchecked((int)0x80000000), Width = 1120, Height = 730 });
+        window.RootVisual = view;
+        static void MeasureTree(DependencyObject obj)
+        {
+            if (obj is UIElement ui) { ui.InvalidateMeasure(); ui.InvalidateArrange(); }
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(obj); i++) MeasureTree(VisualTreeHelper.GetChild(obj, i));
+        }
+        void Render(string name, int width = 1120, int height = 730)
+        {
+            var size = new Size(width, height);
+            view.Width = width; view.Height = height;
+            view.Measure(size); view.Arrange(new Rect(size)); view.UpdateLayout();
+            a.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            for (int i = 0; i < 3; i++)
+            {
+                MeasureTree(view);
+                view.Measure(size); view.Arrange(new Rect(size)); view.UpdateLayout();
+                a.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            }
+            var img = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32); img.Render(view);
+            if (args.Length > 0)
+            {
+                Directory.CreateDirectory(args[0]);
+                var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(img));
+                using var file = File.Create(Path.Combine(args[0], name + ".png")); png.Save(file);
+            }
+            Assert(view.ActualWidth == width, name);
+        }
+        Assert(vm.NoHistory && !vm.Recent.Any(), "History hidden");
+        Assert(vm.Apps.Count() == 1, "app names private");
+        Assert(!vm.Run.CanExecute("Register") && !vm.Run.CanExecute("Subscription"), "no preview accounts");
+        Render("desktop"); Render("small", 740, 540);
+        foreach (var page in vm.Pages) { vm.Selected = page; Render(page.Title); }
+        foreach (var tab in vm.Tabs) { vm.Setting = tab; Render(tab); }
+        vm.Options.Style = "Dark"; vm.Options.History = true; Wait(vm.RunAsync("Apply"));
+        vm.Navigate("Home"); Render("dark");
+        vm.Navigate("History"); Render("records"); vm.Query = "Mira"; Assert(vm.Results.Count() == 1, "find");
+        vm.Query = ""; vm.Date = 1; Assert(vm.Results.Count() == 1, "today");
+        vm.Navigate("Dictionary"); vm.Edit.Execute(null); vm.Phrase = "test"; vm.Result = "Test"; Render("editor");
+        Wait(vm.RunAsync("AddEntry")); Assert(vm.Entries.Any(x => x.Phrase == "test"), "added");
+        var test = vm.Entries.Single(x => x.Phrase == "test"); vm.Edit.Execute(test); vm.Enabled = false; Wait(vm.RunAsync("AddEntry")); Assert(!vm.Entries.Single(x => x.Phrase == "test").Enabled, "changed");
+        Wait(vm.Dispatch(Request.RemoveEntry, test)); Assert(!vm.Entries.Any(x => x.Phrase == "test"), "deleted");
+        vm.Navigate("Snippets"); Assert(vm.Entries.Count() == 1, "snippet");
+        vm.Navigate("Assistant");
+        var prior = vm.Data.History.Count;
+        Wait(vm.RunAsync("Record")); Wait(vm.RunAsync("Record"));
+        Assert(vm.Prompt.Contains("Mira") && vm.Data.History.Count == prior, "private assistant input");
+        Assert(!vm.Run.CanExecute("Authorise"), "no approval before draft");
+        Wait(vm.RunAsync("Suggest")); Wait(vm.RunAsync("SendPrompt"));
+        Assert(vm.Run.CanExecute("Authorise"), "draft available");
+        prompts.OnConfirm = () => Wait(host.RunAsync(new(Request.SendPrompt, "new draft"), CancellationToken.None));
+        Wait(vm.RunAsync("Authorise"));
+        Assert(vm.Run.CanExecute("Authorise") && vm.Message.Contains("changed"), "stale approval rejected");
+        prompts.OnConfirm = null;
+        Wait(vm.RunAsync("Authorise")); Assert(!vm.Run.CanExecute("Authorise"), "approval consumed");
+        vm.Navigate("Routines"); vm.Trigger = "Read back"; vm.ActionChoice = vm.Data.Steps[0];
+        vm.StepParameter = "Concise"; Wait(vm.RunAsync("AddStep")); Wait(vm.RunAsync("SaveRoutine"));
+        Assert(vm.Data.Routines.Single().Contains("Concise"), "routine parameter");
+        vm.RoutineChoice = vm.Data.Routines.Single();
+        var testRun = vm.RunAsync("TestRoutine"); Wait(vm.RunAsync("CancelTask")); Wait(testRun);
+        Assert(vm.Data.TaskPercent == null && !vm.Busy, "cancel routine");
+        vm.Navigate("Setup");
+        vm.Options.Style = "Light"; Wait(vm.RunAsync("Revert"));
+        Assert(vm.Options.Style == "Dark", "discard draft");
+        for (int i = 0; i < 9; i++)
+        {
+            Assert(vm.Step == i, "setup order " + i); Render("setup-" + i);
+            if (i == 7)
+            {
+                Wait(vm.RunAsync("Record")); Wait(vm.RunAsync("Record"));
+                Assert(vm.SampleText != "" && vm.Data.History.Count == prior, "isolated setup sample");
+            }
+            if (i == 4) { vm.Options.Model = vm.ModelNames.Last(); }
+            if (i == 5)
+            {
+                Assert(vm.Options.Model == vm.ModelNames.Last(), "model choice retained");
+                Wait(vm.RunAsync("Next")); Assert(vm.Step == 5, "block missing model");
+                Wait(vm.RunAsync("Download"));
+                Assert(vm.Installed.Count() == 2, "download simulation");
+            }
+            Wait(vm.RunAsync("Next"));
+        }
+        Assert(vm.Title == "Home", "setup complete");
+        Wait(vm.RunAsync("Record")); Assert(vm.Live.Recording, "record " + vm.Message + " " + vm.Live.Phase);
+        Wait(vm.RunAsync("Record")); Assert(vm.Live.Phase == Phase.Completed, "stop");
+        Wait(vm.RunAsync("Record")); Wait(vm.RunAsync("Abort")); Assert(vm.Live.Phase == Phase.Cancelled, "cancel");
+        var asyncTask = vm.RunAsync("Download"); Wait(vm.RunAsync("Abort")); Wait(asyncTask); Assert(!vm.Busy, "cancel download");
+        Wait(vm.RunAsync("ClearHistory")); Assert(!vm.Recent.Any(), "clear");
+        Assert(vm.SampleText == "", "no external text on setup screen");
+        host.Publish(new(Phase.AwaitingConfirmation, Text: "first"));
+        prompts.OnConfirm = () => host.Publish(new(Phase.AwaitingConfirmation, Text: "second"));
+        Wait(vm.RunAsync("Confirm")); Assert(vm.Live.NeedsReview && vm.Message.Contains("changed"), "stale transcript blocked");
+        prompts.OnConfirm = null; Wait(vm.RunAsync("Confirm"));
+        Assert(vm.Live.Phase == Phase.Completed, "fresh transcript approval");
+        var overlay = new ListeningWindow(vm) { Opacity = 0 };
+        Assert(!overlay.ShowActivated && !overlay.Focusable, "non-activating flags");
+        var handle = new System.Windows.Interop.WindowInteropHelper(overlay).EnsureHandle();
+        Assert((GetStyle(handle, -20).ToInt64() & 0x08000000) != 0, "WS_EX_NOACTIVATE");
+        host.Publish(new(Phase.Listening));
+        a.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        Assert(overlay.IsVisible && !overlay.IsActive, "overlay visible without activation");
+        if (args.Length > 0)
+        {
+            var content = (FrameworkElement)overlay.Content;
+            var preview = new RenderTargetBitmap((int)Math.Ceiling(content.ActualWidth), (int)Math.Ceiling(content.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+            preview.Render(content);
+            var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(preview));
+            using var file = File.Create(Path.Combine(args[0], "overlay.png")); encoder.Save(file);
+        }
+        host.Publish(new(Phase.MicrophoneUnavailable, Notice: "Missing input"));
+        Assert(!overlay.IsActive, "unavailable overlay stays inactive");
+        host.Publish(new(Phase.Idle));
+        Assert(!overlay.IsVisible, "idle hides overlay");
+        overlay.Close();
+        foreach (var phase in Enum.GetValues<Phase>()) { host.Publish(new(phase)); Assert(vm.Live.Phase == phase, "phase " + phase); }
+        Assert(TrayMenu.Create(vm, () => { }, () => { }).Items.Count == 8, "tray");
+        PresentationTraceSources.DataBindingSource.Flush();
+        if (errors.ToString().Length > 0) throw new Exception(errors.ToString()[..Math.Min(2000, errors.ToString().Length)]);
+        window.RootVisual = null;
+        Console.WriteLine($"{checks} checks passed. Offscreen preview only."); a.Shutdown();
+    }
+}

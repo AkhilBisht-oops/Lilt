@@ -1,0 +1,85 @@
+<UserControl xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="clr-namespace:DesktopUI" x:Class="DesktopUI.MainView" Background="{DynamicResource Paper}" Foreground="{DynamicResource Ink}" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <UserControl.Resources>
+    <ResourceDictionary Source="/DesktopUI;component/Styles/System.xaml"/>
+  </UserControl.Resources>
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="192"/>
+      <ColumnDefinition Width="*"/>
+    </Grid.ColumnDefinitions>
+    <Border Background="{DynamicResource Rail}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
+      <DockPanel Margin="13,18">
+        <StackPanel Orientation="Horizontal" DockPanel.Dock="Top" Margin="9,0,0,28">
+          <Path Stroke="#E55D37" StrokeThickness="4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" Data="M2 12 v5 M9 6 v18 M16 2 v26 M23 8 v14 M30 12 v5"/>
+          <TextBlock Text="{Binding Name}" Margin="10,0,0,0" FontSize="27" FontWeight="Bold"/>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Margin="7,5,0,0">
+          <Separator Background="{DynamicResource Line}" Margin="0,3,7,14"/>
+          <DockPanel>
+            <Border DockPanel.Dock="Left" Width="34" Height="34" CornerRadius="17" Background="{DynamicResource Tint}" Margin="0,0,9,0">
+              <TextBlock Text="{Binding Initial}" VerticalAlignment="Center" HorizontalAlignment="Center" FontWeight="Bold"/>
+            </Border>
+            <StackPanel>
+              <TextBlock Text="{Binding Data.User}" FontWeight="SemiBold"/>
+              <TextBlock Text="{Binding Data.AccountInfo}" Style="{StaticResource Hint}"/>
+            </StackPanel>
+          </DockPanel>
+        </StackPanel>
+        <ListBox AutomationProperties.Name="Navigation" ItemsSource="{Binding Pages}" SelectedItem="{Binding Selected}">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <StackPanel Orientation="Horizontal">
+                <TextBlock VerticalAlignment="Center" FontFamily="Segoe MDL2 Assets" Text="{Binding Icon}" FontSize="16" Margin="0,0,12,0"/>
+                <TextBlock Text="{Binding Title}"/>
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+    </Border>
+    <DockPanel Grid.Column="1">
+      <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="27,15">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Ellipse Width="7" Height="7" Fill="{DynamicResource Accent}" Margin="0,0,9,0"/>
+            <TextBlock Foreground="{DynamicResource Muted}" Text="{Binding Subtitle}" FontSize="12" VerticalAlignment="Center"/>
+          </StackPanel>
+          <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
+        </DockPanel>
+      </Border>
+      <Border DockPanel.Dock="Bottom" Background="{DynamicResource Tint}" Padding="18,5">
+        <Border.Style>
+          <Style TargetType="Border">
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding Message}" Value="">
+                <Setter Property="Visibility" Value="Collapsed"/>
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </Border.Style>
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="Dismiss" Command="{Binding Run}" CommandParameter="Dismiss"/>
+          <TextBlock AutomationProperties.LiveSetting="Polite" Text="{Binding Message}" VerticalAlignment="Center"/>
+        </DockPanel>
+      </Border>
+      <StackPanel DockPanel.Dock="Bottom" Visibility="{Binding Live.NeedsReview,Converter={StaticResource Bool}}" Background="{DynamicResource Tint}">
+        <TextBlock Text="{Binding Live.Text}" Margin="16,6" MaxHeight="66"/>
+        <WrapPanel Margin="16,0">
+          <Button Content="Confirm text" Command="{Binding Run}" CommandParameter="Confirm" Style="{StaticResource Primary}"/>
+          <Button Content="Cancel" Command="{Binding Run}" CommandParameter="Abort"/>
+        </WrapPanel>
+      </StackPanel>
+      <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+        <StackPanel Margin="30,26,30,22" MaxWidth="960">
+          <l:DashboardView Visibility="{Binding Title,Converter={StaticResource If},ConverterParameter=Home}"/>
+          <l:HistoryView Visibility="{Binding Title,Converter={StaticResource If},ConverterParameter=History}"/>
+          <l:EntriesView/>
+          <l:SetupView Visibility="{Binding Title,Converter={StaticResource If},ConverterParameter=Setup}"/>
+          <l:SettingsView Visibility="{Binding Title,Converter={StaticResource If},ConverterParameter=Settings}"/>
+          <l:AssistantView Visibility="{Binding Title,Converter={StaticResource If},ConverterParameter=Assistant}"/>
+          <l:RoutinesView Visibility="{Binding Title,Converter={StaticResource If},ConverterParameter=Routines}"/>
+        </StackPanel>
+      </ScrollViewer>
+    </DockPanel>
+  </Grid>
+</UserControl>

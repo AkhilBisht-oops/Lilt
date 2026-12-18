@@ -1,0 +1,38 @@
+<UserControl xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="clr-namespace:DesktopUI" x:Class="DesktopUI.RoutinesView">
+  <UserControl.Resources>
+    <ResourceDictionary Source="/DesktopUI;component/Styles/System.xaml"/>
+  </UserControl.Resources>
+  <StackPanel>
+    <TextBlock Text="Routines" Style="{StaticResource Heading}"/>
+    <Border Style="{StaticResource Panel}">
+      <StackPanel>
+        <TextBlock Text="Saved routines" Style="{StaticResource Label}"/>
+        <ComboBox AutomationProperties.Name="Saved routines" SelectedItem="{Binding RoutineChoice}" ItemsSource="{Binding Data.Routines}"/>
+        <WrapPanel>
+          <Button Content="Test selected" Command="{Binding Run}" CommandParameter="TestRoutine"/>
+          <Button Content="Undo last supported action" Command="{Binding Run}" CommandParameter="Undo"/>
+        </WrapPanel>
+        <TextBlock Text="New voice trigger" Style="{StaticResource Label}"/>
+        <TextBox AutomationProperties.Name="New voice trigger" Text="{Binding Trigger,UpdateSourceTrigger=PropertyChanged}"/>
+        <TextBlock Text="Choose a step" Style="{StaticResource Label}"/>
+        <ComboBox AutomationProperties.Name="Choose a step" SelectedItem="{Binding ActionChoice}" ItemsSource="{Binding Data.Steps}"/>
+        <TextBlock Text="Step parameter (optional)" Style="{StaticResource Label}"/>
+        <TextBox AutomationProperties.Name="Step parameter" Text="{Binding StepParameter,UpdateSourceTrigger=PropertyChanged}"/>
+        <WrapPanel>
+          <Button Content="Add step" Command="{Binding Run}" CommandParameter="AddStep"/>
+          <Button Content="Remove last" Command="{Binding Run}" CommandParameter="RemoveStep"/>
+        </WrapPanel>
+        <ItemsControl ItemsSource="{Binding Sequence}"/>
+        <TextBlock Text="Permissions" Style="{StaticResource Label}"/>
+        <TextBlock Text="{Binding Data.Permissions}" Style="{StaticResource Hint}"/>
+        <WrapPanel>
+          <Button Content="Save routine" Command="{Binding Run}" CommandParameter="SaveRoutine" Style="{StaticResource Primary}"/>
+          <Button Content="Cancel task" Command="{Binding Run}" CommandParameter="CancelTask"/>
+        </WrapPanel>
+        <TextBlock Text="Activity" Style="{StaticResource Label}"/>
+        <ProgressBar Value="{Binding Data.TaskPercent,Mode=OneWay,TargetNullValue=0}" Height="5" Margin="0,8" AutomationProperties.Name="Routine progress"/>
+        <TextBlock Text="{Binding Data.RoutineLog}" Style="{StaticResource Hint}"/>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

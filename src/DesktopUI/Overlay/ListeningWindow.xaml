@@ -1,0 +1,23 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="clr-namespace:DesktopUI" x:Class="DesktopUI.ListeningWindow" Title="Voice status" Topmost="True" ShowActivated="False" ShowInTaskbar="False" WindowStyle="None" ResizeMode="NoResize" Background="Transparent" AllowsTransparency="True" Width="412" SizeToContent="Height" Focusable="False" FontFamily="Segoe UI">
+  <Window.Resources>
+    <ResourceDictionary Source="/DesktopUI;component/Styles/System.xaml"/>
+  </Window.Resources>
+  <Border Background="#133C37" CornerRadius="21" Padding="17,11" BorderBrush="#498077" BorderThickness="1" Margin="3">
+    <StackPanel>
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <Button Content="Stop" Command="{Binding Run}" CommandParameter="Record" Visibility="{Binding Live.Recording,Converter={StaticResource Bool}}" Focusable="False" Padding="10,6"/>
+          <Button Content="Cancel" Command="{Binding Run}" CommandParameter="Abort" Focusable="False" Padding="10,6" Visibility="{Binding Live.Active,Converter={StaticResource Bool}}"/>
+          <Button Content="Review" Command="{Binding Run}" CommandParameter="Review" Focusable="False" Visibility="{Binding Live.NeedsReview,Converter={StaticResource Bool}}"/>
+        </StackPanel>
+        <l:Wave DockPanel.Dock="Left" Level="{Binding Level}" x:Name="Meter" Width="58" Height="32" Margin="0,0,13,0" AutomationProperties.Name="Voice level"/>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="{Binding Status}" Foreground="White" FontSize="14" FontWeight="SemiBold" AutomationProperties.LiveSetting="Assertive"/>
+          <TextBlock Text="Simulation" Foreground="#D5F2E4" Visibility="{Binding Preview,Converter={StaticResource Bool}}" FontSize="11"/>
+        </StackPanel>
+      </DockPanel>
+      <TextBlock Foreground="#FFF1DE" Text="{Binding Live.Notice}" MaxHeight="55" TextTrimming="CharacterEllipsis"/>
+      <ProgressBar x:Name="Progress" Visibility="Collapsed" Height="4" Margin="0,6" Value="{Binding Live.Percent,Mode=OneWay,TargetNullValue=0}" AutomationProperties.Name="Processing progress"/>
+    </StackPanel>
+  </Border>
+</Window>
