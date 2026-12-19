@@ -6,6 +6,22 @@ After a verified model is installed, microphone capture, recognition, formatting
 
 The private Windows check exercises one temporary desktop profile. It rejects calls through the model HTTP client after installation. It does not disconnect Windows, measure traffic outside that client or simulate a million independent PCs. The public release, installer delivery, update service and any future accounts still need their own tests.
 
+## Hinglish sentence accuracy
+
+[Windows run 50528672903](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50528672903) on [8915921](https://github.com/AkhilBisht-oops/Lilt/commit/8915921df180163dd8bf6b74e29f6c3a8181fae5) passed 270 backend checks. It compared the earlier and updated Balanced settings with the same verified AltSlate model and [20 public HiACC adult recordings](https://huggingface.co/datasets/Trelis/hiacc-adult-test-eval). Both versions saw the same audio. The first twelve speakers were used in the [decoding comparison](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50527799705). Eight additional speakers were reserved for this check.
+
+| Recordings | Earlier word edits | Updated word edits | Zero edits before and after | Flagged for review |
+| --- | ---: | ---: | ---: | ---: |
+| Twelve comparison speakers | 25 / 128 | 23 / 128 | 3 / 12 | 3 |
+| Eight additional speakers | 14 / 97 | 14 / 97 | 2 / 8 | 1 |
+| All speakers | 39 / 225 | 37 / 225 | 5 / 20 | 4 |
+
+Two recordings improved by one word each. Eighteen had the same edit count. The extra recordings show no improvement in word or sentence accuracy. Review helps catch suspect output, but eleven sentences with edits were unflagged. Continue to check names, numbers and mixed-language phrases. There is no evidence here of a general improvement on new voices.
+
+The [ordered scorer](../../backend/tests/Backend.Tests/HinglishTests.cs) counts insertions, deletions and substitutions after case and punctuation normalization. It accepts listed Roman spellings of the Devanagari reference words, so a zero-edit match can differ in spelling or punctuation. References and spelling lists stay in the test project. The earlier word matches below measure a different quantity.
+
+Median stop-to-text time was 5.17 seconds on this runner. The slowest sentence took 17.88 seconds. Balanced may do extra work for uncertain speech. Efficient skips those retries. A separate constructed recording of four clips separated by silence produced 8 edits across 49 words. The check also exercised offline language switching, the multilingual option and clearing temporary samples. The model client made zero request attempts after installation. This run used simulated input and cannot predict performance with a particular voice or headset.
+
 ## Hindi dictation with a quiet microphone
 
 [Windows run 50525967649](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50525967649) on [076c440](https://github.com/AkhilBisht-oops/Lilt/commit/076c440a8a29fb1a22c75b983f6f6e03697f6f50) passed 278 backend checks. The app produced Devanagari output for all 18 [FLEURS Hindi](https://huggingface.co/datasets/google/fleurs/tree/main/data/hi_in) development clips. Scores include results held for review. An absent transcript counts as one deletion per reference word.
