@@ -3,11 +3,12 @@ using Voice.Contracts;
 
 namespace Voice.Core;
 
-public sealed record ModelSpec(string Name, string File, string Digest, int Limit, string DisplaySize,
+public sealed record ModelSpec(string Name, string File, string Digest, long Limit, string DisplaySize,
     string? OnlyLanguage = null)
 {
     public string SourceFile { get; init; } = File;
-    public bool Supports(string language) => OnlyLanguage == null || OnlyLanguage == language;
+    public bool Supports(string language) => language == Models.Roman ? this == Models.Tara
+        : OnlyLanguage == null || OnlyLanguage == language;
 }
 public sealed class Models(string directory, HttpClient http) : ISpeechModelService, IDisposable
 {
@@ -29,9 +30,26 @@ public sealed class Models(string directory, HttpClient http) : ISpeechModelServ
     // Optional Oriserve Swift Q8, converted by anish2305. No weights bundled.
     public static readonly ModelSpec Swift = new("Hinglish Swift · Oriserve Q8", "ggml-oriserve-hinglish-q8_0.bin",
         "8550803dc10fa9f0b3db5cb884f8580c61067b062a67ee169d5789bcd0faec90", 81_768_585, "81.8 MB", "Hinglish");
-    public static readonly ModelSpec[] Catalog = [Tiny, Small, Turbo, Hindi, Hinglish, Swift];
+    public const string Roman = "Hinglish (Roman)";
+    // Raw safetensors, isolated from whisper.cpp's GGML loader. One set of
+    // weights serves English, Hindi and mixed-code Hindi/English.
+    public static readonly ModelSpec Tara = new("Tara · Trelis", "trelis-tara-v1.safetensors",
+        "48722cacd4a64028d785484b4d336ded216c401b52dc1f45a1686050835eac9b", 3_087_229_512L, "3.09 GB")
+        { SourceFile = "model.safetensors" };
+    public static readonly ModelSpec[] Catalog = [Tiny, Small, Turbo, Hindi, Hinglish, Swift, Tara];
+    public bool TaraReady
+    {
+        get
+        {
+            var root = Path.Combine(Path.GetFullPath(directory), "..", "TaraRuntime");
+            return File.Exists(Path.Combine(root, "Scripts", "python.exe"))
+                && File.Exists(Path.Combine(root, "assets", "ready-v1"));
+        }
+    }
     static Uri DownloadUrl(ModelSpec item)
     {
+        if (item == Tara)
+            return new Uri($"https://huggingface.co/Trelis/tara/resolve/23ff1cf8e761ffcb8eb26840c3c8d78f16d8b219/{item.SourceFile}");
         if (item == Swift)
             return new Uri($"https://huggingface.co/anish2305/airnote-hinglish-stt-ggml/resolve/d4f718b3eb4f3f8026a54c315bcfc54277225b02/{item.File}");
         if (item == Hinglish)
@@ -81,7 +99,7 @@ public sealed class Models(string directory, HttpClient http) : ISpeechModelServ
     public async Task<string?> ResolveAsync(string name, CancellationToken token)
     {
         var item = Catalog.FirstOrDefault(m => m.Name == name);
-        if (item == null) return null;
+        if (item == null || (item == Tara && !TaraReady)) return null;
         await gate.WaitAsync(token);
         try
         {
@@ -118,6 +136,7 @@ public sealed class Models(string directory, HttpClient http) : ISpeechModelServ
     public async Task InstallAsync(string name, string? source, IProgress<int> progress, CancellationToken token)
     {
         var item = Catalog.Single(m => m.Name == name);
+        if (item == Tara && !TaraReady) throw new InvalidOperationException("Install the local Tara runtime first.");
         // Re-importing the installed file must not try to replace an open Windows file.
         if (source != null && string.Equals(Path.GetFullPath(source), Path.GetFullPath(PathFor(item)), StringComparison.OrdinalIgnoreCase))
         {

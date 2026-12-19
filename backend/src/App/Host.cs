@@ -77,6 +77,8 @@ public sealed class Host : IPresentationHost, IDisposable
         {
             bool ready = installed.Contains(m.Name);
             string status = ready ? (m.Name == s.Model ? "Active · Verified locally" : "Verified locally") : "Needs installation";
+            if (m == Models.Tara)
+                status += !models.TaraReady ? " · Run InstallTara.ps1 first" : " · English, Hindi and Hinglish";
             if (m == Models.Hindi) status += " · Recommended for Hindi";
             if (m == Models.Swift) status += " · Compare with Roman Hinglish in About";
             if (m == Models.Hinglish) status += " · Hindi + English in Roman letters";
@@ -86,7 +88,7 @@ public sealed class Host : IPresentationHost, IDisposable
             Request.AddEntry,Request.RemoveEntry,Request.ClearHistory,Request.RemoveHistory,Request.Copy,Request.ClearLocal,
             Request.ImportEntries,Request.ExportEntries,Request.ExportHistory,Request.PermissionSettings};
         if (WindowsSpeech.Compiled) enabled.UnionWith([Request.Start, Request.Stop, Request.TestInput, Request.ImportModel, Request.Download]);
-        if (WindowsSpeech.Compiled && engine != null && s.Language == "Hinglish" && installed.Contains(s.Model))
+        if (WindowsSpeech.Compiled && engine != null && (s.Language is "Hinglish" or Models.Roman) && installed.Contains(s.Model))
             enabled.Add(Request.OpenGuide);
         var availability = !WindowsSpeech.Compiled ? "Build without speech components" : shortcutUnavailable ? "Shortcut unavailable" :
             !installed.Contains(s.Model) ? "Model required" : string.IsNullOrEmpty(s.Microphone) ? "Microphone required" : "Ready offline";
@@ -95,12 +97,13 @@ public sealed class Host : IPresentationHost, IDisposable
             $"{minutes:0.#} min", profile.Sessions.ToString("N0"), inputs.Select(d => d.Label).ToArray(), choices,
             s.History ? profile.History : [], profile.Entries, enabled)
         {
-            Languages = ["English", "Hindi", "Hinglish"],
+            Languages = installed.Contains(Models.Tara.Name)
+                ? ["English", "Hindi", "Hinglish", Models.Roman] : ["English", "Hindi", "Hinglish"],
             Permissions = "Audio is processed on this PC. Turning history off deletes saved transcripts. Up to 500 are retained while enabled. Diagnostics are unavailable.",
             AccountInfo = "Local profile",
             PlanInfo = "Local use only",
             ReleaseInfo = "Development build · automatic updates unavailable.",
-            Licences = "Microsoft .NET, NAudio, Whisper.net and whisper.cpp. Optional Hindi Base by Collabora, Q8 conversion by WinShades (CC BY 4.0). Optional Roman Hinglish by AltSlate and Swift by Oriserve, Q8 conversion by anish2305 (Apache 2.0). See backend/README.md."
+            Licences = "Microsoft .NET, NAudio, Whisper.net and whisper.cpp. Optional Hindi Base by Collabora, Q8 conversion by WinShades (CC BY 4.0). Optional Roman Hinglish by AltSlate and Swift by Oriserve, Q8 conversion by anish2305 (Apache 2.0). Optional Tara by Trelis (Apache 2.0), PyTorch and Transformers. See backend/README.md."
         };
     }
     void Refresh() { Current = Snapshot(); DataChanged?.Invoke(); }
@@ -181,7 +184,9 @@ public sealed class Host : IPresentationHost, IDisposable
     Preferences ForLanguage(Preferences s)
     {
         var old = profile.Settings;
-        if (old.Language != s.Language && old.Model == s.Model)
+        if (s.Language == Models.Roman && installed.Contains(Models.Tara.Name))
+            s = s with { Model = Models.Tara.Name };
+        else if (old.Language != s.Language && old.Model == s.Model && s.Model != Models.Tara.Name)
         {
             if (s.Language == "Hindi" && profile.PreferHindiBase && installed.Contains(Models.Hindi.Name))
                 s = s with { Model = Models.Hindi.Name };
@@ -348,6 +353,14 @@ public sealed class Host : IPresentationHost, IDisposable
                 try { Update((Preferences)p!, action.Kind == Request.Finish); }
                 catch (ArgumentException) { Report(new(Phase.Error, Notice: "Choose a free shortcut such as Ctrl+Shift+Space.")); throw; }
                 if (((Preferences)p!).Diagnostics) return "Saved. Optional diagnostics remain off.";
+                if (profile.Settings.Model == Models.Tara.Name)
+                {
+                    if (!models.TaraReady) return "Run backend/tools/InstallTara.ps1 and restart Lilt.";
+                    if (!installed.Contains(Models.Tara.Name)) return "Open Models and choose Download selected to install Tara.";
+                    return profile.Settings.Language == "Hinglish"
+                        ? "Tara uses Hindi script with English words. Choose Hinglish (Roman) for Latin letters."
+                        : $"Tara is active for {profile.Settings.Language}.";
+                }
                 if (profile.Settings.Language == "Hindi")
                 {
                     string selected = profile.Settings.Model;
@@ -395,6 +408,14 @@ public sealed class Host : IPresentationHost, IDisposable
                 var first = new HinglishCheck.Choice(s.Model, path, "Balanced");
                 var second = new HinglishCheck.Choice(s.Model, path, "Accuracy");
                 var other = s.Model == Models.Hinglish.Name ? Models.Swift : Models.Hinglish;
+                if (s.Model == Models.Tara.Name)
+                {
+                    first = first with { Mode = s.Performance, Language = s.Language };
+                    second = second with { Language = s.Language, Mode = s.Performance == "Accuracy" ? "Balanced" : "Accuracy" };
+                    var comparison = installed.Contains(Models.Hinglish.Name) ? Models.Hinglish : Models.Swift;
+                    if (installed.Contains(comparison.Name) && await models.ResolveAsync(comparison.Name, op.Token) is string reference)
+                        second = new(comparison.Name, reference, s.Performance);
+                }
                 if ((s.Model == Models.Hinglish.Name || s.Model == Models.Swift.Name) &&
                     installed.Contains(other.Name) && await models.ResolveAsync(other.Name, op.Token) is string alternate)
                 {
@@ -406,7 +427,7 @@ public sealed class Host : IPresentationHost, IDisposable
                 dialog.ShowDialog();
                 if (dialog.Selected is not { } chosen || disposed || token.IsCancellationRequested)
                     return "Voice check closed. No setting changed.";
-                Save(profile with { Settings = s with { Model = chosen.Model, Performance = chosen.Mode } });
+                Save(profile with { Settings = s with { Model = chosen.Model, Performance = chosen.Mode, Language = chosen.Language } });
                 return $"Saved {chosen.Model} · {chosen.Mode}.";
             }
             if (action.Kind is Request.Download or Request.ImportModel)
@@ -417,6 +438,8 @@ public sealed class Host : IPresentationHost, IDisposable
                         || string.Equals(m.SourceFile, Path.GetFileName(local), StringComparison.OrdinalIgnoreCase))?.Name
                     ?? profile.Settings.Model;
                 CheckLanguage(name, profile.Settings.Language);
+                if (name == Models.Tara.Name && !models.TaraReady)
+                    return "Install the Tara runtime with backend/tools/InstallTara.ps1 and restart Lilt.";
                 if (action.Kind == Request.ImportModel && string.IsNullOrWhiteSpace(local)) throw new InvalidDataException();
                 var progress = new Progress<int>(i => { if (busy == op) Report(new(Phase.Processing, Percent: i, Notice: "Installing model")); });
                 Report(new(Phase.Processing, Percent: 0, Notice: "Verifying model"));
@@ -424,6 +447,8 @@ public sealed class Host : IPresentationHost, IDisposable
                 await models.InstallAsync(name, local, progress, op.Token);
                 if (await models.ResolveAsync(name, op.Token) == null) throw new InvalidDataException();
                 installed.Add(name); Save(profile with { Settings = profile.Settings with { Model = name } }); Report(new());
+                if (name == Models.Tara.Name)
+                    return "Tara is active. Choose Hinglish for mixed script or Hinglish (Roman) for Latin letters.";
                 if (name == Models.Swift.Name)
                     return "Hinglish Swift is active. Open About → Guide and support to compare your voice.";
                 return "Model verified and installed.";

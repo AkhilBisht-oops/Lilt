@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../Contracts/Contracts.csproj"/>
+    <EmbeddedResource Include="tara_worker.py" LogicalName="Voice.Speech.tara_worker.py" Condition="'$(WithSpeech)' == 'true'"/>
     <PackageReference Include="NAudio.Wasapi" Version="2.3.0" Condition="'$(WithSpeech)' == 'true'"/>
     <PackageReference Include="Whisper.net" Version="1.9.1" Condition="'$(WithSpeech)' == 'true'"/>
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" Condition="'$(WithSpeech)' == 'true'"/>

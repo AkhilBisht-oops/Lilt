@@ -10,7 +10,7 @@ on:
         description: Speech fixtures
         type: choice
         default: hindi
-        options: [hindi, multilingual, hinglish]
+        options: [hindi, multilingual, hinglish, tara]
 permissions:
   contents: read
 jobs:
@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          fetch-depth: 40
+          fetch-depth: 48
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
@@ -30,7 +30,7 @@ jobs:
         run: |
           $export = Join-Path $env:RUNNER_TEMP 'Lilt Export'
           $zip = Join-Path $env:RUNNER_TEMP 'Lilt.zip'
-          git archive --format=zip --output="$zip" 8915921df180163dd8bf6b74e29f6c3a8181fae5 backend
+          git archive --format=zip --output="$zip" 0a29bd73eee916b318bd154ff22f02992577b9d7 backend
           if ($LASTEXITCODE) { throw 'Baseline archive failed' }
           Expand-Archive -LiteralPath $zip -DestinationPath $export
           $local = Join-Path $export 'backend\src\App\Program.cs'
@@ -38,7 +38,7 @@ jobs:
           $original = (Get-FileHash -LiteralPath $local).Hash
           .\backend\tools\UpdateLocal.ps1 -Root $export -SourceOnly
           if ((Get-FileHash -LiteralPath $local).Hash -ne $original) { throw 'Unexpected launcher change' }
-          foreach ($file in @('src\App\Host.cs','src\App\HinglishCheck.cs','src\App\LocalStore.cs','src\Contracts\Services.cs','src\Core\Dictation.cs','src\Core\Formatting.cs','src\Core\Models.cs','src\Speech\WindowsSpeech.cs','tests\Backend.Tests\RecognitionTests.cs','tests\Backend.Tests\MultilingualTests.cs','tests\Backend.Tests\HinglishTests.cs','tests\Backend.Tests\HindiBench.cs','tests\Backend.Tests\MicrophoneTests.cs','tests\Backend.Tests\Program.cs','tests\Backend.Tests\SpeechSample.cs')) {
+          foreach ($file in @('src\App\Host.cs','src\App\HinglishCheck.cs','src\App\LocalStore.cs','src\Contracts\Services.cs','src\Core\Dictation.cs','src\Core\Formatting.cs','src\Core\Models.cs','src\Speech\WindowsSpeech.cs','src\Speech\Tara.cs','src\Speech\Speech.csproj','src\Speech\tara_worker.py','tools\InstallTara.ps1','tests\Backend.Tests\TaraTests.cs','tests\Backend.Tests\RecognitionTests.cs','tests\Backend.Tests\MultilingualTests.cs','tests\Backend.Tests\HinglishTests.cs','tests\Backend.Tests\HindiBench.cs','tests\Backend.Tests\MicrophoneTests.cs','tests\Backend.Tests\Program.cs','tests\Backend.Tests\SpeechSample.cs')) {
             $actual = (Get-Content -LiteralPath "$export\backend\$file" -Raw -Encoding UTF8).Replace([string][char]13, '').TrimEnd()
             $expected = (Get-Content -LiteralPath "backend\$file" -Raw -Encoding UTF8).Replace([string][char]13, '').TrimEnd()
             if ($actual -cne $expected) { throw "Update mismatch $file" }
@@ -73,11 +73,11 @@ jobs:
             }
           } finally { $synth.Dispose() }
       - uses: actions/setup-python@v6
-        if: github.event_name == 'push' || inputs.suite == 'hinglish'
+        if: github.event_name == 'push' || inputs.suite == 'tara' || inputs.suite == 'hinglish'
         with:
           python-version: '3.12'
       - name: Prepare pinned public HiACC adult fixtures
-        if: github.event_name == 'push' || inputs.suite == 'hinglish'
+        if: github.event_name == 'push' || inputs.suite == 'tara' || inputs.suite == 'hinglish'
         shell: pwsh
         run: |
           $dir = Join-Path $env:RUNNER_TEMP 'hinglish'
@@ -85,8 +85,25 @@ jobs:
           if ($LASTEXITCODE) { throw 'Fixture dependency install failed' }
           python backend/tests/fixtures/hinglish.py $dir
           if ($LASTEXITCODE) { throw 'HiACC fixture preparation failed' }
+      - name: Verify Tara on public English, Hindi and mixed speech
+        if: github.event_name == 'push' || inputs.suite == 'tara'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'hinglish'
+          $profileDir = Join-Path $env:RUNNER_TEMP 'Tara test'
+          .\backend\tools\InstallTara.ps1 -ProfileDir $profileDir -Device cpu -DownloadWeights
+          $sample = Join-Path $dir 'jfk.wav'
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav' -OutFile $sample -TimeoutSec 60
+          $hindi = Join-Path $dir 'hindi-dev.tar.gz'
+          Invoke-WebRequest -Uri 'https://huggingface.co/datasets/google/fleurs/resolve/d7c758a6dceecd54a98cac43404d3d576e721f07/data/hi_in/audio/dev.tar.gz' -OutFile $hindi -TimeoutSec 90
+          dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- --tara $profileDir $dir
+          if ($LASTEXITCODE) {
+            # Reproduce startup on the pinned public fixtures only. Never pass a user profile.
+            & "$profileDir\TaraRuntime\Scripts\python.exe" -I -B -c "import runpy,sys; w=runpy.run_path('backend/src/Speech/tara_worker.py'); run=w['load'](sys.argv[1]); print(run(bytearray(64000),2,1)['device'])" "$profileDir\Models\trelis-tara-v1.safetensors"
+            throw 'Tara comparison failed'
+          }
       - name: Verify live Hinglish recognition and offline preferences
-        if: github.event_name == 'push' || inputs.suite == 'hinglish'
+        if: inputs.suite == 'hinglish'
         shell: pwsh
         run: |
           $dir = Join-Path $env:RUNNER_TEMP 'hinglish'

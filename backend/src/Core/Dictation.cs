@@ -110,7 +110,7 @@ public sealed class Dictation : IDictationService, IDisposable
             if (samples.Length == 0)
             { Fail(Stage.NoInput, "No audio arrived. Reconnect the microphone and select it again."); return; }
             bool faint = !SpeechSignal.Audible(samples);
-            if (samples.Length < 1600 || (faint && (config.Language is not ("Hindi" or "Hinglish") || !SpeechSignal.CanRecoverQuiet(samples))))
+            if (samples.Length < 1600 || (faint && (config.Language is not ("Hindi" or "Hinglish" or Models.Roman) || !SpeechSignal.CanRecoverQuiet(samples))))
             { Fail(Stage.Error, "Too little sound. Check mute and input volume, then speak after the meter starts."); return; }
             var recognition = await SpeechSignal.DecodeAsync(speech, samples, config.Model, config.Language,
                 config.Performance, faint, ct);
@@ -120,6 +120,8 @@ public sealed class Dictation : IDictationService, IDisposable
             string text = Formatting.Transform(raw, config);
             if (string.IsNullOrWhiteSpace(text))
             {
+                if (Path.GetFileName(config.Model) == Models.Tara.File)
+                { Fail(Stage.Error, "Tara recognized no words. Check the microphone and selected language."); return; }
                 Fail(Stage.Error, config.Language switch
                 {
                     "Hindi" => "No Hindi words recognized. Check the microphone in Audio and the active Hindi model in Models.",
@@ -158,7 +160,12 @@ public sealed class Dictation : IDictationService, IDisposable
             }
         }
         catch (OperationCanceledException) { if (active == op) Cancel(); }
-        catch (Exception) { if (active == op) Fail(Stage.Error, "Transcription failed. Check the microphone, speech runtime and model."); }
+        catch (Exception)
+        {
+            if (active == op) Fail(Stage.Error, Path.GetFileName(config.Model) == Models.Tara.File
+                ? "Tara could not transcribe. Check available memory and run InstallTara.ps1 to verify its local runtime."
+                : "Transcription failed. Check the microphone, speech runtime and model.");
+        }
         finally { if (samples != null) Array.Clear(samples); }
     }
     public void Confirm(long id)

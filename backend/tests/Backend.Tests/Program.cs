@@ -336,7 +336,10 @@ static partial class Program
             await MicrophoneTests(folder);
             await RecognitionTests();
             await CheckHinglishTake();
-            if (args is ["--compare-live", var checkDir])
+            await TaraChecks(folder);
+            if (args is ["--tara", var dataDir, var audioDir])
+                await TaraBench(folder, dataDir, audioDir);
+            else if (args is ["--compare-live", var checkDir])
                 await CompareLive(folder, checkDir);
             else if (args is ["--hinglish", var mixedDir])
                 await MixedBench(folder, mixedDir);

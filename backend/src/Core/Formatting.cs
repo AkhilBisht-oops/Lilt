@@ -39,6 +39,7 @@ public static class Formatting
     // Never reinterpret user-supplied replacements as regular expressions or substitute them twice.
     public static string Transform(string raw, Options options)
     {
+        if (options.Language == Models.Roman) options = options with { Language = "Hinglish" };
         var text = raw.Trim();
         if (text.Length == 0) return "";
         // A dictated nukta consonant and its dictionary spelling can be

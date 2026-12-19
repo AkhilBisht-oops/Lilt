@@ -126,16 +126,20 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
     readonly SemaphoreSlim decoding = new(1, 1);
     readonly object cacheLock = new();
     WhisperFactory? idle;
+    Tara? tara;
+    public string TaraDevice { get; private set; } = "";
     string? idlePath;
     Timer? eviction;
     long generation;
     public int ModelLoadCount { get; private set; }
-    public bool HasIdleModel { get { lock (cacheLock) return idle != null; } }
+    public bool HasIdleModel { get { lock (cacheLock) return idle != null || tara != null; } }
 
     void ClearIdle()
     {
         eviction?.Dispose();
         eviction = null;
+        tara?.Dispose();
+        tara = null;
         idlePath = null;
         idle?.Dispose();
         idle = null;
@@ -171,6 +175,7 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
         {
             await decoding.WaitAsync(token);
             WhisperFactory? factory = null;
+            Tara? worker = null;
             try
             {
                 token.ThrowIfCancellationRequested();
@@ -178,12 +183,38 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
                 lock (cacheLock)
                 {
                     lease = ++generation;
+                    if (tara != null && string.Equals(tara.PathName, path, StringComparison.OrdinalIgnoreCase))
+                    {
+                        worker = tara;
+                        tara = null;
+                    }
                     if (string.Equals(idlePath, path, StringComparison.OrdinalIgnoreCase))
                     {
                         factory = idle;
                         idle = null;
                     }
                     ClearIdle();
+                }
+                if (TaraOutput.IsModel(path))
+                {
+                    if (worker == null)
+                    {
+                        worker = new Tara(path);
+                        ModelLoadCount++;
+                    }
+                    var transcript = await worker.DecodeAsync(audio16k, language, performance, token);
+                    token.ThrowIfCancellationRequested();
+                    lock (cacheLock)
+                    {
+                        TaraDevice = worker.Device;
+                        if (generation == lease)
+                        {
+                            eviction = StartEviction(lease);
+                            tara = worker;
+                            worker = null;
+                        }
+                    }
+                    return transcript;
                 }
                 if (factory == null)
                 {
@@ -217,7 +248,7 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
             }
             finally
             {
-                try { factory?.Dispose(); }
+                try { worker?.Dispose(); factory?.Dispose(); }
                 finally { decoding.Release(); }
             }
         }, token);
@@ -414,6 +445,7 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
     }
 #else
     public static bool Compiled => false;
+    public string TaraDevice => "";
     public int ModelLoadCount => 0;
     public bool HasIdleModel => false;
     public void ReleaseModel() { }

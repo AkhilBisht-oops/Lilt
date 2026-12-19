@@ -37,14 +37,14 @@ public sealed class HinglishTake : IDisposable
 
     public Task PlayAsync(CancellationToken ct) => WindowsSpeech.ListenAsync(audio, ct);
 
-    public async Task<SpeechResult> ReadAsync(ISpeechService engine, string modelPath, string mode, CancellationToken ct)
+    public async Task<SpeechResult> ReadAsync(ISpeechService engine, string modelPath, string mode, CancellationToken ct, string language = "Hinglish")
     {
         ct.ThrowIfCancellationRequested();
         if (!CanDecode) throw new InvalidOperationException("Too little sound.");
         var copy = audio.ToArray();
         try
         {
-            return await SpeechSignal.DecodeAsync(engine, copy, modelPath, "Hinglish", mode, Quiet, ct);
+            return await SpeechSignal.DecodeAsync(engine, copy, modelPath, language, mode, Quiet, ct);
         }
         finally { Array.Clear(copy); }
     }
@@ -58,7 +58,7 @@ public sealed class HinglishTake : IDisposable
 
 internal sealed class HinglishCheck : Window
 {
-    internal sealed record Choice(string Model, string Path, string Mode);
+    internal sealed record Choice(string Model, string Path, string Mode, string Language = "Hinglish");
     internal Choice? Selected { get; private set; }
 
     readonly HinglishTake take = new();
@@ -201,7 +201,7 @@ internal sealed class HinglishCheck : Window
                 {
                     var item = choices[i];
                     status.Text = $"Checking the same sample offline · {i + 1} of 2";
-                    var result = await take.ReadAsync(engine, item.Path, item.Mode, ct);
+                    var result = await take.ReadAsync(engine, item.Path, item.Mode, ct, item.Language);
                     ct.ThrowIfCancellationRequested();
                     available[i] = !string.IsNullOrWhiteSpace(result.Text);
                     readings[i].Text = available[i] ? result.Text : "No words recognized";
