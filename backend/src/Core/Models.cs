@@ -13,7 +13,7 @@ public sealed class Models(string directory, HttpClient http) : ISpeechModelServ
     string PathFor(ModelSpec model) => Path.Combine(directory, model.File);
     public void RemoveInstalled()
     {
-        foreach(var item in Catalog) if(Exists(item))File.Delete(PathFor(item));
+        foreach (var item in Catalog) if (Exists(item)) File.Delete(PathFor(item));
     }
     public bool Exists(ModelSpec model) => File.Exists(PathFor(model));
 

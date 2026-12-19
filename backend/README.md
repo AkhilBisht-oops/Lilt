@@ -1,26 +1,54 @@
-# Backend · Team A
+# Windows dictation backend · Team A
 
-Add the production code in this directory. The initial handoff contains the frontend preview only.
+This development branch connects the Windows application to Team B’s [WPF library](../frontend/src/DesktopUI). It includes the production host, local speech path and tests. The separate UI preview still uses simulated inputs.
 
-Start with the [integration guide](../docs/integration/TEAM_B_HANDOFF.md). When bringing in an existing checkout, copy its source files into this folder and keep Git metadata, secrets, generated output and model weights out of the commit.
+## Build and run
 
-## Suggested layout
-
-| Path relative to this folder | Responsibility |
-| --- | --- |
-| `src/App/` | Windows entry point, dependency injection and tray lifecycle |
-| `src/Contracts/` | Service interfaces, data types and events |
-| `src/` | Audio, speech, text processing, storage, Windows integration and other core services |
-| `api/` | ASP.NET Core services |
-| `tests/` | Backend and integration tests |
-
-The Windows host can reference [DesktopUI](../frontend/src/DesktopUI/DesktopUI.csproj). Keep the preview host and simulated services in the frontend development tools. Team A owns contract definitions and production composition. Coordinate changes to the [UI adapter](../frontend/src/DesktopUI/ViewModels/Presentation.cs) with Team B.
-
-To start from a fresh clone, run these commands from the repository root.
+Use a Windows 11 x64 machine with a .NET 10 SDK. Run these commands from the repository root. The first restore uses NuGet.
 
 ```powershell
-git switch -c team-a/backend
-Set-Location backend
+dotnet build backend/Backend.slnx -c Release
+dotnet run --project backend/tests/Backend.Tests -c Release --no-build
+dotnet run --project backend/src/App -c Release --no-build
 ```
 
-After adding the production files, review the staged paths and open a pull request against `main`. Keep Team B's work in [frontend/](../frontend/).
+1. Use **Setup** to select the input and language. The microphone test runs for about 2.6 seconds. It does not perform transcription.
+2. Choose **Download selected** or import the original multilingual [ggml-tiny.bin](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-tiny.bin). The installer checks the model digest before replacing any existing copy. The model is separate from the repository. After local installation, dictation uses the local model.
+3. Try a sample with the on-screen button. Finish setup to enable the global shortcut, which defaults to **Ctrl + Shift + Space**. Toggle mode uses one press to start and one to stop. Hold mode listens while the main key stays down.
+4. Focus a plain editable text field and use the shortcut. The app checks its foreground window, process and UI Automation element before insertion. Unsupported fields, changed focus, multiline text and starts from the dashboard use review. **Confirm text** copies a reviewed result to the system clipboard. **Cancel** discards it. Clipboard history and syncing may retain an approved copy.
+5. To exit completely when the tray preference is enabled, use the tray menu. A shortcut conflict can be resolved in Settings → Dictation.
+
+The app targets standard editable Windows controls. Password fields and unverifiable targets do not receive automatic input. The last focus check and OS delivery are separate operations. Avoid sensitive fields while testing. There is no support for bypassing application privileges. A partial OS insertion can require manual correction.
+
+## Project map
+
+| Project | Role |
+| --- | --- |
+| [Contracts](src/Contracts/Services.cs) | Recording, recognition, model, storage and target abstractions |
+| [Core](src/Core/) | Session transitions, cancellation, silence detection, model integrity, dictionary and snippet transformations |
+| [Speech](src/Speech/) | [NAudio](https://www.nuget.org/packages/NAudio/2.3.0) WASAPI input, 16 kHz mono PCM and [Whisper.net](https://www.nuget.org/packages/Whisper.net/1.9.1) with the [CPU runtime](https://www.nuget.org/packages/Whisper.net.Runtime/1.9.1) |
+| [App](src/App/) | WPF composition, presentation adapter, hotkey, overlay, tray lifecycle, Windows insertion, SQLite and profile protection |
+| [Backend.Tests](tests/Backend.Tests/) | Isolated local fixtures and optional public audio verification |
+
+## Local data
+
+The normal application uses `%LOCALAPPDATA%\Lilt\Voice`. The model is in `Models` and `voice.db` holds a Windows user-protected profile blob. Settings, dictionary entries and aggregate usage persist. The time estimate assumes typing at 40 words per minute and subtracts speech duration. Recording buffers are held in memory with a two-minute limit. No audio archive is written by the recording path.
+
+History starts off. Enabling it stores original and formatted text for completed external dictations with an app name and timestamp. Up to 500 records are retained, subject to the selected retention period. Turning history off and applying the setting removes saved records. Setup and assistant samples are excluded. Explicit JSON exports are readable files outside the protected profile. Clearing local data removes the app’s installed model and resets the profile. User exports and clipboard contents are separate.
+
+## Verification
+
+The normal test command uses isolated fixtures and a temporary SQLite profile. It does not start microphone capture, inject keys or change the user’s startup setting. Add a path to the public [JFK sample](https://github.com/ggml-org/whisper.cpp/blob/master/samples/jfk.wav) to run the optional speech check. That check downloads the verified Tiny model to its temporary directory and runs recognition locally.
+
+```powershell
+dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- .\jfk.wav
+```
+
+For an SDK-only environment, build and test without the speech packages. This mode disables microphone and speech actions and never generates simulated transcripts in the Windows host.
+
+```powershell
+dotnet build backend/Backend.slnx -c Release -p:WithSpeech=false
+dotnet backend/tests/Backend.Tests/bin/Release/net10.0-windows/Backend.Tests.dll
+```
+
+See the [Team A verification record](../docs/integration/TEAM_A_PROGRESS.md) for the tested scope and remaining acceptance work.

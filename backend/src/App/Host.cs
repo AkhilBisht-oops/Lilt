@@ -17,250 +17,266 @@ public sealed class Host : IPresentationHost, IDisposable
     readonly IDictationService dictation;
     readonly ITextInsertion insertion;
     readonly SynchronizationContext ui;
-    readonly HashSet<string> installed=[];
-    IReadOnlyList<InputDevice> inputs=[];
+    readonly HashSet<string> installed = [];
+    IReadOnlyList<InputDevice> inputs = [];
     Profile profile;
     bool paused, disposed, shortcutUnavailable;
     CancellationTokenSource? busy;
-    public GlobalShortcut? Shortcut {get;set;}
-    public Action? OpenWindow {get;set;}
-    public bool IsPreview=>false;
-    public Snapshot Current {get;private set;}
-    public Session Activity {get;private set;}=new();
+    public IShortcutRegistration? Shortcut { get; set; }
+    public Action? OpenWindow { get; set; }
+    public bool IsPreview => false;
+    public Snapshot Current { get; private set; }
+    public Session Activity { get; private set; } = new();
     public event Action? DataChanged;
     public event Action<Session>? ActivityChanged;
 
-    public Host(ILocalStore store,Models models,IAudioDeviceService devices,ISpeechService speech,
-        ITextInsertion insertion,SynchronizationContext context)
+    public Host(ILocalStore store, Models models, IAudioDeviceService devices, ISpeechService speech,
+        ITextInsertion insertion, SynchronizationContext context)
     {
-        this.store=store;this.models=models;this.devices=devices;this.insertion=insertion;ui=context;
-        var loaded=Profile.Read(store);
-        profile=loaded.Prune(DateTime.Now);
-        if(profile.History.Length!=loaded.History.Length)profile.Write(store);
-        dictation=new Dictation(devices,speech,models,insertion,item=>Save(profile.Append(item,DateTime.Now)),ui);
-        dictation.Changed+=Forward;
+        this.store = store; this.models = models; this.devices = devices; this.insertion = insertion; ui = context;
+        var loaded = Profile.Read(store);
+        profile = loaded.Prune(DateTime.Now);
+        if (profile.History.Length != loaded.History.Length) profile.Write(store);
+        dictation = new Dictation(devices, speech, models, insertion, item => Save(profile.Append(item, DateTime.Now)), ui);
+        dictation.Changed += Forward;
         RefreshDevices();
-        Current=Snapshot();
+        Current = Snapshot();
     }
-    public bool NeedsSetup=>!profile.Ready;
-    public bool Active=>Activity.Active||Activity.NeedsReview||busy!=null;
+    public bool NeedsSetup => !profile.Ready;
+    public bool Active => Activity.Active || Activity.NeedsReview || busy != null;
     public void RefreshDevices()
     {
-        try {inputs=devices.Enumerate();}catch{inputs=[];}
-        var match=inputs.FirstOrDefault(d=>d.Id==profile.DeviceId);
-        if(string.IsNullOrEmpty(profile.DeviceId))match=inputs.FirstOrDefault();
-        profile=profile with {Settings=profile.Settings with {Microphone=match?.Label??""},DeviceId=match?.Id??profile.DeviceId};
+        try { inputs = devices.Enumerate(); } catch { inputs = []; }
+        var match = inputs.FirstOrDefault(d => d.Id == profile.DeviceId);
+        if (string.IsNullOrEmpty(profile.DeviceId)) match = inputs.FirstOrDefault();
+        profile = profile with { Settings = profile.Settings with { Microphone = match?.Label ?? "" }, DeviceId = match?.Id ?? profile.DeviceId };
     }
     public async Task InitializeAsync(CancellationToken ct)
     {
-        foreach(var spec in Models.Catalog)
-            if(await models.ResolveAsync(spec.Name,ct)!=null)installed.Add(spec.Name);
-        if(Shortcut!=null)shortcutUnavailable=!Shortcut.Set(profile.Settings.Shortcut,profile.Settings.Hold);
+        foreach (var spec in Models.Catalog)
+            if (await models.ResolveAsync(spec.Name, ct) != null) installed.Add(spec.Name);
+        if (profile.Ready && Shortcut != null) shortcutUnavailable = !Shortcut.Set(profile.Settings.Shortcut, profile.Settings.Hold);
         Refresh();
-        if(shortcutUnavailable)Report(new(Phase.Error,Notice:"Shortcut in use. Choose another in Settings → Dictation."));
+        if (shortcutUnavailable) Report(new(Phase.Error, Notice: "Shortcut in use. Choose another in Settings → Dictation."));
     }
     public void RefreshAvailability()
     {
-        if(Active)return;
-        var trimmed=profile.Prune(DateTime.Now);
-        if(trimmed.History.Length!=profile.History.Length)Save(trimmed);
-        var old=inputs;RefreshDevices();
-        if(!old.SequenceEqual(inputs))Refresh();
+        if (Active) return;
+        var trimmed = profile.Prune(DateTime.Now);
+        if (trimmed.History.Length != profile.History.Length) Save(trimmed);
+        var old = inputs; RefreshDevices();
+        if (!old.SequenceEqual(inputs)) Refresh();
     }
     Snapshot Snapshot()
     {
-        var s=profile.Settings;
-        var choices=Models.Catalog.Select(m=>new ModelItem(m.Name,m.DisplaySize,installed.Contains(m.Name)?"Verified locally":"Needs installation",true,installed.Contains(m.Name))).ToArray();
-        var enabled=new HashSet<Request>{Request.Apply,Request.Finish,Request.Pause,Request.Cancel,Request.Review,Request.Confirm,
+        var s = profile.Settings;
+        var choices = Models.Catalog.Select(m => new ModelItem(m.Name, m.DisplaySize, installed.Contains(m.Name) ? "Verified locally" : "Needs installation", true, installed.Contains(m.Name))).ToArray();
+        var enabled = new HashSet<Request>{Request.Apply,Request.Finish,Request.Pause,Request.Cancel,Request.Review,Request.Confirm,
             Request.AddEntry,Request.RemoveEntry,Request.ClearHistory,Request.RemoveHistory,Request.Copy,Request.ClearLocal,
             Request.ImportEntries,Request.ExportEntries,Request.ExportHistory,Request.PermissionSettings};
-        if(WindowsSpeech.Compiled)enabled.UnionWith([Request.Start,Request.Stop,Request.TestInput,Request.ImportModel,Request.Download]);
-        var availability=!WindowsSpeech.Compiled?"Build without speech components":shortcutUnavailable?"Shortcut unavailable":
-            !installed.Contains(s.Model)?"Model required":string.IsNullOrEmpty(s.Microphone)?"Microphone required":"Ready offline";
-        var minutes=Math.Max(0,profile.Words/40d-TimeSpan.FromTicks(profile.SpokenTicks).TotalMinutes);
-        return new(s with {},"","0.1.0-dev",availability,"Local development build",profile.Words.ToString("N0"),
-            $"{minutes:0.#} min",profile.Sessions.ToString("N0"),inputs.Select(d=>d.Label).ToArray(),choices,
-            s.History?profile.History:[],profile.Entries,enabled)
+        if (WindowsSpeech.Compiled) enabled.UnionWith([Request.Start, Request.Stop, Request.TestInput, Request.ImportModel, Request.Download]);
+        var availability = !WindowsSpeech.Compiled ? "Build without speech components" : shortcutUnavailable ? "Shortcut unavailable" :
+            !installed.Contains(s.Model) ? "Model required" : string.IsNullOrEmpty(s.Microphone) ? "Microphone required" : "Ready offline";
+        var minutes = Math.Max(0, profile.Words / 40d - TimeSpan.FromTicks(profile.SpokenTicks).TotalMinutes);
+        return new(s with { }, "", "0.1.0-dev", availability, "Local development build", profile.Words.ToString("N0"),
+            $"{minutes:0.#} min", profile.Sessions.ToString("N0"), inputs.Select(d => d.Label).ToArray(), choices,
+            s.History ? profile.History : [], profile.Entries, enabled)
         {
-            Languages=["English","Hindi","Hinglish"],
-            Permissions="Audio is processed on this PC. Turning history off deletes saved transcripts. Up to 500 are retained while enabled. Diagnostics are unavailable.",
-            AccountInfo="Local profile",PlanInfo="Local use only",ReleaseInfo="Development build · automatic updates unavailable.",
-            Licences="Microsoft .NET, NAudio, Whisper.net and whisper.cpp. See backend/README.md."
+            Languages = ["English", "Hindi", "Hinglish"],
+            Permissions = "Audio is processed on this PC. Turning history off deletes saved transcripts. Up to 500 are retained while enabled. Diagnostics are unavailable.",
+            AccountInfo = "Local profile",
+            PlanInfo = "Local use only",
+            ReleaseInfo = "Development build · automatic updates unavailable.",
+            Licences = "Microsoft .NET, NAudio, Whisper.net and whisper.cpp. See backend/README.md."
         };
     }
-    void Refresh(){Current=Snapshot();DataChanged?.Invoke();}
+    void Refresh() { Current = Snapshot(); DataChanged?.Invoke(); }
     void Save(Profile next)
     {
-        var trimmed=next.Prune(DateTime.Now);
-        trimmed.Write(store);profile=trimmed;Refresh();
+        var trimmed = next.Prune(DateTime.Now);
+        trimmed.Write(store); profile = trimmed; Refresh();
     }
-    void Report(Session value){if(disposed)return;Activity=value;ActivityChanged?.Invoke(value);}
+    void Report(Session value) { if (disposed) return; Activity = value; ActivityChanged?.Invoke(value); }
     void Forward(State state)
     {
-        var phase=state.Stage switch
+        var phase = state.Stage switch
         {
-            Stage.Starting=>Phase.Initialising,Stage.Speech=>Phase.SpeechDetected,Stage.NoInput=>Phase.MicrophoneUnavailable,
-            Stage.NoModel=>Phase.ModelUnavailable,Stage.Review=>Phase.AwaitingConfirmation,Stage.Listening=>Phase.Listening,
-            Stage.Processing=>Phase.Processing,Stage.Inserting=>Phase.Inserting,Stage.Completed=>Phase.Completed,
-            Stage.Error=>Phase.Error,Stage.Cancelled=>Phase.Cancelled,_=>Phase.Idle
+            Stage.Starting => Phase.Initialising,
+            Stage.Speech => Phase.SpeechDetected,
+            Stage.NoInput => Phase.MicrophoneUnavailable,
+            Stage.NoModel => Phase.ModelUnavailable,
+            Stage.Review => Phase.AwaitingConfirmation,
+            Stage.Listening => Phase.Listening,
+            Stage.Processing => Phase.Processing,
+            Stage.Inserting => Phase.Inserting,
+            Stage.Completed => Phase.Completed,
+            Stage.Error => Phase.Error,
+            Stage.Cancelled => Phase.Cancelled,
+            _ => Phase.Idle
         };
-        var target=state.Target switch{Destination.Setup=>CaptureTarget.SetupSample,Destination.Assistant=>CaptureTarget.AssistantPrompt,_=>CaptureTarget.External};
-        Report(new(phase,state.Level,null,state.Notice,state.Text,paused,target));
-        if(phase==Phase.AwaitingConfirmation)OpenWindow?.Invoke();
+        var target = state.Target switch { Destination.Setup => CaptureTarget.SetupSample, Destination.Assistant => CaptureTarget.AssistantPrompt, _ => CaptureTarget.External };
+        Report(new(phase, state.Level, null, state.Notice, state.Text, paused, target));
+        if (phase == Phase.AwaitingConfirmation) OpenWindow?.Invoke();
     }
     Options Configuration()
     {
-        var s=profile.Settings;
-        return new(string.IsNullOrEmpty(s.Microphone)?"":profile.DeviceId,s.Model,s.Language,s.Punctuation,s.Format,s.VoiceDetection,s.Performance,
-            profile.Entries.Select(e=>new Rule(e.Phrase,e.Result,e.Language,e.Enabled,e.Type=="Snippet")).ToArray());
+        var s = profile.Settings;
+        return new(string.IsNullOrEmpty(s.Microphone) ? "" : profile.DeviceId, s.Model, s.Language, s.Punctuation, s.Format, s.VoiceDetection, s.Performance,
+            profile.Entries.Select(e => new Rule(e.Phrase, e.Result, e.Language, e.Enabled, e.Type == "Snippet")).ToArray());
     }
-    public async Task OnShortcutAsync(bool release=false)
+    public async Task OnShortcutAsync(bool release = false)
     {
-        if(paused||busy!=null||disposed||!WindowsSpeech.Compiled)return;
-        if(release && Activity.Phase==Phase.Initialising){dictation.Cancel();return;}
-        if(Activity.Recording){if(release||Shortcut?.Hold!=true)await dictation.StopAsync(default);return;}
-        if(release||Active)return;
-        var field=insertion.Capture();
-        await dictation.StartAsync(Configuration(),Destination.External,field,default);
+        if (!profile.Ready || shortcutUnavailable || paused || busy != null || disposed || !WindowsSpeech.Compiled) return;
+        if (release && Activity.Phase == Phase.Initialising) { dictation.Cancel(); return; }
+        if (Activity.Recording) { if (release || Shortcut?.Hold != true) await dictation.StopAsync(default); return; }
+        if (release || Active) return;
+        var field = insertion.Capture();
+        await dictation.StartAsync(Configuration(), Destination.External, field, default);
     }
     void SetStartup(bool enabled)
     {
-        using var run=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
-        if(enabled)run.SetValue("LiltVoiceDesktop","\""+Environment.ProcessPath+"\"");
-        else run.DeleteValue("LiltVoiceDesktop",false);
+        using var run = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+        if (enabled) run.SetValue("LiltVoiceDesktop", "\"" + Environment.ProcessPath + "\"");
+        else run.DeleteValue("LiltVoiceDesktop", false);
     }
-    void Update(Preferences s,bool finish)
+    void Update(Preferences s, bool finish)
     {
-        var input=inputs.FirstOrDefault(d=>d.Label==s.Microphone);
-        if(!Current.Languages.Contains(s.Language)||!Models.Catalog.Any(m=>m.Name==s.Model)||
-            (finish&&(!installed.Contains(s.Model)||input==null)))throw new InvalidDataException();
+        var input = inputs.FirstOrDefault(d => d.Label == s.Microphone);
+        if (!Current.Languages.Contains(s.Language) || !Models.Catalog.Any(m => m.Name == s.Model) ||
+            (finish && (!installed.Contains(s.Model) || input == null))) throw new InvalidDataException();
         KeyChord.Parse(s.Shortcut);
-        var old=profile.Settings;
-        bool changedKey=s.Shortcut!=old.Shortcut||s.Hold!=old.Hold||shortcutUnavailable;
-        if(changedKey && Shortcut!=null && !Shortcut.Set(s.Shortcut,s.Hold))throw new ArgumentException("Shortcut unavailable.");
+        var old = profile.Settings;
+        bool changedKey = (profile.Ready || finish) && (!profile.Ready || s.Shortcut != old.Shortcut || s.Hold != old.Hold || shortcutUnavailable);
+        if (changedKey && Shortcut != null && !Shortcut.Set(s.Shortcut, s.Hold)) throw new ArgumentException("Shortcut unavailable.");
         try
         {
-            if(s.AutoStart!=old.AutoStart)SetStartup(s.AutoStart);
-            Save(profile with {Settings=s with {Diagnostics=false},DeviceId=input?.Id??profile.DeviceId,Ready=profile.Ready||finish});
-            shortcutUnavailable=false;
+            if (s.AutoStart != old.AutoStart) SetStartup(s.AutoStart);
+            shortcutUnavailable = false;
+            Save(profile with { Settings = s with { Diagnostics = false }, DeviceId = input?.Id ?? profile.DeviceId, Ready = profile.Ready || finish });
         }
         catch
         {
-            if(changedKey)Shortcut?.Set(old.Shortcut,old.Hold);
-            if(s.AutoStart!=old.AutoStart)SetStartup(old.AutoStart);
+            if (changedKey)
+            {
+                if (!profile.Ready) Shortcut?.Clear();
+                else shortcutUnavailable = Shortcut?.Set(old.Shortcut, old.Hold) == false;
+            }
+            if (s.AutoStart != old.AutoStart) SetStartup(old.AutoStart);
             throw;
         }
     }
-    public async Task<string> RunAsync(ActionRequest action,CancellationToken token)
+    public async Task<string> RunAsync(ActionRequest action, CancellationToken token)
     {
-        ObjectDisposedException.ThrowIf(disposed,this);
-        var p=action.Payload;
-        if(!Current.Enabled.Contains(action.Kind))throw new NotSupportedException();
-        if(action.Kind==Request.Cancel){busy?.Cancel();dictation.Cancel();return "Cancelled.";}
-        if(busy!=null)throw new InvalidOperationException();
-        if((Activity.Active||Activity.NeedsReview)&&action.Kind is not (Request.Stop or Request.Confirm or Request.Review or Request.Pause))
+        ObjectDisposedException.ThrowIf(disposed, this);
+        var p = action.Payload;
+        if (!Current.Enabled.Contains(action.Kind)) throw new NotSupportedException();
+        token.ThrowIfCancellationRequested();
+        if (action.Kind == Request.Cancel) { busy?.Cancel(); dictation.Cancel(); return "Cancelled."; }
+        if (busy != null) throw new InvalidOperationException();
+        if ((Activity.Active || Activity.NeedsReview) && action.Kind is not (Request.Stop or Request.Confirm or Request.Review or Request.Pause))
             return "Finish or cancel the active session first.";
-        switch(action.Kind)
+        switch (action.Kind)
         {
             case Request.Start:
-                if(paused)return "Resume dictation first.";
-                var target=p switch{CaptureTarget.SetupSample=>Destination.Setup,CaptureTarget.AssistantPrompt=>Destination.Assistant,_=>Destination.External};
+                if (paused) return "Resume dictation first.";
+                var target = p switch { CaptureTarget.SetupSample => Destination.Setup, CaptureTarget.AssistantPrompt => Destination.Assistant, _ => Destination.External };
                 // A start button in our own window has no external target. Use review and explicit copy.
-                await dictation.StartAsync(Configuration(),target,null,token);
+                await dictation.StartAsync(Configuration(), target, null, token);
                 return Activity.Notice;
-            case Request.Stop: await dictation.StopAsync(token);return Activity.Notice;
+            case Request.Stop: await dictation.StopAsync(token); return Activity.Notice;
             case Request.Pause:
-                dictation.Cancel();paused=!paused;Report(new(Paused:paused));return paused?"Paused.":"Resumed.";
-            case Request.Review: OpenWindow?.Invoke();return "Confirm to copy this text to the clipboard.";
+                dictation.Cancel(); paused = !paused; Report(new(Paused: paused)); return paused ? "Paused." : "Resumed.";
+            case Request.Review: OpenWindow?.Invoke(); return "Confirm to copy this text to the clipboard.";
             case Request.Confirm:
-                if(p is not Session session||session!=Activity||!Activity.NeedsReview||dictation.Current.Stage!=Stage.Review)
+                if (p is not Session session || session != Activity || !Activity.NeedsReview || dictation.Current.Stage != Stage.Review)
                     throw new InvalidOperationException();
-                Clipboard.SetText(session.Text);dictation.Confirm(dictation.Current.Sequence);return "Copied to clipboard.";
+                Clipboard.SetText(session.Text); dictation.Confirm(dictation.Current.Sequence); return "Copied to clipboard.";
             case Request.PermissionSettings:
-                Process.Start(new ProcessStartInfo("ms-settings:privacy-microphone"){UseShellExecute=true});return "";
-            case Request.Apply: case Request.Finish:
-                try { Update((Preferences)p!,action.Kind==Request.Finish); }
-                catch(ArgumentException){Report(new(Phase.Error,Notice:"Choose a free shortcut such as Ctrl+Shift+Space."));throw;}
-                return ((Preferences)p!).Diagnostics?"Saved. Optional diagnostics remain off.":"Saved on this PC.";
-            case Request.AddEntry:Save(profile.Put((Entry)p!));return "Entry saved.";
-            case Request.RemoveEntry:Save(profile with {Entries=profile.Entries.Where(e=>e.Id!=((Entry)p!).Id).ToArray()});return "Entry removed.";
-            case Request.Copy:Clipboard.SetText(profile.History.Single(t=>t.Id==((Transcript)p!).Id).Text);return "Copied.";
-            case Request.RemoveHistory:Save(profile with {History=profile.History.Where(t=>t.Id!=((Transcript)p!).Id).ToArray()});return "Removed.";
-            case Request.ClearHistory:Save(profile with {History=[]});return "History cleared.";
+                Process.Start(new ProcessStartInfo("ms-settings:privacy-microphone") { UseShellExecute = true }); return "";
+            case Request.Apply:
+            case Request.Finish:
+                try { Update((Preferences)p!, action.Kind == Request.Finish); }
+                catch (ArgumentException) { Report(new(Phase.Error, Notice: "Choose a free shortcut such as Ctrl+Shift+Space.")); throw; }
+                return ((Preferences)p!).Diagnostics ? "Saved. Optional diagnostics remain off." : "Saved on this PC.";
+            case Request.AddEntry: Save(profile.Put((Entry)p!)); return "Entry saved.";
+            case Request.RemoveEntry: Save(profile with { Entries = profile.Entries.Where(e => e.Id != ((Entry)p!).Id).ToArray() }); return "Entry removed.";
+            case Request.Copy: Clipboard.SetText(profile.History.Single(t => t.Id == ((Transcript)p!).Id).Text); return "Copied.";
+            case Request.RemoveHistory: Save(profile with { History = profile.History.Where(t => t.Id != ((Transcript)p!).Id).ToArray() }); return "Removed.";
+            case Request.ClearHistory: Save(profile with { History = [] }); return "History cleared.";
             case Request.ClearLocal:
-                if(profile.Settings.AutoStart)SetStartup(false);
-                models.RemoveInstalled();installed.Clear();
-                Save(new());RefreshDevices();shortcutUnavailable=Shortcut?.Set(profile.Settings.Shortcut,false)==false;Refresh();
+                if (profile.Settings.AutoStart) SetStartup(false);
+                models.RemoveInstalled(); installed.Clear();
+                Shortcut?.Clear(); shortcutUnavailable = false; Save(new()); RefreshDevices(); Refresh();
                 return "Local profile and installed models cleared. Run Setup to start again.";
         }
-        using var op=CancellationTokenSource.CreateLinkedTokenSource(token);
-        busy=op;
+        using var op = CancellationTokenSource.CreateLinkedTokenSource(token);
+        busy = op;
         try
         {
-            if(action.Kind is Request.Download or Request.ImportModel)
+            if (action.Kind is Request.Download or Request.ImportModel)
             {
-                var name=action.Kind==Request.Download?(string)p!:Models.Tiny.Name;
-                var local=(p as Shell.Transfer)?.Path;
-                if(action.Kind==Request.ImportModel && string.IsNullOrWhiteSpace(local))throw new InvalidDataException();
-                var progress=new Progress<int>(i=>{if(busy==op)Report(new(Phase.Processing,Percent:i,Notice:"Installing model"));});
-                Report(new(Phase.Processing,Percent:0,Notice:"Verifying model"));
-                await models.InstallAsync(name,local,progress,op.Token);
-                installed.Add(name);Save(profile with {Settings=profile.Settings with {Model=name}});Report(new());
+                var name = action.Kind == Request.Download ? (string)p! : Models.Tiny.Name;
+                var local = (p as Shell.Transfer)?.Path;
+                if (action.Kind == Request.ImportModel && string.IsNullOrWhiteSpace(local)) throw new InvalidDataException();
+                var progress = new Progress<int>(i => { if (busy == op) Report(new(Phase.Processing, Percent: i, Notice: "Installing model")); });
+                Report(new(Phase.Processing, Percent: 0, Notice: "Verifying model"));
+                await models.InstallAsync(name, local, progress, op.Token);
+                installed.Add(name); Save(profile with { Settings = profile.Settings with { Model = name } }); Report(new());
                 return "Model verified and installed.";
             }
-            if(action.Kind==Request.TestInput)
+            if (action.Kind == Request.TestInput)
             {
-                var id=inputs.Single(d=>d.Label==(string?)p).Id;
-                using var test=devices.Open(id);
-                test.Start(level=>ui.Post(_=>{if(busy==op)Report(new(Phase.Listening,level,Notice:"Microphone test"));},null),
-                    ()=>ui.Post(_=>{if(busy==op)op.Cancel();},null));
-                await Task.Delay(2600,op.Token);
-                Array.Clear(await test.StopAsync(op.Token));Report(new());return "Microphone test complete.";
+                var id = inputs.Single(d => d.Label == (string?)p).Id;
+                using var test = devices.Open(id);
+                test.Start(level => ui.Post(_ => { if (busy == op) Report(new(Phase.Listening, level, Notice: "Microphone test")); }, null),
+                    () => ui.Post(_ => { if (busy == op) op.Cancel(); }, null));
+                await Task.Delay(2600, op.Token);
+                Array.Clear(await test.StopAsync(op.Token)); Report(new()); return "Microphone test complete.";
             }
-            var file=(Shell.Transfer)p!;
-            if(!string.Equals(Path.GetExtension(file.Path),".json",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
-            if(action.Kind==Request.ImportEntries)
+            var file = (Shell.Transfer)p!;
+            if (!string.Equals(Path.GetExtension(file.Path), ".json", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();
+            if (action.Kind == Request.ImportEntries)
             {
-                using var input=File.OpenRead(file.Path);
-                if(input.Length>3_000_000)throw new InvalidDataException();
-                var entries=await JsonSerializer.DeserializeAsync<Entry[]>(input,cancellationToken:op.Token)??throw new InvalidDataException();
-                if(entries.Length>500)throw new InvalidDataException();
-                var draft=profile;
-                foreach(var e in entries)
+                using var input = File.OpenRead(file.Path);
+                if (input.Length > 3_000_000) throw new InvalidDataException();
+                var entries = await JsonSerializer.DeserializeAsync<Entry[]>(input, cancellationToken: op.Token) ?? throw new InvalidDataException();
+                if (entries.Length > 500) throw new InvalidDataException();
+                var draft = profile;
+                foreach (var e in entries)
                 {
-                    if(e==null||file.Snippets!=(e.Type=="Snippet"))throw new InvalidDataException();
-                    draft=draft.Put(e,true);
+                    if (e == null || file.Snippets != (e.Type == "Snippet")) throw new InvalidDataException();
+                    draft = draft.Put(e, true);
                 }
                 op.Token.ThrowIfCancellationRequested();
-                Save(draft);return $"Imported {entries.Length} entries.";
+                Save(draft); return $"Imported {entries.Length} entries.";
             }
-            byte[] data=action.Kind switch
+            byte[] data = action.Kind switch
             {
-                Request.ExportEntries=>JsonSerializer.SerializeToUtf8Bytes(profile.Entries.Where(e=>file.Snippets==(e.Type=="Snippet"))),
-                Request.ExportHistory when profile.Settings.History=>JsonSerializer.SerializeToUtf8Bytes(profile.History.Where(t=>file.Ids.Contains(t.Id))),
-                _=>throw new InvalidOperationException()
+                Request.ExportEntries => JsonSerializer.SerializeToUtf8Bytes(profile.Entries.Where(e => file.Snippets == (e.Type == "Snippet"))),
+                Request.ExportHistory when profile.Settings.History => JsonSerializer.SerializeToUtf8Bytes(profile.History.Where(t => file.Ids.Contains(t.Id))),
+                _ => throw new InvalidOperationException()
             };
-            string tmp=file.Path+"."+Guid.NewGuid().ToString("N")+".part";
-            try {await File.WriteAllBytesAsync(tmp,data,op.Token);op.Token.ThrowIfCancellationRequested();File.Move(tmp,file.Path,true);}
-            finally {File.Delete(tmp);}
+            string tmp = file.Path + "." + Guid.NewGuid().ToString("N") + ".part";
+            try { await File.WriteAllBytesAsync(tmp, data, op.Token); op.Token.ThrowIfCancellationRequested(); File.Move(tmp, file.Path, true); }
+            finally { File.Delete(tmp); }
             return "Exported local JSON. Keep this file private.";
         }
-        catch(OperationCanceledException){Report(new(Phase.Cancelled));throw;}
-        catch(Exception)
+        catch (OperationCanceledException) { Report(new(Phase.Cancelled)); throw; }
+        catch (Exception)
         {
-            Report(new(Phase.Error,Notice:action.Kind switch
+            Report(new(Phase.Error, Notice: action.Kind switch
             {
-                Request.TestInput=>"Check microphone access and retry.",
-                Request.Download or Request.ImportModel=>"Use the original multilingual ggml-tiny.bin or retry the download.",
-                _=>"Check the file, duplicate entries and folder permissions."
-            }));throw;
+                Request.TestInput => "Check microphone access and retry.",
+                Request.Download or Request.ImportModel => "Use the original multilingual ggml-tiny.bin or retry the download.",
+                _ => "Check the file, duplicate entries and folder permissions."
+            })); throw;
         }
-        finally{busy=null;}
+        finally { busy = null; }
     }
     public void Dispose()
     {
-        if(disposed)return;
-        disposed=true;busy?.Cancel();dictation.Changed-=Forward;
-        (dictation as IDisposable)?.Dispose();store.Dispose();
+        if (disposed) return;
+        disposed = true; busy?.Cancel(); dictation.Changed -= Forward;
+        (dictation as IDisposable)?.Dispose(); store.Dispose();
     }
 }

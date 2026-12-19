@@ -87,8 +87,11 @@ public sealed class Dictation : IDictationService, IDisposable
             Publish(Stage.Listening);
         }
         catch (OperationCanceledException) { if (active == op) Cancel(); }
-        catch (Exception) { if (active == op) Fail(recording == null && options == null ? Stage.NoModel : Stage.NoInput,
-            options == null ? "Cannot open this model. Reinstall it." : "Check the input device and Windows microphone permissions."); }
+        catch (Exception)
+        {
+            if (active == op) Fail(recording == null && options == null ? Stage.NoModel : Stage.NoInput,
+            options == null ? "Cannot open this model. Reinstall it." : "Check the input device and Windows microphone permissions.");
+        }
     }
     public async Task StopAsync(CancellationToken token)
     {

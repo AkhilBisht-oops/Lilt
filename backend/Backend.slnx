@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/App/App.csproj" />
+    <Project Path="src/Contracts/Contracts.csproj" />
+    <Project Path="src/Core/Core.csproj" />
+    <Project Path="src/Speech/Speech.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Backend.Tests/Backend.Tests.csproj" />
+  </Folder>
+  <Project Path="../frontend/src/DesktopUI/DesktopUI.csproj" />
+</Solution>
