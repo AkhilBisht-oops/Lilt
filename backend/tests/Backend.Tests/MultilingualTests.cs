@@ -32,6 +32,10 @@ static partial class Program
         Check(Pcm.DecodeMode(Models.Small.File, "English", "Balanced") == "Balanced", "English stays fast");
         Check(Pcm.DecodeMode(Models.Turbo.File, "Hindi", "Balanced") == "Balanced", "Turbo retains its own profile");
         Check(Pcm.DecodeMode(Models.Small.File, "Hindi", "Efficient") == "Efficient", "explicit efficient preference");
+        foreach (var pref in new[] { "Efficient", "Balanced", "Accuracy" })
+            Check(Pcm.DecodeMode(Models.Hindi.File, "Hindi", pref) == "Accuracy", "Hindi Base uses the tested full window");
+        Check(RepeatedSpan("पहला दूसरा तीसरा पहला दूसरा तीसरा"), "loop check detects a repeated three-word phrase");
+        Check(!RepeatedSpan("हाँ हाँ कल मिलते हैं"), "legitimate emphasis excluded");
         var hi = Config with { Language = "Hindi" };
         var mixed = Config with { Language = "Hinglish" };
         Check(Formatting.Transform("कल मिलते हैं. ठीक है", hi) == "कल मिलते हैं। ठीक है।", "Hindi sentence endings");

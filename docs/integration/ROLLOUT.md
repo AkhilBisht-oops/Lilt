@@ -33,6 +33,7 @@ Assume one complete model per PC, decimal MB and TB, no installer, no protocol o
 | First model | Data | Average over 24 hours | Average over 1 hour |
 | --- | ---: | ---: | ---: |
 | Tiny, 77.7 MB | 77.7 TB | 7.2 Gbit/s | 172.7 Gbit/s |
+| Hindi Base, 81.8 MB | 81.8 TB | 7.6 Gbit/s | 181.8 Gbit/s |
 | 80% Tiny and 20% Small | 159.76 TB | 14.8 Gbit/s | 355.0 Gbit/s |
 | Small, 488 MB | 488 TB | 45.2 Gbit/s | 1,084.4 Gbit/s |
 | Turbo Q5, 574 MB | 574 TB | 53.1 Gbit/s | 1,275.6 Gbit/s |

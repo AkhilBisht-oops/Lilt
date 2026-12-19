@@ -72,6 +72,9 @@ public sealed record Profile
     public int Version { get; init; } = 1;
     public Preferences Settings { get; init; } = new() { Shortcut = "Ctrl+Shift+Space", Model = Models.Tiny.Name, Tray = true };
     public string DeviceId { get; init; } = "";
+    // Empty values preserve the pre-upgrade behaviour for existing profiles.
+    public string LastMultilingual { get; init; } = "";
+    public bool PreferHindiBase { get; init; }
     public Entry[] Entries { get; init; } = [];
     public Transcript[] History { get; init; } = [];
     public bool Ready { get; init; }

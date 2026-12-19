@@ -270,13 +270,17 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
 }
 public static class Pcm
 {
-    // Small's shortened encoder window and Hindi cue caused repetitions.
-    // Use its tested full-context settings for each Hindi clause. Leave the
-    // saved preference and English fast path alone.
-    public static string DecodeMode(string modelPath, string language, string preference) =>
-        language == "Hindi" && preference == "Balanced" &&
-        string.Equals(Path.GetFileName(modelPath), "ggml-small.bin", StringComparison.OrdinalIgnoreCase)
+    // Short context produced repeated words on these Hindi paths. Keep the
+    // full window without changing the user's preference for other models.
+    public static string DecodeMode(string modelPath, string language, string preference)
+    {
+        if (language != "Hindi") return preference;
+        string name = Path.GetFileName(modelPath);
+        if (name.Equals("ggml-whisper-base-hindi-q8_0.bin", StringComparison.OrdinalIgnoreCase))
+            return "Accuracy";
+        return preference == "Balanced" && name.Equals("ggml-small.bin", StringComparison.OrdinalIgnoreCase)
             ? "Accuracy" : preference;
+    }
 
     // Whisper's encoder uses 20 ms frames. Keep four seconds of spare context
     // and round up. Accuracy and longer utterances keep the full default.

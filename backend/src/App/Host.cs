@@ -73,7 +73,7 @@ public sealed class Host : IPresentationHost, IDisposable
     Snapshot Snapshot()
     {
         var s = profile.Settings;
-        var choices = Models.Catalog.Select(m => new ModelItem(m.Name, m.DisplaySize, installed.Contains(m.Name) ? "Verified locally" : "Needs installation", true, installed.Contains(m.Name))).ToArray();
+        var choices = Models.Catalog.Where(m => m != Models.Hindi || s.Language == "Hindi").Select(m => new ModelItem(m.Name, m.DisplaySize, installed.Contains(m.Name) ? "Verified locally" : "Needs installation", true, installed.Contains(m.Name))).ToArray();
         var enabled = new HashSet<Request>{Request.Apply,Request.Finish,Request.Pause,Request.Cancel,Request.Review,Request.Confirm,
             Request.AddEntry,Request.RemoveEntry,Request.ClearHistory,Request.RemoveHistory,Request.Copy,Request.ClearLocal,
             Request.ImportEntries,Request.ExportEntries,Request.ExportHistory,Request.PermissionSettings};
@@ -90,12 +90,21 @@ public sealed class Host : IPresentationHost, IDisposable
             AccountInfo = "Local profile",
             PlanInfo = "Local use only",
             ReleaseInfo = "Development build · automatic updates unavailable.",
-            Licences = "Microsoft .NET, NAudio, Whisper.net and whisper.cpp. See backend/README.md."
+            Licences = "Microsoft .NET, NAudio, Whisper.net and whisper.cpp. Optional Hindi Base by Collabora, Q8 conversion by WinShades (CC BY 4.0). See backend/README.md."
         };
     }
     void Refresh() { Current = Snapshot(); DataChanged?.Invoke(); }
     void Save(Profile next)
     {
+        // Persist an opt-in separately from the general model, so selecting
+        // Hindi Base cannot redirect later English or Hinglish dictations.
+        if (installed.Contains(next.Settings.Model))
+        {
+            if (next.Settings.Model != Models.Hindi.Name)
+                next = next with { LastMultilingual = next.Settings.Model };
+            if (next.Settings.Language == "Hindi")
+                next = next with { PreferHindiBase = next.Settings.Model == Models.Hindi.Name };
+        }
         var trimmed = next.Prune(DateTime.Now);
         trimmed.Write(store);
         if (trimmed.Settings.Model != profile.Settings.Model) engine?.ReleaseModel();
@@ -147,8 +156,29 @@ public sealed class Host : IPresentationHost, IDisposable
         if (enabled) run.SetValue("LiltVoiceDesktop", "\"" + Environment.ProcessPath + "\"");
         else run.DeleteValue("LiltVoiceDesktop", false);
     }
+    Preferences ForLanguage(Preferences s)
+    {
+        var old = profile.Settings;
+        if ((old.Language == "Hindi") != (s.Language == "Hindi") && old.Model == s.Model)
+        {
+            if (s.Language == "Hindi" && profile.PreferHindiBase && installed.Contains(Models.Hindi.Name))
+                s = s with { Model = Models.Hindi.Name };
+            else if (s.Language != "Hindi" && s.Model == Models.Hindi.Name)
+            {
+                string previous = profile.LastMultilingual;
+                if (!installed.Contains(previous) || previous == Models.Hindi.Name)
+                    previous = Models.Catalog.FirstOrDefault(m => m != Models.Hindi && installed.Contains(m.Name))?.Name ?? Models.Tiny.Name;
+                s = s with { Model = previous };
+            }
+        }
+        if (s.Model == Models.Hindi.Name && s.Language != "Hindi")
+            throw new InvalidDataException("The Hindi model requires Hindi dictation.");
+        return s;
+    }
+
     void Update(Preferences s, bool finish)
     {
+        s = ForLanguage(s);
         var input = inputs.FirstOrDefault(d => d.Label == s.Microphone);
         if (!Current.Languages.Contains(s.Language) || !Models.Catalog.Any(m => m.Name == s.Model) ||
             (finish && (!installed.Contains(s.Model) || input == null))) throw new InvalidDataException();
@@ -315,6 +345,8 @@ public sealed class Host : IPresentationHost, IDisposable
                 var name = action.Kind == Request.Download ? (string)p! :
                     Models.Catalog.FirstOrDefault(m => string.Equals(m.File, Path.GetFileName(local), StringComparison.OrdinalIgnoreCase))?.Name
                     ?? profile.Settings.Model;
+                if (name == Models.Hindi.Name && profile.Settings.Language != "Hindi")
+                    throw new InvalidDataException("Select Hindi under Dictation before installing this model.");
                 if (action.Kind == Request.ImportModel && string.IsNullOrWhiteSpace(local)) throw new InvalidDataException();
                 var progress = new Progress<int>(i => { if (busy == op) Report(new(Phase.Processing, Percent: i, Notice: "Installing model")); });
                 Report(new(Phase.Processing, Percent: 0, Notice: "Verifying model"));
@@ -358,7 +390,7 @@ public sealed class Host : IPresentationHost, IDisposable
         {
             Report(new(Phase.Error, Notice: action.Kind switch
             {
-                Request.Download or Request.ImportModel => "Check your connection or import an original Tiny, Small or Turbo Q5 model from the catalog.",
+                Request.Download or Request.ImportModel => "Choose the matching language and import an original model from the catalog, or check your connection.",
                 _ => "Check the file, duplicate entries and folder permissions."
             })); throw;
         }

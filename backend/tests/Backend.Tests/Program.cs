@@ -211,7 +211,10 @@ static partial class Program
             await MicrophoneTests(folder);
             await RecognitionTests();
             if (args is ["--hindi-bench", var samples])
+            {
+                await SpeechSample(folder, Path.Combine(samples, "jfk.wav"), null);
                 await HindiBench(folder, samples);
+            }
             else if (args is [var wave, "--accuracy", var fixtures])
             {
                 await SpeechSample(folder, wave, null);
