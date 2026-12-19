@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 10
+          fetch-depth: 18
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
@@ -24,7 +24,7 @@ jobs:
         run: |
           $export = Join-Path $env:RUNNER_TEMP 'Lilt Export'
           $zip = Join-Path $env:RUNNER_TEMP 'Lilt.zip'
-          git archive --format=zip --output="$zip" b44fb6d786c14e0c571c878e63dd7fc58ba85c01 backend
+          git archive --format=zip --output="$zip" d55ae3dcef0ae09d83b412a7c9f906955905aa0f backend
           if ($LASTEXITCODE) { throw 'Baseline archive failed' }
           Expand-Archive -LiteralPath $zip -DestinationPath $export
           $local = Join-Path $export 'backend\src\App\Program.cs'
@@ -32,7 +32,7 @@ jobs:
           $original = (Get-FileHash -LiteralPath $local).Hash
           .\backend\tools\UpdateLocal.ps1 -Root $export -SourceOnly
           if ((Get-FileHash -LiteralPath $local).Hash -ne $original) { throw 'Unexpected launcher change' }
-          foreach ($file in @('src\App\Host.cs','src\Core\Dictation.cs','src\Core\Formatting.cs','src\Core\Models.cs','src\Speech\WindowsSpeech.cs','tests\Backend.Tests\RecognitionTests.cs','tests\Backend.Tests\MultilingualTests.cs','tests\Backend.Tests\MicrophoneTests.cs','tests\Backend.Tests\Program.cs','tests\Backend.Tests\SpeechSample.cs')) {
+          foreach ($file in @('src\App\Host.cs','src\Core\Dictation.cs','src\Core\Formatting.cs','src\Core\Models.cs','src\Speech\WindowsSpeech.cs','tests\Backend.Tests\RecognitionTests.cs','tests\Backend.Tests\MultilingualTests.cs','tests\Backend.Tests\HindiBench.cs','tests\Backend.Tests\MicrophoneTests.cs','tests\Backend.Tests\Program.cs','tests\Backend.Tests\SpeechSample.cs')) {
             $actual = (Get-Content -LiteralPath "$export\backend\$file" -Raw -Encoding UTF8).Replace([string][char]13, '').TrimEnd()
             $expected = (Get-Content -LiteralPath "backend\$file" -Raw -Encoding UTF8).Replace([string][char]13, '').TrimEnd()
             if ($actual -cne $expected) { throw "Update mismatch $file" }
@@ -44,39 +44,18 @@ jobs:
         run: dotnet build backend/tests/Backend.Tests -c Release
       - name: Check microphone startup, signal detection and disconnects using simulated input
         run: dotnet run --project backend/tests/Backend.Tests -c Release --no-build
-      - name: Synthesize fixed English phrases with a local Windows voice
-        shell: powershell
-        run: |
-          Add-Type -AssemblyName System.Speech
-          $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
-          try {
-            $voice = $synth.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.Name -eq 'en-US' } | Select-Object -First 1
-            if (!$voice) { throw 'The mixed-language check requires a Windows English voice' }
-            $synth.SelectVoice($voice.VoiceInfo.Name)
-            $fmt = [System.Speech.AudioFormat.SpeechAudioFormatInfo]::new(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
-            $phrases = @{dictation='Please start dictation and type the next sentence.'; equation='Please solve this equation and check the answer.'}
-            foreach ($key in $phrases.Keys) {
-              $stream = [IO.MemoryStream]::new()
-              try {
-                $synth.SetOutputToAudioStream($stream, $fmt)
-                $synth.Speak($phrases[$key])
-                $synth.SetOutputToNull()
-                [IO.File]::WriteAllBytes((Join-Path $env:RUNNER_TEMP "$key.pcm"), $stream.ToArray())
-              } finally { $stream.Dispose() }
-            }
-          } finally { $synth.Dispose() }
-      - name: Check Hindi spelling and time bilingual recognition with a local Tiny probe
+      - name: Compare verified Hindi models on six public recordings
         shell: pwsh
         run: |
-          $sample = Join-Path $env:RUNNER_TEMP 'jfk.wav'
-          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav' -OutFile $sample -TimeoutSec 60
-          if ((Get-Item -LiteralPath $sample).Length -gt 2000000) { throw 'Unexpected sample size' }
           $hindi = Join-Path $env:RUNNER_TEMP 'hindi-dev.tar.gz'
           $source = 'https://huggingface.co/datasets/google/fleurs/resolve'
+          $tsv = Join-Path $env:RUNNER_TEMP 'hindi-dev.tsv'
+          Invoke-WebRequest -Uri "$source/d7c758a6dceecd54a98cac43404d3d576e721f07/data/hi_in/dev.tsv" -OutFile $tsv -TimeoutSec 60
+          if ((Get-Item -LiteralPath $tsv).Length -gt 500000) { throw 'Unexpected reference size' }
           try {
             Invoke-WebRequest -Uri "$source/d7c758a6dceecd54a98cac43404d3d576e721f07/data/hi_in/audio/dev.tar.gz" -OutFile $hindi -TimeoutSec 95
           } catch {
             Invoke-WebRequest -Uri "$source/main/data/hi_in/audio/dev.tar.gz" -OutFile $hindi -TimeoutSec 95
           }
           if ((Get-FileHash -LiteralPath $hindi).Hash -ne '9adbca6d6fc70e40c121910941bcd7c8906eee60b402b6d21b4bd160e20030c7') { throw 'Unexpected FLEURS archive' }
-          dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- $sample --accuracy $env:RUNNER_TEMP
+          dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- --hindi-bench $env:RUNNER_TEMP

@@ -210,7 +210,9 @@ static partial class Program
             Simple(); await Lifecycle(); await Integrity(folder); await Persistence(folder);
             await MicrophoneTests(folder);
             await RecognitionTests();
-            if (args is [var wave, "--accuracy", var fixtures])
+            if (args is ["--hindi-bench", var samples])
+                await HindiBench(folder, samples);
+            else if (args is [var wave, "--accuracy", var fixtures])
             {
                 await SpeechSample(folder, wave, null);
                 await AccuracySample(folder, wave, fixtures);

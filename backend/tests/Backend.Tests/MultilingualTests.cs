@@ -28,6 +28,10 @@ static partial class Program
 
     static void LanguageTests()
     {
+        Check(Pcm.DecodeMode(Models.Small.File, "Hindi", "Balanced") == "Accuracy", "Small Hindi full context");
+        Check(Pcm.DecodeMode(Models.Small.File, "English", "Balanced") == "Balanced", "English stays fast");
+        Check(Pcm.DecodeMode(Models.Turbo.File, "Hindi", "Balanced") == "Balanced", "Turbo retains its own profile");
+        Check(Pcm.DecodeMode(Models.Small.File, "Hindi", "Efficient") == "Efficient", "explicit efficient preference");
         var hi = Config with { Language = "Hindi" };
         var mixed = Config with { Language = "Hinglish" };
         Check(Formatting.Transform("कल मिलते हैं. ठीक है", hi) == "कल मिलते हैं। ठीक है।", "Hindi sentence endings");
@@ -100,7 +104,7 @@ static partial class Program
         }
     }
 
-    static List<float[]> HindiClips(string path)
+    static List<float[]> HindiClips(string path, string[]? files = null)
     {
         using var archive = File.OpenRead(path);
         if (archive.Length > 140000000 || Convert.ToHexStringLower(SHA256.HashData(archive)) != HindiHash)
@@ -108,16 +112,18 @@ static partial class Program
         archive.Position = 0;
         using var gzip = new GZipStream(archive, CompressionMode.Decompress);
         using var reader = new TarReader(gzip);
-        var clips = new List<float[]>();
-        var names = new HashSet<string> { "17521463387957509552.wav", "9606246439179103203.wav" };
+        files ??= ["17521463387957509552.wav", "9606246439179103203.wav"];
+        var clips = new Dictionary<string, float[]>();
+        var names = new HashSet<string>(files);
         while (names.Count > 0 && reader.GetNextEntry() is { } item)
         {
-            if (!names.Remove(Path.GetFileName(item.Name))) continue;
+            string filename = Path.GetFileName(item.Name);
+            if (!names.Remove(filename)) continue;
             if (item.DataStream == null || item.Length > 2000000) throw new InvalidDataException();
-            clips.Add(HindiWave(item.DataStream));
+            clips.Add(filename, HindiWave(item.DataStream));
         }
-        Check(clips.Count == 2, "both FLEURS Hindi voices");
-        return clips;
+        Check(clips.Count == files.Length, "all requested FLEURS clips available");
+        return files.Select(name => clips[name]).ToList();
     }
 
     static async Task MultilingualSamples(Host host, Fixture input, string dir, ModelTraffic network, WindowsSpeech engine)
@@ -153,6 +159,8 @@ static partial class Program
         var baseline = await HindiScores("Accuracy");
         var smallBalanced = await HindiScores("Balanced");
         Console.WriteLine($"Small Hindi Balanced total edits {smallBalanced.Sum()}/20.");
+        Check(smallBalanced.Sum() <= baseline.Sum() && smallBalanced.Max() <= 7,
+            "Small Hindi Balanced no worse than full context on the regression clips");
         Check(network.Blocked == 0, "Small speech offline including Hindi");
         network.Offline = false;
         try

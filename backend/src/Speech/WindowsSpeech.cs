@@ -153,7 +153,7 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
                 token.ThrowIfCancellationRequested();
                 string text = language == "Hinglish"
                     ? await DecodeMixedAsync(factory, path, audio16k, performance, token)
-                    : await DecodeAsync(factory, audio16k, language, performance, token);
+                    : await DecodeAsync(factory, path, audio16k, language, performance, token);
                 token.ThrowIfCancellationRequested();
                 lock (cacheLock)
                 {
@@ -195,7 +195,7 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
                 language = detected.language == "en" ? "English" : "Hindi";
             }
             token.ThrowIfCancellationRequested();
-            return await DecodeAsync(factory, samples, language, performance, token);
+            return await DecodeAsync(factory, path, samples, language, performance, token);
         }
 
         // An isolated language decision per clause prevents the first language
@@ -219,9 +219,10 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
         return string.Join(" ", parts);
     }
 
-    static async Task<string> DecodeAsync(WhisperFactory factory, float[] audio16k, string language,
+    static async Task<string> DecodeAsync(WhisperFactory factory, string path, float[] audio16k, string language,
         string performance, CancellationToken token)
     {
+        performance = Pcm.DecodeMode(path, language, performance);
         int max = performance switch { "Efficient" => 2, "Accuracy" => 8, _ => 4 };
         var builder = factory.CreateBuilder()
             .WithLanguage(language switch { "English" => "en", "Hindi" => "hi", _ => throw new ArgumentException() })
@@ -269,6 +270,14 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
 }
 public static class Pcm
 {
+    // Small's shortened encoder window and Hindi cue caused repetitions.
+    // Use its tested full-context settings for each Hindi clause. Leave the
+    // saved preference and English fast path alone.
+    public static string DecodeMode(string modelPath, string language, string preference) =>
+        language == "Hindi" && preference == "Balanced" &&
+        string.Equals(Path.GetFileName(modelPath), "ggml-small.bin", StringComparison.OrdinalIgnoreCase)
+            ? "Accuracy" : preference;
+
     // Whisper's encoder uses 20 ms frames. Keep four seconds of spare context
     // and round up. Accuracy and longer utterances keep the full default.
     public static int ContextFrames(int samples, string performance)

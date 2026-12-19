@@ -11,6 +11,7 @@ $warm = 'b44fb6d786c14e0c571c878e63dd7fc58ba85c01'
 $mixed = 'd64b49b74a41a9b7745eeb15c77f71fb6782a808'
 $layout = '7e55f18323e137a96a8eb3fb03b48d3bbd8c962b'
 $turbo = '65da38064ee5be674acf28c3c4227a8e5724d2c0'
+$revisions = @($base, $mic, $accuracy, $warm, $mixed, $layout, $turbo, 'd55ae3dcef0ae09d83b412a7c9f906955905aa0f')
 $files = @(
     'backend/src/App/Host.cs',
     'backend/src/Core/Dictation.cs',
@@ -21,7 +22,8 @@ $files = @(
     'backend/tests/Backend.Tests/SpeechSample.cs',
     'backend/tests/Backend.Tests/MicrophoneTests.cs',
     'backend/tests/Backend.Tests/RecognitionTests.cs',
-    'backend/tests/Backend.Tests/MultilingualTests.cs'
+    'backend/tests/Backend.Tests/MultilingualTests.cs',
+    'backend/tests/Backend.Tests/HindiBench.cs'
 )
 if ($Root -eq $repo -or !(Test-Path -LiteralPath "$Root\backend\src\App\Program.cs" -PathType Leaf)) {
     throw 'Choose a separate Lilt development installation.'
@@ -37,7 +39,7 @@ function Get-LiltSource([string]$Path) {
 }
 $backup = Join-Path $Root ('.local\backup-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($backup)
-foreach ($rev in @($base, $mic, $accuracy, $warm, $mixed, $layout, $turbo)) {
+foreach ($rev in $revisions) {
     $zip = Join-Path $backup "$rev.zip"
     git -C $repo archive --format=zip --output="$zip" $rev backend/src backend/tests/Backend.Tests
     if ($LASTEXITCODE) { throw 'Missing reference version. Use a fresh clone with the previous commits.' }
@@ -49,12 +51,11 @@ foreach ($file in $files) {
     $next = Get-LiltSource "$repo\$file"
     if (!$next) { throw "Missing update file $file" }
     if ($current -ceq $next) { continue }
-    if ($current -cne (Get-LiltSource "$backup\$base\$file") -and $current -cne (Get-LiltSource "$backup\$mic\$file") -and
-        $current -cne (Get-LiltSource "$backup\$accuracy\$file") -and
-        $current -cne (Get-LiltSource "$backup\$warm\$file") -and
-        $current -cne (Get-LiltSource "$backup\$mixed\$file") -and
-        $current -cne (Get-LiltSource "$backup\$layout\$file") -and
-        $current -cne (Get-LiltSource "$backup\$turbo\$file")) {
+    $known = $false
+    foreach ($rev in $revisions) {
+        if ($current -ceq (Get-LiltSource "$backup\$rev\$file")) { $known = $true; break }
+    }
+    if (!$known) {
         throw "Found local edits in $file. No source was replaced."
     }
     if ($null -ne $current) {
