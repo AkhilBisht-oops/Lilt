@@ -13,12 +13,12 @@ dotnet run --project backend/src/App -c Release --no-build
 ```
 
 1. Use **Setup** to select the input and language. The microphone test runs for about 2.6 seconds. It does not perform transcription.
-2. Choose **Download selected** or import the original multilingual [ggml-tiny.bin](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-tiny.bin). The installer checks the model digest before replacing any existing copy. The model is separate from the repository. After local installation, dictation uses the local model.
+2. Choose **Download selected** or import the original multilingual [ggml-tiny.bin](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-tiny.bin). The installer checks the model digest before replacing any existing copy. The model is separate from the repository. After local installation, dictation uses the local model. Lilt verifies the file at startup and keeps a read handle open so Windows blocks external writes and deletion. Use the in-app controls to reinstall or remove it, or quit the app first.
 3. Try a sample with the on-screen button. Finish setup to enable the global shortcut, which defaults to **Ctrl + Shift + Space**. Toggle mode uses one press to start and one to stop. Hold mode listens while the main key stays down.
 4. Focus a plain editable text field and use the shortcut. The app checks its foreground window, process and UI Automation element before insertion. Unsupported fields, changed focus, multiline text and starts from the dashboard use review. **Confirm text** copies a reviewed result to the system clipboard. **Cancel** discards it. Clipboard history and syncing may retain an approved copy.
 5. To exit completely when the tray preference is enabled, use the tray menu. A shortcut conflict can be resolved in Settings → Dictation.
 
-The app targets standard editable Windows controls. Password fields and unverifiable targets do not receive automatic input. The last focus check and OS delivery are separate operations. Avoid sensitive fields while testing. There is no support for bypassing application privileges. A partial OS insertion can require manual correction.
+The app targets standard editable Windows controls. For Windows 11 Notepad, it verifies a writable selection and the process and native window of the focused RichEdit control. It sends a single [undoable replacement](https://learn.microsoft.com/en-us/windows/win32/controls/em-replacesel) with a 500 ms timeout. Check the destination before copying reviewed text if delivery failed or timed out. Password fields and unverifiable targets do not receive automatic input. The last focus check and OS delivery are separate operations. Avoid sensitive fields while testing. There is no support for bypassing application privileges. A partial OS insertion can require manual correction.
 
 ## Project map
 
@@ -26,9 +26,10 @@ The app targets standard editable Windows controls. Password fields and unverifi
 | --- | --- |
 | [Contracts](src/Contracts/Services.cs) | Recording, recognition, model, storage and target abstractions |
 | [Core](src/Core/) | Session transitions, cancellation, silence detection, model integrity, dictionary and snippet transformations |
-| [Speech](src/Speech/) | [NAudio](https://www.nuget.org/packages/NAudio/2.3.0) WASAPI input, 16 kHz mono PCM and [Whisper.net](https://www.nuget.org/packages/Whisper.net/1.9.1) with the [CPU runtime](https://www.nuget.org/packages/Whisper.net.Runtime/1.9.1) |
+| [Speech](src/Speech/) | [NAudio.Wasapi](https://www.nuget.org/packages/NAudio.Wasapi/2.3.0) input, 16 kHz mono PCM and [Whisper.net](https://www.nuget.org/packages/Whisper.net/1.9.1) with the [CPU runtime](https://www.nuget.org/packages/Whisper.net.Runtime/1.9.1) |
 | [App](src/App/) | WPF composition, presentation adapter, hotkey, overlay, tray lifecycle, Windows insertion, SQLite and profile protection |
 | [Backend.Tests](tests/Backend.Tests/) | Isolated local fixtures and optional public audio verification |
+| [FieldCheck](tests/FieldCheck/) | Manual multi-process Windows insertion checks with a fixed phrase |
 
 ## Local data
 
@@ -38,10 +39,11 @@ History starts off. Enabling it stores original and formatted text for completed
 
 ## Verification
 
-The normal test command uses isolated fixtures and a temporary SQLite profile. It does not start microphone capture, inject keys or change the user’s startup setting. Add a path to the public [JFK sample](https://github.com/ggml-org/whisper.cpp/blob/master/samples/jfk.wav) to run the optional speech check. That check downloads the verified Tiny model to its temporary directory and runs recognition locally.
+The normal test command uses isolated fixtures and a temporary SQLite profile. It does not start microphone capture, inject keys or change the user’s startup setting. Add a path to the public [JFK sample](https://github.com/ggml-org/whisper.cpp/blob/master/samples/jfk.wav) to run the optional speech check. With one argument the test downloads and verifies the Tiny model. With both arguments it uses a local model and additionally exercises the production WPF setup flow with a temporary profile. It checks the exact sample digest, scores normalized word edits, times recognition and checks that rejected results are kept out of history.
 
 ```powershell
 dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- .\jfk.wav
+dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- .\jfk.wav .\ggml-tiny.bin
 ```
 
 For an SDK-only environment, build and test without the speech packages. This mode disables microphone and speech actions and never generates simulated transcripts in the Windows host.
@@ -50,5 +52,14 @@ For an SDK-only environment, build and test without the speech packages. This mo
 dotnet build backend/Backend.slnx -c Release -p:WithSpeech=false
 dotnet backend/tests/Backend.Tests/bin/Release/net10.0-windows/Backend.Tests.dll
 ```
+
+### Interactive insertion checks
+
+Run `dotnet run --project backend/tests/FieldCheck -c Release --no-build` from a Windows desktop. This separate test uses the production shortcut and insertion code. It never opens the microphone. Use disposable inputs and keep the keyboard free during delivery.
+
+1. Click an editable test field. Press **Ctrl + Shift + F11** once to capture, again to deliver. Release all modifiers. Check the actual field for exactly **Hello नमस्ते**. The “Sent” notice only reports OS acceptance.
+2. Switch fields between presses. Neither field should change. Read-only and password fields should refuse capture.
+3. To test external apps, enable the checkbox in FieldCheck. Open [LiltFieldCheck.html](tests/FieldCheck/LiltFieldCheck.html) locally in Chrome or Edge and use the first input. For Windows 11 Notepad, open a new empty file named `LiltFieldCheck.txt`. Repeat the two presses. Check the exact string and test one Undo. The external test uses English window titles and only accepts the named fixtures.
+4. Close FieldCheck to release its shortcut. The main app has its own configurable shortcut and uses its own setup flow.
 
 See the [Team A verification record](../docs/integration/TEAM_A_PROGRESS.md) for the tested scope and remaining acceptance work.

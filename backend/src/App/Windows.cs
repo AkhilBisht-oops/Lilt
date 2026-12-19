@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Automation;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -98,6 +99,12 @@ public sealed class FocusedText : ITextInsertion
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint h, out int pid);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] static extern uint SendInput(uint count, [In] Input[] input, int size);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetClassNameW(nint window, StringBuilder name, int capacity);
+    [DllImport("user32.dll")] static extern nint GetAncestor(nint window, uint flag);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern nint SendMessageTimeoutW(nint window, uint message, nint wParam, string value,
+        uint flags, uint timeout, out nuint result);
     [StructLayout(LayoutKind.Explicit, Size = 40)]
     struct Input
     {
@@ -105,8 +112,24 @@ public sealed class FocusedText : ITextInsertion
         [FieldOffset(10)] public ushort Scan;
         [FieldOffset(12)] public uint Flags;
     }
-    public TextTarget? Capture()
+    static bool Writable(AutomationElement focus, string application)
     {
+        var type = focus.Current.ControlType;
+        if (type == ControlType.Edit)
+            return focus.TryGetCurrentPattern(ValuePattern.Pattern, out var value) &&
+                !((ValuePattern)value).Current.IsReadOnly;
+
+        // Windows 11 Notepad exposes its editor as a document, as do many non-editable viewers.
+        // Require a single writable caret or selection in this specific editor.
+        if (type != ControlType.Document || !application.Equals("notepad", StringComparison.OrdinalIgnoreCase)
+            || !focus.TryGetCurrentPattern(TextPattern.Pattern, out var pattern)) return false;
+        var ranges = ((TextPattern)pattern).GetSelection();
+        return ranges.Length == 1 && ranges[0].GetAttributeValue(TextPattern.IsReadOnlyAttribute) is false;
+    }
+    public TextTarget? Capture() => Capture(out _);
+    static TextTarget? Capture(out nint editor)
+    {
+        editor = 0;
         try
         {
             var window = GetForegroundWindow();
@@ -114,12 +137,20 @@ public sealed class FocusedText : ITextInsertion
             if (window == 0 || pid == 0 || pid == Environment.ProcessId) return null;
             var focus = AutomationElement.FocusedElement;
             if (focus == null || focus.Current.ProcessId != pid || focus.Current.IsPassword || !focus.Current.IsEnabled ||
-               !focus.Current.HasKeyboardFocus || focus.Current.ControlType != ControlType.Edit ||
-               !focus.TryGetCurrentPattern(ValuePattern.Pattern, out var pattern) ||
-               ((ValuePattern)pattern).Current.IsReadOnly) return null;
+                !focus.Current.HasKeyboardFocus) return null;
+            using var app = System.Diagnostics.Process.GetProcessById(pid);
+            if (!Writable(focus, app.ProcessName)) return null;
+            if (focus.Current.ControlType == ControlType.Document)
+            {
+                editor = focus.Current.NativeWindowHandle;
+                var name = new StringBuilder(128);
+                if (editor == 0 || GetAncestor(editor, 2) != window ||
+                    GetWindowThreadProcessId(editor, out int owner) == 0 || owner != pid ||
+                    GetClassNameW(editor, name, name.Capacity) == 0 ||
+                    !name.ToString().StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase)) return null;
+            }
             var identity = focus.GetRuntimeId();
             if (identity.Length == 0 || GetForegroundWindow() != window) return null;
-            using var app = System.Diagnostics.Process.GetProcessById(pid);
             return new(window, pid, app.ProcessName, identity);
         }
         catch { return null; }
@@ -133,11 +164,18 @@ public sealed class FocusedText : ITextInsertion
             inputs[i * 2] = new() { Type = 1, Scan = text[i], Flags = 4 };
             inputs[i * 2 + 1] = new() { Type = 1, Scan = text[i], Flags = 6 };
         }
-        var current = Capture();
+        var current = Capture(out var editor);
         if (current == null || current.Window != original.Window || current.Process != original.Process ||
            !current.Element.SequenceEqual(original.Element) ||
            new[] { 16, 17, 18, 91, 92 }.Any(k => (GetAsyncKeyState(k) & 0x8000) != 0) ||
            GetForegroundWindow() != original.Window) return false;
+        if (editor != 0)
+        {
+            // Notepad can drop individual Unicode key events. Replace just the selection
+            // in one undoable operation. Never retry a timed-out delivery with keystrokes.
+            const uint ReplaceSelection = 0x00C2, AbortIfHung = 2, ErrorOnExit = 32;
+            return SendMessageTimeoutW(editor, ReplaceSelection, 1, text, AbortIfHung | ErrorOnExit, 500, out _) != 0;
+        }
         return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>()) == inputs.Length;
     }
 }

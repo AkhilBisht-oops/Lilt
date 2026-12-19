@@ -27,7 +27,8 @@ public static class Program
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
             var speech = new WindowsSpeech();
-            using var host = new Host(new LocalStore(folder), new Models(Path.Combine(folder, "Models"), http), speech, speech, new FocusedText(), ui);
+            using var models = new Models(Path.Combine(folder, "Models"), http);
+            using var host = new Host(new LocalStore(folder), models, speech, speech, new FocusedText(), ui);
             using var vm = new Shell(host, new Dialogs());
             if (host.NeedsSetup) vm.Navigate("Setup");
             var main = new DesktopWindow(vm);

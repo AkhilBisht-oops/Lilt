@@ -7,6 +7,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Backend.Tests/Backend.Tests.csproj" />
+    <Project Path="tests/FieldCheck/FieldCheck.csproj" />
   </Folder>
   <Project Path="../frontend/src/DesktopUI/DesktopUI.csproj" />
 </Solution>

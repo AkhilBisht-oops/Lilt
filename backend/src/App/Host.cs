@@ -221,6 +221,7 @@ public sealed class Host : IPresentationHost, IDisposable
                 var progress = new Progress<int>(i => { if (busy == op) Report(new(Phase.Processing, Percent: i, Notice: "Installing model")); });
                 Report(new(Phase.Processing, Percent: 0, Notice: "Verifying model"));
                 await models.InstallAsync(name, local, progress, op.Token);
+                if (await models.ResolveAsync(name, op.Token) == null) throw new InvalidDataException();
                 installed.Add(name); Save(profile with { Settings = profile.Settings with { Model = name } }); Report(new());
                 return "Model verified and installed.";
             }

@@ -11,7 +11,7 @@ using RunOptions = Voice.Contracts.Options;
 
 namespace Backend.Tests;
 
-static class Program
+static partial class Program
 {
     static int checks;
     static void Check(bool pass, string name)
@@ -31,8 +31,15 @@ static class Program
     sealed class ShortcutProbe : IShortcutRegistration
     {
         public int Registrations, Clears;
-        public bool Hold => false;
-        public bool Set(string shortcut, bool hold) { Registrations++; return true; }
+        public bool RejectNext;
+        public bool Hold { get; private set; }
+        public bool Set(string shortcut, bool hold)
+        {
+            Registrations++;
+            if (RejectNext) { RejectNext = false; return false; }
+            Hold = hold;
+            return true;
+        }
         public void Clear() => Clears++;
     }
     sealed class ProgressSink : IProgress<int>
@@ -46,14 +53,15 @@ static class Program
         public Action<double>? Meter;
         public Action? Disconnect;
         public int Inserted, Disposed;
-        public float[]? LastAudio;
+        public float[]? LastAudio, Playback;
         public TaskCompletionSource<string>? Pending;
         public IReadOnlyList<InputDevice> Enumerate() => [new("id", "Fixture")];
         public IRecording Open(string id) => new Sample(this);
         sealed class Sample(Fixture f) : IRecording
         {
             public void Start(Action<double> level, Action end) { f.Meter = level; f.Disconnect = end; }
-            public Task<float[]> StopAsync(CancellationToken ct) => Task.FromResult(f.LastAudio = Enumerable.Repeat(f.Silent ? 0f : .3f, 16000).ToArray());
+            public Task<float[]> StopAsync(CancellationToken ct) => Task.FromResult(f.LastAudio =
+                f.Playback?.ToArray() ?? Enumerable.Repeat(f.Silent ? 0f : .3f, 16000).ToArray());
             public void Dispose() => f.Disposed++;
         }
         public Task<string> RecognizeAsync(float[] a, string p, string l, string mode, CancellationToken token) =>
@@ -71,6 +79,9 @@ static class Program
     static readonly Result SampleResult = new("raw", "one two three", "Editor", TimeSpan.FromSeconds(2));
     static void Simple()
     {
+        Check(WordEdits("Are you ready?", "ARE you ready") == 0, "score normalization");
+        Check(WordEdits("one two three four", "one five three four six") == 2, "score substitution and insertion");
+        Check(WordEdits("one two three", "one three") == 1, "score deletion");
         Check(Formatting.Transform("get git hub  !", Config) == "get GitHub!", "spacing");
         Check(Formatting.Transform("kitgit hub", Config) == "kitgit hub.", "word boundaries");
         Check(Formatting.Transform("My sign off.", Config) == "Thank you,\nMira", "snippet");
@@ -148,7 +159,8 @@ static class Program
             new Profile().Write(db);
         }
         var fixture = new Fixture(); using var http = new HttpClient();
-        using var host = new Host(new LocalStore(folder), new Models(folder, http), fixture, fixture, fixture, new Immediate());
+        using var models = new Models(folder, http);
+        using var host = new Host(new LocalStore(folder), models, fixture, fixture, fixture, new Immediate());
         var probe = new ShortcutProbe();
         host.Shortcut = probe;
         await host.InitializeAsync(default);
@@ -184,39 +196,14 @@ static class Program
         Check(File.ReadAllBytes(dest).SequenceEqual(bytes) && !Directory.EnumerateFiles(folder, "*.part").Any(), "failed install preserves previous model");
         File.Delete(dest);
     }
-    static async Task SpeechSample(string folder, string wave)
-    {
-        Check(WindowsSpeech.Compiled, "native speech included");
-        using var http = new HttpClient();
-        var models = new Models(folder, http);
-        await models.InstallAsync(Models.Tiny.Name, null, new ProgressSink(), default);
-        var path = await models.ResolveAsync(Models.Tiny.Name, default) ?? throw new InvalidDataException();
-        var bytes = await File.ReadAllBytesAsync(wave);
-        int start = 12; bool pcm = false;
-        while (start + 8 <= bytes.Length)
-        {
-            var label = Encoding.ASCII.GetString(bytes, start, 4); int size = BitConverter.ToInt32(bytes, start + 4);
-            if (size < 0 || size > bytes.Length - start - 8) throw new InvalidDataException();
-            if (label == "fmt " && size >= 16) pcm = BitConverter.ToInt16(bytes, start + 8) == 1 && BitConverter.ToInt16(bytes, start + 10) == 1 && BitConverter.ToInt32(bytes, start + 12) == 16000 && BitConverter.ToInt16(bytes, start + 22) == 16;
-            if (label == "data" && pcm)
-            {
-                float[] samples = new float[size / 2]; Pcm.Decode(bytes.AsSpan(start + 8, size), samples);
-                var text = await new WindowsSpeech().RecognizeAsync(samples, path, "English", "Balanced", default);
-                Check(text.Contains("country", StringComparison.OrdinalIgnoreCase), "public JFK audio recognized");
-                Console.WriteLine("Whisper Tiny recognized the target word in the public sample.");
-                models.RemoveInstalled(); return;
-            }
-            start += 8 + size + (size % 2);
-        }
-        throw new InvalidDataException("Expected mono 16k PCM.");
-    }
     public static async Task Main(string[] args)
     {
         var folder = Directory.CreateTempSubdirectory("LiltTest-").FullName;
         try
         {
             Simple(); await Lifecycle(); await Integrity(folder); await Persistence(folder);
-            if (args.Length > 0) await SpeechSample(folder, args[0]);
+            if (args.Length > 0) await SpeechSample(folder, args[0], args.ElementAtOrDefault(1));
+            if (args.Length == 2) await DesktopFlow(args[0], args[1]);
             Console.WriteLine($"{checks} backend checks passed. Speech packages included: {WindowsSpeech.Compiled}.");
         }
         finally

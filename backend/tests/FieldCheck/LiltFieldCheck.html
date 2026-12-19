@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'">
+<title>LiltFieldCheck</title>
+<style>
+  body { margin: 12vh auto; max-width: 38rem; padding: 0 24px; font: 18px/1.5 "Segoe UI", sans-serif; color: #17332e; background: #f7f9f7 }
+  h1 { margin-bottom: 0; letter-spacing: -.04em }
+  label { display: block; margin-top: 24px; font-weight: 600 }
+  input { box-sizing: border-box; width: 100%; padding: 12px; font: inherit; border: 1px solid #789790; border-radius: 6px }
+  input:focus { outline: 3px solid #057560 }
+  input[readonly] { background: #e8efea }
+</style>
+<h1>Browser dictation check</h1>
+<p>Enable external tests in FieldCheck. Click the first field and press <strong>Ctrl + Shift + F11</strong> twice. The expected text is “Hello नमस्ते”.</p>
+<label for="input">Lilt test input</label>
+<input id="input" autocomplete="off" spellcheck="false">
+<label for="fixed">Read only</label>
+<input id="fixed" readonly value="This text should stay unchanged.">
+<label for="secret">Password test · leave empty</label>
+<input id="secret" type="password" autocomplete="off">
+</html>

@@ -4,41 +4,104 @@ using Voice.Contracts;
 namespace Voice.Core;
 
 public sealed record ModelSpec(string Name, string File, string Digest, int Limit, string DisplaySize);
-public sealed class Models(string directory, HttpClient http) : ISpeechModelService
+public sealed class Models(string directory, HttpClient http) : ISpeechModelService, IDisposable
 {
     public static readonly ModelSpec Tiny = new("Whisper Tiny · multilingual", "ggml-tiny.bin",
         "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21", 80_000_000, "77.7 MB");
     public static readonly ModelSpec[] Catalog = [Tiny];
     readonly SemaphoreSlim gate = new(1);
+    readonly object lifetime = new();
+    FileStream? verified;
+    bool disposed;
+    void Unlock()
+    {
+        lock (lifetime)
+        {
+            verified?.Dispose();
+            verified = null;
+        }
+    }
+    public void Dispose()
+    {
+        lock (lifetime)
+        {
+            disposed = true;
+            Unlock();
+        }
+    }
     string PathFor(ModelSpec model) => Path.Combine(directory, model.File);
     public void RemoveInstalled()
     {
-        foreach (var item in Catalog) if (Exists(item)) File.Delete(PathFor(item));
+        if (!gate.Wait(0)) throw new IOException("Model verification or installation in progress.");
+        try
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            Unlock();
+            foreach (var item in Catalog) if (Exists(item)) File.Delete(PathFor(item));
+        }
+        finally { gate.Release(); }
     }
     public bool Exists(ModelSpec model) => File.Exists(PathFor(model));
 
     public async Task<string?> ResolveAsync(string name, CancellationToken token)
     {
         var item = Catalog.FirstOrDefault(m => m.Name == name);
-        if (item == null || !Exists(item)) return null;
-        string path = PathFor(item);
-        await using var input = File.OpenRead(path);
-        if (input.Length > item.Limit) return null;
-        var hash = await SHA256.HashDataAsync(input, token);
-        return Convert.ToHexStringLower(hash) == item.Digest ? path : null;
+        if (item == null) return null;
+        await gate.WaitAsync(token);
+        try
+        {
+            string path = Path.GetFullPath(PathFor(item));
+            // Windows denies writes and deletes while this read handle stays open.
+            // Never cache a verdict by path, length or timestamp alone.
+            lock (lifetime)
+            {
+                ObjectDisposedException.ThrowIf(disposed, this);
+                if (verified?.Name == path && File.Exists(path)) return path;
+            }
+            Unlock();
+            if (!File.Exists(path)) return null;
+            FileStream? input = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 262144,
+                FileOptions.Asynchronous | FileOptions.SequentialScan);
+            try
+            {
+                if (input.Length > item.Limit) return null;
+                var hash = await SHA256.HashDataAsync(input, token);
+                if (Convert.ToHexStringLower(hash) != item.Digest) return null;
+                lock (lifetime)
+                {
+                    ObjectDisposedException.ThrowIf(disposed, this);
+                    token.ThrowIfCancellationRequested();
+                    verified = input;
+                    input = null;
+                }
+                return path;
+            }
+            finally { input?.Dispose(); }
+        }
+        finally { gate.Release(); }
     }
     public async Task InstallAsync(string name, string? source, IProgress<int> progress, CancellationToken token)
     {
         var item = Catalog.Single(m => m.Name == name);
+        // Re-importing the installed file must not try to replace an open Windows file.
+        if (source != null && string.Equals(Path.GetFullPath(source), Path.GetFullPath(PathFor(item)), StringComparison.OrdinalIgnoreCase))
+        {
+            if (await ResolveAsync(name, token) == null) throw new InvalidDataException("Invalid installed model.");
+            progress.Report(100);
+            return;
+        }
         await gate.WaitAsync(token);
         try
         {
+            ObjectDisposedException.ThrowIf(disposed, this);
             Directory.CreateDirectory(directory);
+            Unlock();
             using var response = source == null ? await http.GetAsync(
                 new Uri("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/" + item.File),
                 HttpCompletionOption.ResponseHeadersRead, token) : null;
             response?.EnsureSuccessStatusCode();
-            await using var input = source != null ? File.OpenRead(source) : await response!.Content.ReadAsStreamAsync(token);
+            await using var input = source != null ? File.OpenRead(source) :
+                await response!.Content.ReadAsStreamAsync(token);
             await WriteVerifiedAsync(input, PathFor(item), item, progress, token);
         }
         finally { gate.Release(); }
