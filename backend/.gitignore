@@ -1,0 +1,12 @@
+**/bin/
+**/obj/
+*.user
+.vs/
+artifacts/
+*.db
+*.db-*
+*.wav
+*.bin
+.env*
+*.pfx
+*.key

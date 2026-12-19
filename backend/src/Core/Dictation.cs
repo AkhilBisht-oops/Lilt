@@ -1,0 +1,152 @@
+using Voice.Contracts;
+using System.Diagnostics;
+
+namespace Voice.Core;
+
+// Commands and terminal states run on the owning context. Device callbacks only enqueue level samples.
+public sealed class Dictation : IDictationService, IDisposable
+{
+    readonly IAudioDeviceService audio;
+    readonly ISpeechService speech;
+    readonly ISpeechModelService models;
+    readonly ITextInsertion insertion;
+    readonly Action<Result> remember;
+    readonly SynchronizationContext context;
+    CancellationTokenSource? active;
+    IRecording? recording;
+    Options? options;
+    TextTarget? field;
+    Destination target;
+    Result? pending;
+    long sequence;
+    bool disposed;
+    public State Current { get; private set; } = new();
+    public event Action<State>? Changed;
+
+    public Dictation(IAudioDeviceService audio, ISpeechService speech, ISpeechModelService models,
+        ITextInsertion insertion, Action<Result> remember, SynchronizationContext context)
+    {
+        this.audio = audio; this.speech = speech; this.models = models;
+        this.insertion = insertion; this.remember = remember; this.context = context;
+    }
+    void Publish(Stage stage, string notice = "", string text = "", double level = 0)
+    {
+        Current = new State(stage, level, notice, text, target, ++sequence);
+        Changed?.Invoke(Current);
+    }
+    void Release()
+    {
+        var old = active;
+        active = null;
+        old?.Cancel();
+        old?.Dispose();
+        recording?.Dispose();
+        recording = null; options = null; field = null; pending = null;
+    }
+    void Fail(Stage stage, string message)
+    {
+        Release();
+        Publish(stage, message);
+    }
+    public async Task StartAsync(Options settings, Destination destination, TextTarget? original, CancellationToken token)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (active != null || pending != null) return;
+        target = destination;
+        if (string.IsNullOrEmpty(settings.Input)) { Fail(Stage.NoInput, "Choose an available microphone in Audio."); return; }
+        var op = active = new CancellationTokenSource();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(op.Token, token);
+        var ct = linked.Token;
+        Publish(Stage.Starting);
+        try
+        {
+            var path = await models.ResolveAsync(settings.Model, ct);
+            if (active != op) return;
+            ct.ThrowIfCancellationRequested();
+            if (path == null) { Fail(Stage.NoModel, "Download or import a verified model in Settings."); return; }
+            options = settings with { Model = path };
+            field = original;
+            recording = audio.Open(settings.Input);
+            var timer = Stopwatch.StartNew();
+            var gate = new SilenceGate();
+            recording.Start(level =>
+            {
+                var stamp = timer.Elapsed;
+                context.Post(_ =>
+                {
+                    if (op != active || Current.Stage is not (Stage.Listening or Stage.Speech)) return;
+                    var stop = gate.Observe(level, stamp, settings.DetectSilence);
+                    Publish(level >= .017 ? Stage.Speech : Stage.Listening, level: Math.Clamp(level, 0, 1));
+                    if (stop) _ = StopAsync(CancellationToken.None);
+                }, null);
+            }, () => context.Post(_ =>
+            {
+                if (op == active && Current.Stage is Stage.Listening or Stage.Speech)
+                    Fail(Stage.NoInput, "The microphone disconnected. Choose an input and retry.");
+            }, null));
+            Publish(Stage.Listening);
+        }
+        catch (OperationCanceledException) { if (active == op) Cancel(); }
+        catch (Exception) { if (active == op) Fail(recording == null && options == null ? Stage.NoModel : Stage.NoInput,
+            options == null ? "Cannot open this model. Reinstall it." : "Check the input device and Windows microphone permissions."); }
+    }
+    public async Task StopAsync(CancellationToken token)
+    {
+        if (Current.Stage is not (Stage.Listening or Stage.Speech) || recording == null || active == null) return;
+        var op = active;
+        var config = options!;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, op.Token);
+        var ct = linked.Token;
+        Publish(Stage.Processing);
+        float[]? samples = null;
+        try
+        {
+            samples = await recording.StopAsync(ct);
+            if (active != op) return;
+            recording.Dispose(); recording = null;
+            if (samples.Length < 1600 || !samples.Any(v => Math.Abs(v) > .003f))
+            { Fail(Stage.Error, "No speech detected. Check the input level and try again."); return; }
+            var raw = await speech.RecognizeAsync(samples, config.Model, config.Language, config.Performance, ct);
+            if (active != op) return;
+            ct.ThrowIfCancellationRequested();
+            string text = Formatting.Transform(raw, config);
+            if (string.IsNullOrWhiteSpace(text)) { Fail(Stage.Error, "No words recognized. Try a shorter phrase."); return; }
+            if (target == Destination.External)
+            {
+                var item = new Result(raw, text, field?.Application ?? "Review", TimeSpan.FromSeconds(samples.Length / 16000d));
+                if (field != null) Publish(Stage.Inserting);
+                ct.ThrowIfCancellationRequested();
+                if (field == null || !insertion.TryInsert(field, text))
+                {
+                    Release(); pending = item;
+                    Publish(Stage.Review, "No verified text field. Confirm to copy the text to the clipboard.", text);
+                    return;
+                }
+                Release();
+                Finish(item);
+            }
+            else { Release(); Publish(Stage.Completed, text: text); }
+        }
+        catch (OperationCanceledException) { if (active == op) Cancel(); }
+        catch (Exception) { if (active == op) Fail(Stage.Error, "Transcription failed. Check the microphone, speech runtime and model."); }
+        finally { if (samples != null) Array.Clear(samples); }
+    }
+    public void Confirm(long id)
+    {
+        if (pending == null || id != Current.Sequence || Current.Stage != Stage.Review)
+            throw new InvalidOperationException("Review changed or expired.");
+        var item = pending; pending = null;
+        Finish(item);
+    }
+    void Finish(Result item)
+    {
+        try { remember(item); Publish(Stage.Completed); }
+        catch { Publish(Stage.Completed, "Text delivered. Local history could not be updated."); }
+    }
+    public void Cancel()
+    {
+        if (active == null && pending == null) return;
+        Release(); Publish(Stage.Cancelled);
+    }
+    public void Dispose() { disposed = true; Release(); }
+}
