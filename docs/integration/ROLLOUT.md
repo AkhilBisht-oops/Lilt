@@ -6,7 +6,20 @@ After a verified model is installed, microphone capture, recognition, formatting
 
 The private Windows check exercises one temporary desktop profile. It rejects calls through the model HTTP client after installation. It does not disconnect Windows, measure traffic outside that client or simulate a million independent PCs. The public release, installer delivery, update service and any future accounts still need their own tests.
 
-## What the Windows check established
+## Hindi follow-up
+
+[Windows run 50507517924](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50507517924) on [515cf2b](https://github.com/AkhilBisht-oops/Lilt/commit/515cf2b85babef010ef60e3d5e4d94d966a8c8f7) passed 240 checks, including opt-in installation, language changes across restart, playback, offline model client checks and local reset. The six shared Hindi clips were used during model selection. Both models used full-context decoding with Balanced selected.
+
+| Hindi playback on the same Windows runner | Original two recordings | Six shared recordings | Mean stop-to-text for six |
+| --- | ---: | ---: | ---: |
+| Hindi Base · Collabora Q8 | 6 / 20 edits | 13 / 101 edits | 4.30 s |
+| Whisper Small · multilingual | 13 / 20 edits | 49 / 101 edits | 14.77 s |
+
+Hindi Base recorded 34 edits across 104 reference words on four additional clips, including 22 edits in 31 words on clip 9. Across all ten clips it recorded 47 edits in 205 words. Neither model produced a repeated sequence of three or more words in these checks. The separate Tiny English check had zero normalized edits on the 22-word sample. The specialist applies to Hindi only. The bilingual comparison below is from the earlier build.
+
+Hindi remains experimental. Next, investigate the difficult clip and evaluate a separate set of natural utterances across speakers, room noise and headsets. Keep edits, repetitions and response time separate. No physical microphones or simultaneous users were tested here.
+
+## Earlier Windows check
 
 [Run 50503072697](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50503072697) on [d55ae3d](https://github.com/AkhilBisht-oops/Lilt/commit/d55ae3dcef0ae09d83b412a7c9f906955905aa0f) passed 226 checks. The model HTTP client recorded zero request attempts after installation while each model was used. The launcher upgrade was exercised on a separate source export. The run used public or synthetic speech. These are stop-to-text times on a hosted Windows CPU. They do not predict another PC's latency.
 
