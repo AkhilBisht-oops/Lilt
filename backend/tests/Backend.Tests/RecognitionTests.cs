@@ -13,6 +13,7 @@ static partial class Program
 {
     static async Task RecognitionTests()
     {
+        LanguageTests();
         var gate = new SilenceGate();
         for (int i = 0; i < 4; i++) gate.Observe(.07, TimeSpan.FromMilliseconds(40 * i), true);
         for (int i = 1; i <= 10; i++)
@@ -65,7 +66,8 @@ static partial class Program
     static async Task AccuracySample(string folder, string wave, string fixtures)
     {
         var input = new Fixture();
-        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(4) };
+        var network = new ModelTraffic();
+        using var http = new HttpClient(network) { Timeout = TimeSpan.FromMinutes(4) };
         using var models = new Models(folder, http);
         var engine = new WindowsSpeech();
         using var host = new Host(new LocalStore(folder), models, input, engine, input, new Immediate());
@@ -73,6 +75,7 @@ static partial class Program
         try
         {
             await host.RunAsync(new(Request.Download, Models.Small.Name), default);
+            network.Offline = true;
             Check(host.Current.Options.Model == Models.Small.Name &&
                 host.Current.Models.Single(m => m.Name == Models.Small.Name).Installed, "Small verified and active");
             await host.RunAsync(new(Request.Apply, host.Current.Options with { Performance = "Accuracy", Language = "English" }), default);
@@ -86,7 +89,7 @@ static partial class Program
                 await host.RunAsync(new(Request.Stop), default);
                 timer.Stop();
                 Check(engine.HasIdleModel && engine.ModelLoadCount == before + (warm ? 0 : 1), "Small model load count");
-                Console.WriteLine($"Small / {keyword} / {(warm ? "warm" : "cold")} / stop to result {timer.Elapsed.TotalMilliseconds:F0} ms.");
+                Console.WriteLine($"Small / {host.Current.Options.Performance} / {keyword} / {(warm ? "warm" : "cold")} / stop to result {timer.Elapsed.TotalMilliseconds:F0} ms.");
                 Check(host.Activity.Phase == Phase.Completed, "Small sample completed");
                 var actual = host.Activity.Text;
                 int edits = WordEdits(expected, actual);
@@ -117,7 +120,13 @@ static partial class Program
                     await Score(clip, phrase, word, 2);
                 }
                 await Score(clip, phrase, word, 2);
+                await host.RunAsync(new(Request.Apply, host.Current.Options with { Performance = "Balanced" }), default);
+                await Score(clip, phrase, word, 2);
+                await host.RunAsync(new(Request.Apply, host.Current.Options with { Performance = "Accuracy" }), default);
             }
+            await MultilingualSamples(host, input, fixtures);
+            Check(network.Blocked == 0, "Small works without model service");
+            Console.WriteLine($"Offline Small model service requests {network.Blocked}.");
             await host.RunAsync(new(Request.ClearLocal), default);
             Check(!engine.HasIdleModel && !models.Exists(Models.Small), "reset drops cached and installed Small");
         }

@@ -148,7 +148,9 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
                     ModelLoadCount++;
                 }
                 token.ThrowIfCancellationRequested();
-                string text = await DecodeAsync(factory, audio16k, language, performance, token);
+                string text = language == "Hinglish"
+                    ? await DecodeMixedAsync(factory, audio16k, performance, token)
+                    : await DecodeAsync(factory, audio16k, language, performance, token);
                 token.ThrowIfCancellationRequested();
                 lock (cacheLock)
                 {
@@ -169,17 +171,49 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
             }
         }, token);
 
+    static async Task<string> DecodeMixedAsync(WhisperFactory factory, float[] audio, string performance, CancellationToken token)
+    {
+        // An isolated language decision per clause prevents the first language
+        // from controlling all subsequent phrases. Keep the entire signal.
+        var cuts = Pcm.ClauseEnds(audio);
+        if (cuts.Count == 1) return await DecodeAsync(factory, audio, "Hinglish", performance, token);
+        var parts = new List<string>();
+        int start = 0;
+        foreach (int end in cuts)
+        {
+            token.ThrowIfCancellationRequested();
+            float[] part = audio[start..end];
+            try
+            {
+                string text = await DecodeAsync(factory, part, "Hinglish", performance, token);
+                if (text.Length != 0) parts.Add(text);
+            }
+            finally { Array.Clear(part); }
+            start = end;
+        }
+        return string.Join(" ", parts);
+    }
+
     static async Task<string> DecodeAsync(WhisperFactory factory, float[] audio16k, string language,
         string performance, CancellationToken token)
     {
         int max = performance switch { "Efficient" => 2, "Accuracy" => 8, _ => 4 };
         var builder = factory.CreateBuilder()
-            .WithLanguage(language switch { "English" => "en", "Hindi" => "hi", "Hinglish" => "auto", _ => throw new ArgumentException() })
+            .WithLanguage(language switch { "English" => "en", "Hindi" => "hi", "Hinglish" => "hi", _ => throw new ArgumentException() })
             .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, max))
             .WithTemperature(0f);
         if (performance != "Efficient")
             builder.WithBeamSearchSamplingStrategy(beam => beam.WithBeamSize(performance == "Accuracy" ? 5 : 3));
+        int frames = Pcm.ContextFrames(audio16k.Length, performance);
+        if (frames > 0) builder.WithAudioContextSize(frames);
         await using var processor = builder.Build();
+        if (language == "Hinglish")
+        {
+            token.ThrowIfCancellationRequested();
+            var detected = processor.DetectLanguageWithProbability(audio16k.AsSpan(), "hi", "en");
+            token.ThrowIfCancellationRequested();
+            processor.ChangeLanguage(detected.language == "en" ? "en" : "hi");
+        }
         var transcript = new StringBuilder();
         // Very short commands can be shorter than a decoder window.
         // Pad in memory, without extending capture beyond key release.
@@ -213,6 +247,43 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
 }
 public static class Pcm
 {
+    // Whisper's encoder uses 20 ms frames. Keep four seconds of spare context
+    // and round up. Accuracy and longer utterances keep the full default.
+    public static int ContextFrames(int samples, string performance)
+    {
+        if (performance is not ("Balanced" or "Efficient") || samples < 1600 || samples > 12 * 16000)
+            return 0;
+        int frames = (samples + 319) / 320;
+        return Math.Max(448, (frames + 200 + 63) / 64 * 64);
+    }
+
+    // A 700 ms pause between voiced sections is a possible language change.
+    // Cut only inside silence, never discard frames, and bound decoder passes.
+    public static List<int> ClauseEnds(ReadOnlySpan<float> audio)
+    {
+        var ends = new List<int>();
+        int previous = -1, start = 0, voiced = 0;
+        const int frame = 320;
+        for (int pos = 0; pos + frame <= audio.Length && ends.Count < 3; pos += frame)
+        {
+            double power = 0;
+            foreach (float v in audio.Slice(pos, frame)) power += v * v;
+            if (power < frame * .002 * .002) continue;
+            if (previous >= 0 && pos - previous >= 35 * frame && voiced >= 20 &&
+                previous - start >= 24000 && audio.Length - pos >= 24000)
+            {
+                start = previous + (pos - previous) / 2;
+                ends.Add(start);
+                voiced = 0;
+            }
+            previous = pos + frame;
+            voiced++;
+        }
+        if (ends.Count > 0 && voiced < 10) ends.RemoveAt(ends.Count - 1);
+        ends.Add(audio.Length);
+        return ends;
+    }
+
     public static (int Written, double Rms) Decode(ReadOnlySpan<byte> bytes, Span<float> samples)
     {
         int count = Math.Min(bytes.Length / 2, samples.Length);

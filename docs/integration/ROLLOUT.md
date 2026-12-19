@@ -1,0 +1,28 @@
+# Lilt launch capacity plan
+
+## What scales locally
+
+After a verified model is installed, microphone capture, recognition, formatting, insertion and optional history run on the Windows PC. The model client only needs the network for an explicit download. An existing file can be imported offline. There is no shared inference queue. A million simultaneous local recordings imply zero server-side recognition jobs in this design.
+
+The private Windows check exercises one temporary desktop profile. It rejects calls through the model HTTP client after installation. It does not disconnect Windows, measure traffic outside that client or simulate a million independent PCs. The public release, installer delivery, update service and any future accounts still need their own tests.
+
+## Illustrative traffic for one million installs
+
+Assume one complete model per PC, decimal MB and TB, no installer, no protocol overhead and no retries. Use the displayed file sizes. The table shows aggregate delivery across download servers and caches.
+
+| First model | Data | Average over 24 hours | Average over 1 hour |
+| --- | ---: | ---: | ---: |
+| Tiny, 77.7 MB | 77.7 TB | 7.2 Gbit/s | 172.7 Gbit/s |
+| 80% Tiny and 20% Small | 159.76 TB | 14.8 Gbit/s | 355.0 Gbit/s |
+| Small, 488 MB | 488 TB | 45.2 Gbit/s | 1,084.4 Gbit/s |
+
+Multiply installs by bytes per download and by the expected number of full download equivalents per successful installation. Multiply by eight and divide by seconds to estimate bit rate. A 10% retry overhead takes the mixed example to 175.736 TB. At a hypothetical 95% byte cache hit rate the origin would supply about 8.8 TB. Users still download the full 175.736 TB from the distribution network. Add installer traffic, updates, cold caches and geographic peaks separately.
+
+## Before opening public access
+
+1. Keep the private repository private. Prepare a signed versioned installer, verify distribution rights and publish checksums. Keep local import and an offline launch path. Retain the previous working build for rollback.
+2. The development client downloads from a public model host. Confirm distribution capacity and terms before a launch. For a large rollout use an approved versioned origin and regional caches with tested capacity. Keep model verification in the client. Support resumable downloads, limited retries with jitter and recovery after interruption or low disk space.
+3. Test only infrastructure under project control or explicitly approved for testing. Use inert files of the same sizes on staging. Start with a small group, then vary peak starts, cache misses, slow connections, disconnects and failing regions. Measure completion, throttling, transfer time percentiles, bytes, origin traffic and costs. Verify a prior model survives a failed replacement. Never generate load against the current external model host.
+4. Start with consenting beta users across different CPUs, memory sizes, microphones and languages. Compare first and repeat stop-to-text times, word edits and missing words on agreed sample phrases. Verify dictation after disconnecting from the internet. Keep audio and transcripts private. Collect only opt-in aggregate results.
+5. Agree on a cost ceiling and release thresholds before scaling. Suggested stages are 100, 1,000, 10,000 and 100,000 installs before wider rollout. Pause for integrity failures, increased crashes, download errors, latency regressions or a budget overrun. Stage updates over time.
+6. If accounts, payments or cloud assistant features are introduced, size and test each service independently. Keep offline dictation available during service outages.

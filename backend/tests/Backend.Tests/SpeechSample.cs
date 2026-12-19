@@ -72,7 +72,8 @@ static partial class Program
         Check(WindowsSpeech.Compiled, "native speech included");
         var input = new Fixture { Playback = ReadSample(wave) };
         var speech = new WindowsSpeech();
-        using var http = new HttpClient();
+        var network = new ModelTraffic { Offline = localModel != null };
+        using var http = new HttpClient(network);
         using var models = new Models(folder, http);
         using var host = new Host(new LocalStore(folder), models, input, speech, input, new Immediate());
         var probe = new ShortcutProbe();
@@ -82,6 +83,7 @@ static partial class Program
         {
             if (localModel == null) await host.RunAsync(new(Request.Download, Models.Tiny.Name), default);
             else await host.RunAsync(new(Request.ImportModel, new Shell.Transfer(localModel, false, [])), default);
+            network.Offline = true;
             Check(host.Current.Models.Single(m => m.Name == Models.Tiny.Name).Installed && host.Current.Availability == "Ready offline", "verified model in UI");
             var modelPath = Path.Combine(folder, Models.Tiny.File);
             await Reject<IOException>(() =>
@@ -159,6 +161,8 @@ static partial class Program
             Check(await models.ResolveAsync(Models.Tiny.Name, default) == modelPath, "re-import installed file");
             if (localModel != null) await models.InstallAsync(Models.Tiny.Name, localModel, new ProgressSink(), default);
             Check(await models.ResolveAsync(Models.Tiny.Name, default) == modelPath, "reinstall releases and renews verification");
+            Check(network.Blocked == 0, "Tiny needs no model service after installation");
+            Console.WriteLine($"Offline Tiny model service requests {network.Blocked}.");
             models.RemoveInstalled();
             Check(!File.Exists(modelPath) && await models.ResolveAsync(Models.Tiny.Name, default) == null, "reset releases model lock");
             await File.WriteAllBytesAsync(modelPath, [0, 1, 2, 3]);

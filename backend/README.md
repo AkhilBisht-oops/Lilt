@@ -27,7 +27,17 @@ The app targets standard editable Windows controls. For Windows 11 Notepad, it v
 - Hold-to-talk keeps recording until release or the two-minute limit. Other recordings wait for 2.8 seconds of silence after speech. Turn off **Detect pauses in speech** to stop manually. The microphone test and dictation use the same signal floor. A visible meter alone does not establish word accuracy.
 - To check a change in the same room, dictate “Please start dictation and type the next sentence” and “Please solve this equation and check the answer” several times per microphone. Check missing words as well as substitutions. Use setup samples to keep results out of history.
 
-For a separate D drive development export made from `4c8ff02`, `3c22d67` or `ee0c3c3`, quit the tray app and run [UpdateLocal.ps1](tools/UpdateLocal.ps1) from a fresh checkout containing all three revisions. It checks the affected source and test files before copying, backs up originals inside the export, builds and launches with the existing run.cmd. It leaves the local launcher, app data location and model files alone. A modified source file stops the update. For a normal Git checkout use your usual Git workflow.
+For a separate D drive development export made from `4c8ff02`, `3c22d67`, `ee0c3c3` or `b44fb6d`, quit the tray app and run [UpdateLocal.ps1](tools/UpdateLocal.ps1) from a fresh checkout containing all four revisions. It checks the affected source and test files before copying, backs up originals inside the export, builds and launches with the existing run.cmd. It leaves the local launcher, app data location and model files alone. A modified source file stops the update. For a normal Git checkout use your usual Git workflow.
+
+### Short phrases, Hindi and Hinglish
+
+Balanced and Efficient use a shorter encoder window for clips up to 12 seconds, keeping extra context and the full audio. This uses the experimental [Whisper.net audio context override](https://github.com/sandrohanea/whisper.net/blob/1.9.1/Whisper.net/WhisperProcessorBuilder.cs). Compare with Accuracy if a word goes missing. Longer phrases and Accuracy keep the default window.
+
+Use Hindi for Devanagari dictation. Hinglish chooses between Hindi and English for each section. To mark a language change, leave a pause of about a second between phrases. Lilt can split at up to three sustained quiet gaps. Short or uninterrupted code-switching can still be misheard. This is not Roman transliteration.
+
+With formatting enabled, use a distinct cue between clauses such as “Hello, new line, see you soon” or “पहला, नई लाइन, दूसरा”. Paragraph cues include “new paragraph”, “नया पैराग्राफ” and “naya paragraph”. The cue needs punctuation on both sides in the recognized text. Snippet contents stay literal. Hindi and Hinglish use a danda after a final Devanagari word when automatic punctuation is on.
+
+The Windows check uses two public recordings of the same Hindi sentence from [Google FLEURS](https://huggingface.co/datasets/google/fleurs/tree/main/data/hi_in) by Conneau et al. under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The check decodes the WAVs locally and appends a silent interval and synthetic English phrase to one for a controlled language switch. No recordings are committed. It also blocks the model HTTP client after installation and checks for request attempts. See the [launch capacity plan](../docs/integration/ROLLOUT.md) for the limits of these tests.
 
 ### Repeated dictation
 

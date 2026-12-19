@@ -24,7 +24,7 @@ jobs:
         run: |
           $export = Join-Path $env:RUNNER_TEMP 'Lilt Export'
           $zip = Join-Path $env:RUNNER_TEMP 'Lilt.zip'
-          git archive --format=zip --output="$zip" ee0c3c3f8ce070eb7ac8d7027adc4212af8b78b4 backend
+          git archive --format=zip --output="$zip" b44fb6d786c14e0c571c878e63dd7fc58ba85c01 backend
           if ($LASTEXITCODE) { throw 'Baseline archive failed' }
           Expand-Archive -LiteralPath $zip -DestinationPath $export
           $local = Join-Path $export 'backend\src\App\Program.cs'
@@ -32,7 +32,7 @@ jobs:
           $original = (Get-FileHash -LiteralPath $local).Hash
           .\backend\tools\UpdateLocal.ps1 -Root $export -SourceOnly
           if ((Get-FileHash -LiteralPath $local).Hash -ne $original) { throw 'Unexpected launcher change' }
-          foreach ($file in @('src\App\Host.cs','src\Core\Dictation.cs','src\Core\Formatting.cs','src\Core\Models.cs','src\Speech\WindowsSpeech.cs','tests\Backend.Tests\RecognitionTests.cs','tests\Backend.Tests\MicrophoneTests.cs','tests\Backend.Tests\Program.cs','tests\Backend.Tests\SpeechSample.cs')) {
+          foreach ($file in @('src\App\Host.cs','src\Core\Dictation.cs','src\Core\Formatting.cs','src\Core\Models.cs','src\Speech\WindowsSpeech.cs','tests\Backend.Tests\RecognitionTests.cs','tests\Backend.Tests\MultilingualTests.cs','tests\Backend.Tests\MicrophoneTests.cs','tests\Backend.Tests\Program.cs','tests\Backend.Tests\SpeechSample.cs')) {
             $actual = (Get-Content -LiteralPath "$export\backend\$file" -Raw -Encoding UTF8).Replace([string][char]13, '').TrimEnd()
             $expected = (Get-Content -LiteralPath "backend\$file" -Raw -Encoding UTF8).Replace([string][char]13, '').TrimEnd()
             if ($actual -cne $expected) { throw "Update mismatch $file" }
@@ -44,14 +44,14 @@ jobs:
         run: dotnet build backend/tests/Backend.Tests -c Release
       - name: Check microphone startup, signal detection and disconnects using simulated input
         run: dotnet run --project backend/tests/Backend.Tests -c Release --no-build
-      - name: Synthesize fixed English phrases with a local Windows voice when available
+      - name: Synthesize fixed English phrases with a local Windows voice
         shell: powershell
         run: |
           Add-Type -AssemblyName System.Speech
           $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
           try {
             $voice = $synth.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.Name -eq 'en-US' } | Select-Object -First 1
-            if (!$voice) { Write-Warning 'No local English voice installed'; return }
+            if (!$voice) { throw 'The mixed-language check requires a Windows English voice' }
             $synth.SelectVoice($voice.VoiceInfo.Name)
             $fmt = [System.Speech.AudioFormat.SpeechAudioFormatInfo]::new(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
             $phrases = @{dictation='Please start dictation and type the next sentence.'; equation='Please solve this equation and check the answer.'}
@@ -65,10 +65,13 @@ jobs:
               } finally { $stream.Dispose() }
             }
           } finally { $synth.Dispose() }
-      - name: Check first and repeat dictation, accuracy, cancellation and model release
+      - name: Measure short dictation, offline operation and Hindi-English switching
         shell: pwsh
         run: |
           $sample = Join-Path $env:RUNNER_TEMP 'jfk.wav'
           Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav' -OutFile $sample -TimeoutSec 60
           if ((Get-Item -LiteralPath $sample).Length -gt 2000000) { throw 'Unexpected sample size' }
+          $hindi = Join-Path $env:RUNNER_TEMP 'hindi-dev.tar.gz'
+          Invoke-WebRequest -Uri 'https://huggingface.co/datasets/google/fleurs/resolve/d7c758a6dceecd54a98cac43404d3d576e721f07/data/hi_in/audio/dev.tar.gz' -OutFile $hindi -TimeoutSec 120 -MaximumRetryCount 1
+          if ((Get-FileHash -LiteralPath $hindi).Hash -ne '9adbca6d6fc70e40c121910941bcd7c8906eee60b402b6d21b4bd160e20030c7') { throw 'Unexpected FLEURS archive' }
           dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- $sample --accuracy $env:RUNNER_TEMP

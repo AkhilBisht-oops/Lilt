@@ -5,6 +5,37 @@ namespace Voice.Core;
 
 public static class Formatting
 {
+    // Only isolated layout cues between pieces of text. Ordinary phrases such
+    // as "a new line of products" and literal snippets stay intact.
+    static readonly Regex Layout = new(
+        @"(?<left>[.,;:!?।])[ \t]*(?<cue>new line|new paragraph|नई लाइन|नयी लाइन|नया पैराग्राफ|नया पैराग्राफ़|न्यू लाइन|nayi line|nai line|naya paragraph)[ \t]*[.,;:!?।][ \t]*(?=\S)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
+
+    static string LayoutAndSpacing(string text, string language, bool punctuation)
+    {
+        text = Regex.Replace(text, @"[ \t]+", " ");
+        text = Regex.Replace(text, @" +([,.!?।])", "$1");
+        text = Layout.Replace(text, match =>
+        {
+            string cue = match.Groups["cue"].Value;
+            if (language == "English" && !cue.StartsWith("new ", StringComparison.OrdinalIgnoreCase))
+                return match.Value;
+            string left = match.Groups["left"].Value;
+            if (left is "," or ";") left = "";
+            bool paragraph = cue.Contains("paragraph", StringComparison.OrdinalIgnoreCase) || cue.Contains("पैरा");
+            return left + (paragraph ? "\n\n" : "\n");
+        });
+        if (language is "Hindi" or "Hinglish")
+        {
+            // Split a danda attached to the next sentence. Do not change
+            // decimal points, file names or Latin abbreviations.
+            text = Regex.Replace(text, @"।(?=[\p{L}\p{N}])", "। ");
+            if (punctuation)
+                text = Regex.Replace(text, @"(?<=[\u0900-\u0963])\.(?=\s|$)", "।");
+        }
+        return text;
+    }
+
     // Never reinterpret user-supplied replacements as regular expressions or substitute them twice.
     public static string Transform(string raw, Options options)
     {
@@ -15,11 +46,7 @@ public static class Formatting
         var phrase = text.TrimEnd('.', '!', '?', '।').Trim();
         var snippet = rules.FirstOrDefault(r => r.Snippet && r.Trigger.Equals(phrase, StringComparison.OrdinalIgnoreCase));
         if (snippet != null) return snippet.Output;
-        if (options.Format)
-        {
-            text = Regex.Replace(text, @"[ \t]+", " ");
-            text = Regex.Replace(text, @" +([,.!?।])", "$1");
-        }
+        if (options.Format) text = LayoutAndSpacing(text, options.Language, options.Punctuation);
         var words = rules.Where(r => !r.Snippet)
             .DistinctBy(r => r.Trigger, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(r => r.Trigger, r => r.Output, StringComparer.OrdinalIgnoreCase);
@@ -31,7 +58,8 @@ public static class Formatting
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
         }
         if (text.Length > 0 && options.Punctuation && !".!?।…:;\"”’".Contains(text[^1]))
-            text += options.Language == "Hindi" ? "।" : ".";
+            text += options.Language == "Hindi" ||
+                (options.Language == "Hinglish" && text[^1] is >= '\u0900' and <= '\u0963') ? "।" : ".";
         return text;
     }
 
