@@ -133,9 +133,28 @@ static partial class Program
                     $"word edits {errors}/{count} ({(double)errors/count:P1}).");
                 Check(errors <= 5 && Words(host.Activity.Text).Contains("country"), "public JFK audio recognized");
                 Check(input.LastAudio!.All(v => v == 0), "playback buffer wiped");
+                Check(speech.HasIdleModel && speech.ModelLoadCount == 1, "Tiny reused across setup, shortcut, and performance preference");
                 Check(input.Inserted == 0 && host.Current.History.Count == 0 && host.Current.Sessions == "0", "no unintended delivery");
                 if (!setup) await host.RunAsync(new(Request.Cancel), default);
             }
+            await Reject<OperationCanceledException>(() => speech.RecognizeAsync(input.Playback!, modelPath, "English", "Accuracy", new(true)), "cancel before acquiring model");
+            Check(speech.HasIdleModel && speech.ModelLoadCount == 1, "cancelled request left idle model intact");
+            await host.RunAsync(new(Request.Pause), default);
+            Check(!speech.HasIdleModel && host.Activity.Paused, "pause releases native weights");
+            await host.RunAsync(new(Request.Pause), default);
+            await host.RunAsync(new(Request.Start, CaptureTarget.SetupSample), default);
+            var stopping = host.RunAsync(new(Request.Stop), default);
+            await host.RunAsync(new(Request.Cancel), default);
+            await stopping;
+            Check(host.Activity.Phase == Phase.Cancelled && input.LastAudio!.All(v => v == 0) &&
+                input.Inserted == 0 && !speech.HasIdleModel, "cancelled decode cannot return stale data or reload the cache");
+            int loads = speech.ModelLoadCount;
+            await host.RunAsync(new(Request.Start, CaptureTarget.SetupSample), default);
+            await host.RunAsync(new(Request.Stop), default);
+            Check(speech.HasIdleModel && speech.ModelLoadCount == loads + 1 && WordEdits(Reference, host.Activity.Text) <= 5,
+                "resume after cancelled decode loads exactly once");
+            await host.RunAsync(new(Request.ImportModel, new Shell.Transfer(modelPath, false, [])), default);
+            Check(!speech.HasIdleModel, "reinstall drops the idle model");
             await models.InstallAsync(Models.Tiny.Name, modelPath, new ProgressSink(), default);
             Check(await models.ResolveAsync(Models.Tiny.Name, default) == modelPath, "re-import installed file");
             if (localModel != null) await models.InstallAsync(Models.Tiny.Name, localModel, new ProgressSink(), default);

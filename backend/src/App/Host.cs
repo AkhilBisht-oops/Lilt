@@ -13,6 +13,7 @@ public sealed class Host : IPresentationHost, IDisposable
 {
     readonly ILocalStore store;
     readonly Models models;
+    readonly WindowsSpeech? engine;
     readonly IAudioDeviceService devices;
     readonly IDictationService dictation;
     readonly ITextInsertion insertion;
@@ -34,6 +35,7 @@ public sealed class Host : IPresentationHost, IDisposable
         ITextInsertion insertion, SynchronizationContext context)
     {
         this.store = store; this.models = models; this.devices = devices; this.insertion = insertion; ui = context;
+        engine = speech as WindowsSpeech;
         var loaded = Profile.Read(store);
         profile = loaded.Prune(DateTime.Now);
         if (profile.History.Length != loaded.History.Length) profile.Write(store);
@@ -94,7 +96,9 @@ public sealed class Host : IPresentationHost, IDisposable
     void Save(Profile next)
     {
         var trimmed = next.Prune(DateTime.Now);
-        trimmed.Write(store); profile = trimmed; Refresh();
+        trimmed.Write(store);
+        if (trimmed.Settings.Model != profile.Settings.Model) engine?.ReleaseModel();
+        profile = trimmed; Refresh();
     }
     void Report(Session value) { if (disposed) return; Activity = value; ActivityChanged?.Invoke(value); }
     void Forward(State state)
@@ -274,7 +278,9 @@ public sealed class Host : IPresentationHost, IDisposable
                 return Activity.Notice;
             case Request.Stop: await dictation.StopAsync(token); return Activity.Notice;
             case Request.Pause:
-                dictation.Cancel(); paused = !paused; Report(new(Paused: paused)); return paused ? "Paused." : "Resumed.";
+                dictation.Cancel(); paused = !paused;
+                if (paused) engine?.ReleaseModel();
+                Report(new(Paused: paused)); return paused ? "Paused." : "Resumed.";
             case Request.Review: OpenWindow?.Invoke(); return "Confirm to copy this text to the clipboard.";
             case Request.Confirm:
                 if (p is not Session session || session != Activity || !Activity.NeedsReview || dictation.Current.Stage != Stage.Review)
@@ -294,7 +300,7 @@ public sealed class Host : IPresentationHost, IDisposable
             case Request.ClearHistory: Save(profile with { History = [] }); return "History cleared.";
             case Request.ClearLocal:
                 if (profile.Settings.AutoStart) SetStartup(false);
-                models.RemoveInstalled(); installed.Clear();
+                engine?.ReleaseModel(); models.RemoveInstalled(); installed.Clear();
                 Shortcut?.Clear(); shortcutUnavailable = false; Save(new()); RefreshDevices(); Refresh();
                 return "Local profile and installed models cleared. Run Setup to start again.";
         }
@@ -311,6 +317,7 @@ public sealed class Host : IPresentationHost, IDisposable
                 if (action.Kind == Request.ImportModel && string.IsNullOrWhiteSpace(local)) throw new InvalidDataException();
                 var progress = new Progress<int>(i => { if (busy == op) Report(new(Phase.Processing, Percent: i, Notice: "Installing model")); });
                 Report(new(Phase.Processing, Percent: 0, Notice: "Verifying model"));
+                engine?.ReleaseModel();
                 await models.InstallAsync(name, local, progress, op.Token);
                 if (await models.ResolveAsync(name, op.Token) == null) throw new InvalidDataException();
                 installed.Add(name); Save(profile with { Settings = profile.Settings with { Model = name } }); Report(new());
@@ -360,6 +367,6 @@ public sealed class Host : IPresentationHost, IDisposable
     {
         if (disposed) return;
         disposed = true; busy?.Cancel(); dictation.Changed -= Forward;
-        (dictation as IDisposable)?.Dispose(); store.Dispose();
+        (dictation as IDisposable)?.Dispose(); engine?.ReleaseModel(); store.Dispose();
     }
 }

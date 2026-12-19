@@ -6,6 +6,7 @@ $Root = (Resolve-Path -LiteralPath $Root).Path
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $base = '4c8ff022a18295417cbc2006cbab6fea0a96ca1e'
 $mic = '3c22d67bb1427aed098dc6583b0acfd82146bf90'
+$accuracy = 'ee0c3c3f8ce070eb7ac8d7027adc4212af8b78b4'
 $files = @(
     'backend/src/App/Host.cs',
     'backend/src/Core/Dictation.cs',
@@ -31,7 +32,7 @@ function Get-LiltSource([string]$Path) {
 }
 $backup = Join-Path $Root ('.local\backup-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($backup)
-foreach ($rev in @($base, $mic)) {
+foreach ($rev in @($base, $mic, $accuracy)) {
     $zip = Join-Path $backup "$rev.zip"
     git -C $repo archive --format=zip --output="$zip" $rev backend/src backend/tests/Backend.Tests
     if ($LASTEXITCODE) { throw 'Missing reference version. Use a fresh clone with the previous commits.' }
@@ -43,7 +44,8 @@ foreach ($file in $files) {
     $next = Get-LiltSource "$repo\$file"
     if (!$next) { throw "Missing update file $file" }
     if ($current -ceq $next) { continue }
-    if ($current -cne (Get-LiltSource "$backup\$base\$file") -and $current -cne (Get-LiltSource "$backup\$mic\$file")) {
+    if ($current -cne (Get-LiltSource "$backup\$base\$file") -and $current -cne (Get-LiltSource "$backup\$mic\$file") -and
+        $current -cne (Get-LiltSource "$backup\$accuracy\$file")) {
         throw "Found local edits in $file. No source was replaced."
     }
     if ($null -ne $current) {

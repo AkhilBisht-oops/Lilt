@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using DesktopUI;
@@ -66,7 +67,8 @@ static partial class Program
         var input = new Fixture();
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(4) };
         using var models = new Models(folder, http);
-        using var host = new Host(new LocalStore(folder), models, input, new WindowsSpeech(), input, new Immediate());
+        var engine = new WindowsSpeech();
+        using var host = new Host(new LocalStore(folder), models, input, engine, input, new Immediate());
         await host.InitializeAsync(default);
         try
         {
@@ -78,7 +80,13 @@ static partial class Program
             {
                 input.Playback = Quiet(clip);
                 await host.RunAsync(new(Request.Start, CaptureTarget.SetupSample), default);
+                bool warm = engine.HasIdleModel;
+                int before = engine.ModelLoadCount;
+                var timer = Stopwatch.StartNew();
                 await host.RunAsync(new(Request.Stop), default);
+                timer.Stop();
+                Check(engine.HasIdleModel && engine.ModelLoadCount == before + (warm ? 0 : 1), "Small model load count");
+                Console.WriteLine($"Small / {keyword} / {(warm ? "warm" : "cold")} / stop to result {timer.Elapsed.TotalMilliseconds:F0} ms.");
                 Check(host.Activity.Phase == Phase.Completed, "Small sample completed");
                 var actual = host.Activity.Text;
                 int edits = WordEdits(expected, actual);
@@ -88,6 +96,8 @@ static partial class Program
                 Check(input.LastAudio!.All(x => x == 0) && input.Inserted == 0 && host.Current.History.Count == 0, "sample private");
             }
             await Score(ReadSample(wave), Reference, "country", 4);
+            await Score(ReadSample(wave), Reference, "country", 4);
+            Check(engine.ModelLoadCount == 1, "consecutive Small requests share one model");
             foreach (var (word, phrase) in new[] {
                 ("dictation", "Please start dictation and type the next sentence"),
                 ("equation", "Please solve this equation and check the answer") })
@@ -101,8 +111,15 @@ static partial class Program
                 byte[] bytes = await File.ReadAllBytesAsync(path);
                 float[] clip = new float[bytes.Length / 2];
                 Pcm.Decode(bytes, clip);
+                if (word == "dictation")
+                {
+                    engine.ReleaseModel();
+                    await Score(clip, phrase, word, 2);
+                }
                 await Score(clip, phrase, word, 2);
             }
+            await host.RunAsync(new(Request.ClearLocal), default);
+            Check(!engine.HasIdleModel && !models.Exists(Models.Small), "reset drops cached and installed Small");
         }
         finally { models.RemoveInstalled(); }
     }

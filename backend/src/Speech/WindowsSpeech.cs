@@ -82,41 +82,129 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
             try { device.Dispose(); } finally { endpoint.Dispose(); lock (sync) Array.Clear(samples); }
         }
     }
+    // A new processor per utterance keeps language, callbacks and decode state
+    // separate. Only model weights can be reused. No audio is kept here.
+    readonly SemaphoreSlim decoding = new(1, 1);
+    readonly object cacheLock = new();
+    WhisperFactory? idle;
+    string? idlePath;
+    Timer? eviction;
+    long generation;
+    public int ModelLoadCount { get; private set; }
+    public bool HasIdleModel { get { lock (cacheLock) return idle != null; } }
+
+    void ClearIdle()
+    {
+        eviction?.Dispose();
+        eviction = null;
+        idlePath = null;
+        idle?.Dispose();
+        idle = null;
+    }
+
+    // Keep the timer closure outside RecognizeAsync so it cannot capture the
+    // request, audio buffer, or cancellation token while the model is idle.
+    Timer StartEviction(long lease) => new(_ =>
+    {
+        lock (cacheLock)
+        {
+            if (generation == lease) ClearIdle();
+        }
+    }, null, TimeSpan.FromMinutes(2), Timeout.InfiniteTimeSpan);
+
+    public void ReleaseModel()
+    {
+        lock (cacheLock)
+        {
+            // A running decode owns its factory until its processor is disposed.
+            // Invalidate its permission to return the model to the idle slot.
+            generation++;
+            ClearIdle();
+        }
+    }
+
     public Task<string> RecognizeAsync(float[] audio16k, string path, string language, string performance, CancellationToken token)
         => Task.Run(async () =>
         {
-            token.ThrowIfCancellationRequested();
-            using var factory = WhisperFactory.FromPath(path);
-            int max = performance switch { "Efficient" => 2, "Accuracy" => 8, _ => 4 };
-            var builder = factory.CreateBuilder()
-                .WithLanguage(language switch { "English" => "en", "Hindi" => "hi", "Hinglish" => "auto", _ => throw new ArgumentException() })
-                .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, max))
-                .WithTemperature(0f);
-            if (performance != "Efficient")
-                builder.WithBeamSearchSamplingStrategy(beam => beam.WithBeamSize(performance == "Accuracy" ? 5 : 3));
-            await using var processor = builder.Build();
-            var transcript = new StringBuilder();
-            // Very short commands can be shorter than a decoder window.
-            // Pad in memory, without extending capture beyond key release.
-            float[]? padded = null;
+            await decoding.WaitAsync(token);
+            WhisperFactory? factory = null;
             try
             {
-                if (audio16k.Length < 24000)
+                token.ThrowIfCancellationRequested();
+                long lease;
+                lock (cacheLock)
                 {
-                    padded = new float[32000];
-                    audio16k.CopyTo(padded, 3200);
+                    lease = ++generation;
+                    if (string.Equals(idlePath, path, StringComparison.OrdinalIgnoreCase))
+                    {
+                        factory = idle;
+                        idle = null;
+                    }
+                    ClearIdle();
                 }
-                await foreach (var segment in processor.ProcessAsync(padded ?? audio16k, token))
+                if (factory == null)
                 {
-                    token.ThrowIfCancellationRequested();
-                    if (!string.IsNullOrWhiteSpace(segment.Text)) transcript.Append(segment.Text.Trim()).Append(' ');
+                    factory = WhisperFactory.FromPath(path);
+                    ModelLoadCount++;
                 }
-                return transcript.ToString().Trim();
+                token.ThrowIfCancellationRequested();
+                string text = await DecodeAsync(factory, audio16k, language, performance, token);
+                token.ThrowIfCancellationRequested();
+                lock (cacheLock)
+                {
+                    if (generation == lease)
+                    {
+                        eviction = StartEviction(lease);
+                        idlePath = path;
+                        idle = factory;
+                        factory = null;
+                    }
+                }
+                return text;
             }
-            finally { if (padded != null) Array.Clear(padded); }
+            finally
+            {
+                try { factory?.Dispose(); }
+                finally { decoding.Release(); }
+            }
         }, token);
+
+    static async Task<string> DecodeAsync(WhisperFactory factory, float[] audio16k, string language,
+        string performance, CancellationToken token)
+    {
+        int max = performance switch { "Efficient" => 2, "Accuracy" => 8, _ => 4 };
+        var builder = factory.CreateBuilder()
+            .WithLanguage(language switch { "English" => "en", "Hindi" => "hi", "Hinglish" => "auto", _ => throw new ArgumentException() })
+            .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, max))
+            .WithTemperature(0f);
+        if (performance != "Efficient")
+            builder.WithBeamSearchSamplingStrategy(beam => beam.WithBeamSize(performance == "Accuracy" ? 5 : 3));
+        await using var processor = builder.Build();
+        var transcript = new StringBuilder();
+        // Very short commands can be shorter than a decoder window.
+        // Pad in memory, without extending capture beyond key release.
+        float[]? padded = null;
+        try
+        {
+            if (audio16k.Length < 24000)
+            {
+                padded = new float[32000];
+                audio16k.CopyTo(padded, 3200);
+            }
+            await foreach (var segment in processor.ProcessAsync(padded ?? audio16k, token))
+            {
+                token.ThrowIfCancellationRequested();
+                if (!string.IsNullOrWhiteSpace(segment.Text)) transcript.Append(segment.Text.Trim()).Append(' ');
+            }
+            return transcript.ToString().Trim();
+        }
+        finally { if (padded != null) Array.Clear(padded); }
+    }
 #else
     public static bool Compiled => false;
+    public int ModelLoadCount => 0;
+    public bool HasIdleModel => false;
+    public void ReleaseModel() { }
     public IReadOnlyList<InputDevice> Enumerate()=>[];
     public IRecording Open(string id)=>throw new NotSupportedException("Speech components excluded from this build.");
     public Task<string> RecognizeAsync(float[] audio16k,string path,string language,string performance,CancellationToken token)

@@ -27,7 +27,13 @@ The app targets standard editable Windows controls. For Windows 11 Notepad, it v
 - Hold-to-talk keeps recording until release or the two-minute limit. Other recordings wait for 2.8 seconds of silence after speech. Turn off **Detect pauses in speech** to stop manually. The microphone test and dictation use the same signal floor. A visible meter alone does not establish word accuracy.
 - To check a change in the same room, dictate “Please start dictation and type the next sentence” and “Please solve this equation and check the answer” several times per microphone. Check missing words as well as substitutions. Use setup samples to keep results out of history.
 
-For a separate D drive development export made from `4c8ff02` or `3c22d67`, quit the tray app and run [UpdateLocal.ps1](tools/UpdateLocal.ps1) from a fresh checkout containing both revisions. It checks the affected source and test files before copying, backs up originals inside the export, builds and launches with the existing run.cmd. It leaves the local launcher, app data location and model files alone. A modified source file stops the update. For a normal Git checkout use your usual Git workflow.
+For a separate D drive development export made from `4c8ff02`, `3c22d67` or `ee0c3c3`, quit the tray app and run [UpdateLocal.ps1](tools/UpdateLocal.ps1) from a fresh checkout containing all three revisions. It checks the affected source and test files before copying, backs up originals inside the export, builds and launches with the existing run.cmd. It leaves the local launcher, app data location and model files alone. A modified source file stops the update. For a normal Git checkout use your usual Git workflow.
+
+### Repeated dictation
+
+The first phrase loads the verified model. For up to two minutes after each successful decode, Lilt keeps one model in memory for the next phrase. Each phrase uses its own decoder and current settings. Pausing, changing models, reinstalling, clearing data or exiting releases the idle model. An active decoder owns its model until processing ends. A cancelled decode cannot insert a late result.
+
+This trades some idle memory for fewer model loads. Compute time still depends on the model and CPU. To compare on a particular PC, use `run.cmd test` in the D drive export and compare the setup, review and repeat timings for the same public sample. The private Windows check also times quiet Small-model samples. Report the first and repeat timings separately, alongside word edits.
 
 ### Earbud microphone checks
 

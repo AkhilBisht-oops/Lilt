@@ -19,12 +19,12 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
-      - name: Verify the D drive updater on an isolated source export
+      - name: Verify the updater on the previous dictation build
         shell: powershell
         run: |
           $export = Join-Path $env:RUNNER_TEMP 'Lilt Export'
           $zip = Join-Path $env:RUNNER_TEMP 'Lilt.zip'
-          git archive --format=zip --output="$zip" 4c8ff022a18295417cbc2006cbab6fea0a96ca1e backend
+          git archive --format=zip --output="$zip" ee0c3c3f8ce070eb7ac8d7027adc4212af8b78b4 backend
           if ($LASTEXITCODE) { throw 'Baseline archive failed' }
           Expand-Archive -LiteralPath $zip -DestinationPath $export
           $local = Join-Path $export 'backend\src\App\Program.cs'
@@ -33,7 +33,9 @@ jobs:
           .\backend\tools\UpdateLocal.ps1 -Root $export -SourceOnly
           if ((Get-FileHash -LiteralPath $local).Hash -ne $original) { throw 'Unexpected launcher change' }
           foreach ($file in @('src\App\Host.cs','src\Core\Dictation.cs','src\Core\Formatting.cs','src\Core\Models.cs','src\Speech\WindowsSpeech.cs','tests\Backend.Tests\RecognitionTests.cs','tests\Backend.Tests\MicrophoneTests.cs','tests\Backend.Tests\Program.cs','tests\Backend.Tests\SpeechSample.cs')) {
-            if ((Get-FileHash -LiteralPath "$export\backend\$file").Hash -ne (Get-FileHash -LiteralPath "backend\$file").Hash) { throw "Update mismatch $file" }
+            $actual = (Get-Content -LiteralPath "$export\backend\$file" -Raw -Encoding UTF8).Replace([string][char]13, '').TrimEnd()
+            $expected = (Get-Content -LiteralPath "backend\$file" -Raw -Encoding UTF8).Replace([string][char]13, '').TrimEnd()
+            if ($actual -cne $expected) { throw "Update mismatch $file" }
           }
           Add-Content -LiteralPath "$export\backend\src\Core\Models.cs" -Value '// local edit'
           try { .\backend\tools\UpdateLocal.ps1 -Root $export -SourceOnly; throw 'Edit went unnoticed' }
@@ -63,7 +65,7 @@ jobs:
               } finally { $stream.Dispose() }
             }
           } finally { $synth.Dispose() }
-      - name: Score public and quiet speech with verified Tiny and Small
+      - name: Check first and repeat dictation, accuracy, cancellation and model release
         shell: pwsh
         run: |
           $sample = Join-Path $env:RUNNER_TEMP 'jfk.wav'
