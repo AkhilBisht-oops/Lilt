@@ -165,6 +165,106 @@ public sealed class Host : IPresentationHost, IDisposable
             throw;
         }
     }
+
+    // Test the endpoint selected in the UI. Bluetooth can re-enumerate while it
+    // changes profiles. A matching friendly name alone cannot authorize a switch.
+    async Task<string> TestMicrophoneAsync(string? label, CancellationTokenSource op)
+    {
+        string Failed(string message)
+        {
+            Report(new(Phase.MicrophoneUnavailable, Notice: message, Paused: paused));
+            return message;
+        }
+
+        var selected = inputs.FirstOrDefault(d => d.Label == label);
+        for (int attempt = 0; ; attempt++)
+        {
+            op.Token.ThrowIfCancellationRequested();
+            var old = inputs;
+            RefreshDevices();
+            if (!old.SequenceEqual(inputs)) Refresh();
+            if (selected == null || !inputs.Any(d => d.Id == selected.Id && d.Label == label))
+                return Failed("Reconnect the earbuds, then select the microphone again.");
+
+            Report(new(Phase.Initialising, Notice: "Connecting to the selected microphone…", Paused: paused));
+            try
+            {
+                using var mic = devices.Open(selected.Id);
+                var sound = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                bool showing = true;
+                try
+                {
+                    mic.Start(rms =>
+                    {
+                        if (rms >= .003) sound.TrySetResult();
+                        ui.Post(_ =>
+                        {
+                            if (!showing || busy != op || op.IsCancellationRequested) return;
+                            // A linear scale makes quiet headset audio look flat.
+                            double meter = Math.Clamp((20 * Math.Log10(Math.Max(.0001, rms)) + 66) / 54, 0, 1);
+                            Report(new(Phase.Listening, meter, Notice: "Speak into the selected microphone.", Paused: paused));
+                        }, null);
+                    }, () => lost.TrySetResult());
+
+                    // Let a headset wake up even if the driver first returns silence.
+                    // Once sound arrives, keep the meter visible for another 2.6 s.
+                    await Task.WhenAny(sound.Task, lost.Task, Task.Delay(3400, op.Token));
+                    op.Token.ThrowIfCancellationRequested();
+                    if (!lost.Task.IsCompleted)
+                        await Task.WhenAny(lost.Task, Task.Delay(2600, op.Token));
+                    op.Token.ThrowIfCancellationRequested();
+                    showing = false;
+                    if (lost.Task.IsCompleted)
+                        return Failed("Microphone disconnected. Reconnect it and select it again.");
+
+                    var samples = await mic.StopAsync(op.Token);
+                    try
+                    {
+                        op.Token.ThrowIfCancellationRequested();
+                        if (samples.Length == 0)
+                            return Failed("No audio arrived. Reconnect the earbuds and retry.");
+                        if (!HasSignal(samples))
+                            return Failed("No sound detected. Check mute and Windows input volume.");
+                        const string message = "Sound detected on the selected microphone.";
+                        Report(new(Phase.Completed, Notice: message, Paused: paused));
+                        return message;
+                    }
+                    finally { Array.Clear(samples); }
+                }
+                finally { showing = false; }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) when (ex is UnauthorizedAccessException || ex.HResult == unchecked((int)0x80070005))
+            {
+                return Failed("Allow desktop microphone access in Windows Settings.");
+            }
+            catch (Exception ex) when (attempt == 0 && (ex is IOException or System.Runtime.InteropServices.COMException))
+            {
+                Report(new(Phase.Initialising, Notice: "Retrying the same microphone…", Paused: paused));
+                await Task.Delay(600, op.Token);
+            }
+            catch (Exception)
+            {
+                return Failed("Cannot open the microphone. Close other audio apps and retry.");
+            }
+        }
+    }
+
+    static bool HasSignal(ReadOnlySpan<float> samples)
+    {
+        // Require 60 ms of sound across 20 ms frames, ignoring a single startup pop.
+        const int frame = 320;
+        int audible = 0;
+        for (int i = 0; i + frame <= samples.Length; i += frame)
+        {
+            double power = 0;
+            foreach (var sample in samples.Slice(i, frame)) power += sample * sample;
+            if (power >= frame * .003 * .003 && ++audible >= 3) return true;
+        }
+        return false;
+    }
+
     public async Task<string> RunAsync(ActionRequest action, CancellationToken token)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -225,15 +325,7 @@ public sealed class Host : IPresentationHost, IDisposable
                 installed.Add(name); Save(profile with { Settings = profile.Settings with { Model = name } }); Report(new());
                 return "Model verified and installed.";
             }
-            if (action.Kind == Request.TestInput)
-            {
-                var id = inputs.Single(d => d.Label == (string?)p).Id;
-                using var test = devices.Open(id);
-                test.Start(level => ui.Post(_ => { if (busy == op) Report(new(Phase.Listening, level, Notice: "Microphone test")); }, null),
-                    () => ui.Post(_ => { if (busy == op) op.Cancel(); }, null));
-                await Task.Delay(2600, op.Token);
-                Array.Clear(await test.StopAsync(op.Token)); Report(new()); return "Microphone test complete.";
-            }
+            if (action.Kind == Request.TestInput) return await TestMicrophoneAsync(p as string, op);
             var file = (Shell.Transfer)p!;
             if (!string.Equals(Path.GetExtension(file.Path), ".json", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();
             if (action.Kind == Request.ImportEntries)
@@ -262,12 +354,11 @@ public sealed class Host : IPresentationHost, IDisposable
             finally { File.Delete(tmp); }
             return "Exported local JSON. Keep this file private.";
         }
-        catch (OperationCanceledException) { Report(new(Phase.Cancelled)); throw; }
+        catch (OperationCanceledException) { Report(new(Phase.Cancelled, Paused: paused)); throw; }
         catch (Exception)
         {
             Report(new(Phase.Error, Notice: action.Kind switch
             {
-                Request.TestInput => "Check microphone access and retry.",
                 Request.Download or Request.ImportModel => "Use the original multilingual ggml-tiny.bin or retry the download.",
                 _ => "Check the file, duplicate entries and folder permissions."
             })); throw;

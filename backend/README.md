@@ -12,13 +12,21 @@ dotnet run --project backend/tests/Backend.Tests -c Release --no-build
 dotnet run --project backend/src/App -c Release --no-build
 ```
 
-1. Use **Setup** to select the input and language. The microphone test runs for about 2.6 seconds. It does not perform transcription.
+1. Use **Setup** to select the input and language. Click **Test microphone** and speak for a few seconds. The test allows up to 3.4 seconds for the headset to wake up, then listens for 2.6 more seconds. It checks the input level locally and clears the sample. It never transcribes or saves your test.
 2. Choose **Download selected** or import the original multilingual [ggml-tiny.bin](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-tiny.bin). The installer checks the model digest before replacing any existing copy. The model is separate from the repository. After local installation, dictation uses the local model. Lilt verifies the file at startup and keeps a read handle open so Windows blocks external writes and deletion. Use the in-app controls to reinstall or remove it, or quit the app first.
 3. Try a sample with the on-screen button. Finish setup to enable the global shortcut, which defaults to **Ctrl + Shift + Space**. Toggle mode uses one press to start and one to stop. Hold mode listens while the main key stays down.
 4. Focus a plain editable text field and use the shortcut. The app checks its foreground window, process and UI Automation element before insertion. Unsupported fields, changed focus, multiline text and starts from the dashboard use review. **Confirm text** copies a reviewed result to the system clipboard. **Cancel** discards it. Clipboard history and syncing may retain an approved copy.
 5. To exit completely when the tray preference is enabled, use the tray menu. A shortcut conflict can be resolved in Settings → Dictation.
 
 The app targets standard editable Windows controls. For Windows 11 Notepad, it verifies a writable selection and the process and native window of the focused RichEdit control. It sends a single [undoable replacement](https://learn.microsoft.com/en-us/windows/win32/controls/em-replacesel) with a 500 ms timeout. Check the destination before copying reviewed text if delivery failed or timed out. Password fields and unverifiable targets do not receive automatic input. The last focus check and OS delivery are separate operations. Avoid sensitive fields while testing. There is no support for bypassing application privileges. A partial OS insertion can require manual correction.
+
+### Earbud microphone checks
+
+- Select the earbuds under **Settings → Audio**. After reconnecting them, wait for the input list to refresh and select the microphone again. The test checks the selected device ID and retries a temporary opening failure once on that device.
+- **No audio arrived** means the input delivered no samples. Check whether Windows lists the earbuds as an input, reconnect them and retry.
+- **No sound detected** means samples arrived without enough sustained signal. Check the headset mute control and input level in Windows Sound settings.
+- **Sound detected** indicates audible input on the selected microphone. Test voice typing separately to assess transcription.
+- If access is denied, check desktop microphone permissions. If opening still fails, close competing audio apps and retry. The test never falls back to another microphone.
 
 ## Project map
 

@@ -20,7 +20,7 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Build the Windows host and tests
         run: dotnet build backend/tests/Backend.Tests -c Release
-      - name: Verify the local backend without recording audio
+      - name: Check microphone startup, signal detection and disconnects using simulated input
         run: dotnet run --project backend/tests/Backend.Tests -c Release --no-build
       - name: Transcribe public whisper.cpp sample with verified multilingual Tiny
         shell: pwsh

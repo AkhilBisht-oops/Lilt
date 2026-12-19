@@ -90,7 +90,12 @@ static partial class Program
                 return Task.CompletedTask;
             }, "verified model protected from concurrent writes");
             await Reject<OperationCanceledException>(() => models.ResolveAsync(Models.Tiny.Name, new(true)), "cancelled cached resolution");
-            Console.WriteLine($"Public JFK sample {input.Playback.Length / 16000d:F2}s. Windows inputs detected: {speech.Enumerate().Count}. No microphone opened.");
+            Console.WriteLine($"Public JFK sample {input.Playback.Length / 16000d:F2}s. No microphone opened.");
+            try { Console.WriteLine($"Windows inputs detected: {speech.Enumerate().Count}."); }
+            catch (System.Runtime.InteropServices.COMException)
+            {
+                Console.WriteLine("Audio endpoint enumeration unavailable. Running the playback checks.");
+            }
             using var process = Process.GetCurrentProcess();
             foreach (var run in new[] { "setup", "review", "repeat" })
             {

@@ -202,6 +202,7 @@ static partial class Program
         try
         {
             Simple(); await Lifecycle(); await Integrity(folder); await Persistence(folder);
+            await MicrophoneTests(folder);
             if (args.Length > 0) await SpeechSample(folder, args[0], args.ElementAtOrDefault(1));
             if (args.Length == 2) await DesktopFlow(args[0], args[1]);
             Console.WriteLine($"{checks} backend checks passed. Speech packages included: {WindowsSpeech.Compiled}.");
