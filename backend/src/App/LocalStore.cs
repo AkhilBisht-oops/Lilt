@@ -75,6 +75,7 @@ public sealed record Profile
     // Empty values preserve the pre-upgrade behaviour for existing profiles.
     public string LastMultilingual { get; init; } = "";
     public bool PreferHindiBase { get; init; }
+    public bool PreferRomanHinglish { get; init; }
     public Entry[] Entries { get; init; } = [];
     public Transcript[] History { get; init; } = [];
     public bool Ready { get; init; }

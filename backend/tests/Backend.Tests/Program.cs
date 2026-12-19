@@ -84,6 +84,9 @@ static partial class Program
     static readonly Result SampleResult = new("raw", "one two three", "Editor", TimeSpan.FromSeconds(2));
     static void Simple()
     {
+        Check(Pcm.RomanModel(Models.Hinglish.File) && !Pcm.RomanModel(Models.Hinglish.SourceFile)
+            && !Pcm.RomanModel(Models.Small.File), "only the installed Roman model uses mixed decoding");
+        Check(Recall("meeting है और meeting", "meeting hai aur") == (1, 2, 2, 2), "mixed recall never counts one output word twice");
         Check(WordEdits("Are you ready?", "ARE you ready") == 0, "score normalization");
         Check(WordEdits("one two three four", "one five three four six") == 2, "score substitution and insertion");
         Check(WordEdits("one two three", "one three") == 1, "score deletion");
@@ -171,6 +174,20 @@ static partial class Program
         host.Shortcut = probe;
         await host.InitializeAsync(default);
         Check(probe.Registrations == 0, "no shortcut on first launch");
+        var first = host.Current.Options with { Language = "English" };
+        await host.RunAsync(new(Request.Apply, first), default);
+        Check(!host.Current.Models.Any(m => m.Name == Models.Hinglish.Name), "Roman model hidden outside Hinglish");
+        await Reject<InvalidDataException>(() => host.RunAsync(new(Request.Apply, first with { Model = Models.Hinglish.Name }), default),
+            "Roman model rejected for English");
+        if (WindowsSpeech.Compiled)
+        {
+            var local = new Shell.Transfer(Path.Combine(folder, Models.Hinglish.SourceFile), false, []);
+            await Reject<InvalidDataException>(() => host.RunAsync(new(Request.ImportModel, local), default), "wrong-language import rejected");
+        }
+        await host.RunAsync(new(Request.Apply, first with { Language = "Hinglish" }), default);
+        Check(host.Current.Models.Any(m => m.Name == Models.Hinglish.Name && !m.Installed)
+            && !host.Current.Models.Any(m => m.Name == Models.Hindi.Name), "Hinglish specialist available without download");
+        await host.RunAsync(new(Request.Apply, first), default);
         await host.RunAsync(new(Request.Apply, host.Current.Options with { Shortcut = "F8" }), default);
         Check(probe.Registrations == 0, "no shortcut before setup completion");
         Check(!host.IsPreview && !host.Current.Options.History && !host.Current.Enabled.Contains(Request.SendPrompt), "host V1 capabilities");

@@ -151,7 +151,9 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
                     ModelLoadCount++;
                 }
                 token.ThrowIfCancellationRequested();
-                string text = language == "Hinglish"
+                // The mixed-language specialist handles a whole sentence in one pass.
+                // A multilingual model still detects a language per clause.
+                string text = language == "Hinglish" && !Pcm.RomanModel(path)
                     ? await DecodeMixedAsync(factory, path, audio16k, performance, token)
                     : await DecodeAsync(factory, path, audio16k, language, performance, token);
                 token.ThrowIfCancellationRequested();
@@ -222,11 +224,11 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
     static async Task<string> DecodeAsync(WhisperFactory factory, string path, float[] audio16k, string language,
         string performance, CancellationToken token)
     {
-        bool roman = language == "Hinglish (Roman)";
+        bool roman = language == "Hinglish" && Pcm.RomanModel(path);
         performance = Pcm.DecodeMode(path, language, performance);
         int max = performance switch { "Efficient" => 2, "Accuracy" => 8, _ => 4 };
         var builder = factory.CreateBuilder()
-            .WithLanguage(language switch { "English" or "Hinglish (Roman)" => "en", "Hindi" => "hi", _ => throw new ArgumentException() })
+            .WithLanguage(roman ? "en" : language switch { "English" => "en", "Hindi" => "hi", _ => throw new ArgumentException() })
             .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, max))
             .WithTemperature(0f);
         // The Roman specialist uses its trained language token and a
@@ -257,9 +259,7 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
                 token.ThrowIfCancellationRequested();
                 if (!string.IsNullOrWhiteSpace(segment.Text)) transcript.Append(segment.Text.Trim()).Append(' ');
             }
-            string result = transcript.ToString().Trim();
-            return roman && result.TrimEnd('.', '!', '?').Equals("nan", StringComparison.OrdinalIgnoreCase)
-                ? "" : result;
+            return transcript.ToString().Trim();
         }
         finally { if (padded != null) Array.Clear(padded); }
     }
@@ -276,6 +276,9 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
 }
 public static class Pcm
 {
+    public static bool RomanModel(string path) =>
+        string.Equals(Path.GetFileName(path), "ggml-altslate-hinglish-q5_0.bin", StringComparison.OrdinalIgnoreCase);
+
     // Short context produced repeated words on these Hindi paths. Keep the
     // full window without changing the user's preference for other models.
     public static string DecodeMode(string modelPath, string language, string preference)

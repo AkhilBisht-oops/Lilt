@@ -3,7 +3,12 @@ using Voice.Contracts;
 
 namespace Voice.Core;
 
-public sealed record ModelSpec(string Name, string File, string Digest, int Limit, string DisplaySize);
+public sealed record ModelSpec(string Name, string File, string Digest, int Limit, string DisplaySize,
+    string? OnlyLanguage = null)
+{
+    public string SourceFile { get; init; } = File;
+    public bool Supports(string language) => OnlyLanguage == null || OnlyLanguage == language;
+}
 public sealed class Models(string directory, HttpClient http) : ISpeechModelService, IDisposable
 {
     public static readonly ModelSpec Tiny = new("Whisper Tiny · multilingual", "ggml-tiny.bin",
@@ -15,10 +20,17 @@ public sealed class Models(string directory, HttpClient http) : ISpeechModelServ
     // Collabora whisper-base-hindi, GGML Q8 conversion by WinShades, CC BY 4.0.
     // See backend/README.md for provenance. No weights are distributed with Lilt.
     public static readonly ModelSpec Hindi = new("Hindi Base · Collabora Q8", "ggml-whisper-base-hindi-q8_0.bin",
-        "9b33b6720f0a5ee7e979ecc63765e995ef932d9c24d259639aca32b7f005d955", 81_768_602, "81.8 MB");
-    public static readonly ModelSpec[] Catalog = [Tiny, Small, Turbo, Hindi];
+        "9b33b6720f0a5ee7e979ecc63765e995ef932d9c24d259639aca32b7f005d955", 81_768_602, "81.8 MB", "Hindi");
+    // AltSlate Whisper Small Hinglish Q5_0. Reserve a unique local name so
+    // that a generic ggml-q5_0.bin in the data folder is never overwritten.
+    public static readonly ModelSpec Hinglish = new("Roman Hinglish · AltSlate Q5", "ggml-altslate-hinglish-q5_0.bin",
+        "51b03b728717ab8329cab858f5c2b01cd4f24917659eef1c7fec65471b5d86f3", 175_209_680, "175.2 MB", "Hinglish")
+        { SourceFile = "ggml-q5_0.bin" };
+    public static readonly ModelSpec[] Catalog = [Tiny, Small, Turbo, Hindi, Hinglish];
     static Uri DownloadUrl(ModelSpec item)
     {
+        if (item == Hinglish)
+            return new Uri($"https://huggingface.co/altslate/whisper-small-hinglish/resolve/43dc207c15d541270444e22cc94d19b0fed5d74c/{item.SourceFile}");
         string repo = item == Hindi ? "winshades/whisper-base-hindi-ggml" : "ggerganov/whisper.cpp";
         return new Uri($"https://huggingface.co/{repo}/resolve/main/{item.File}");
     }

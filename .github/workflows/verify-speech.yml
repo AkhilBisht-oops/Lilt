@@ -18,7 +18,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
           fetch-depth: 24
@@ -72,11 +72,11 @@ jobs:
               } finally { $stream.Dispose() }
             }
           } finally { $synth.Dispose() }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         if: github.event_name == 'push' || inputs.suite == 'hinglish'
         with:
           python-version: '3.12'
-      - name: Compare short and full contexts on public mixed-language speech
+      - name: Prepare pinned public HiACC adult fixtures
         if: github.event_name == 'push' || inputs.suite == 'hinglish'
         shell: pwsh
         run: |
@@ -85,6 +85,11 @@ jobs:
           if ($LASTEXITCODE) { throw 'Fixture dependency install failed' }
           python backend/tests/fixtures/hinglish.py $dir
           if ($LASTEXITCODE) { throw 'HiACC fixture preparation failed' }
+      - name: Verify offline Hinglish through the Windows host
+        if: github.event_name == 'push' || inputs.suite == 'hinglish'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'hinglish'
           dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- --hinglish $dir
       - name: Check English and Hindi playback, offline switching and word accuracy
         if: inputs.suite == 'hindi' || inputs.suite == 'multilingual'

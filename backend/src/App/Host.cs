@@ -73,7 +73,8 @@ public sealed class Host : IPresentationHost, IDisposable
     Snapshot Snapshot()
     {
         var s = profile.Settings;
-        var choices = Models.Catalog.Where(m => m != Models.Hindi || s.Language == "Hindi").Select(m => new ModelItem(m.Name, m.DisplaySize, installed.Contains(m.Name) ? "Verified locally" : "Needs installation", true, installed.Contains(m.Name))).ToArray();
+        var choices = Models.Catalog.Where(m => m.Supports(s.Language))
+            .Select(m => new ModelItem(m.Name, m.DisplaySize, installed.Contains(m.Name) ? "Verified locally" : "Needs installation", true, installed.Contains(m.Name))).ToArray();
         var enabled = new HashSet<Request>{Request.Apply,Request.Finish,Request.Pause,Request.Cancel,Request.Review,Request.Confirm,
             Request.AddEntry,Request.RemoveEntry,Request.ClearHistory,Request.RemoveHistory,Request.Copy,Request.ClearLocal,
             Request.ImportEntries,Request.ExportEntries,Request.ExportHistory,Request.PermissionSettings};
@@ -90,20 +91,21 @@ public sealed class Host : IPresentationHost, IDisposable
             AccountInfo = "Local profile",
             PlanInfo = "Local use only",
             ReleaseInfo = "Development build · automatic updates unavailable.",
-            Licences = "Microsoft .NET, NAudio, Whisper.net and whisper.cpp. Optional Hindi Base by Collabora, Q8 conversion by WinShades (CC BY 4.0). See backend/README.md."
+            Licences = "Microsoft .NET, NAudio, Whisper.net and whisper.cpp. Optional Hindi Base by Collabora, Q8 conversion by WinShades (CC BY 4.0). Optional Roman Hinglish by AltSlate (Apache 2.0). See backend/README.md."
         };
     }
     void Refresh() { Current = Snapshot(); DataChanged?.Invoke(); }
     void Save(Profile next)
     {
-        // Persist an opt-in separately from the general model, so selecting
-        // Hindi Base cannot redirect later English or Hinglish dictations.
+        // Each specialist is opt-in. Neither replaces the general model.
         if (installed.Contains(next.Settings.Model))
         {
-            if (next.Settings.Model != Models.Hindi.Name)
+            if (Models.Catalog.Any(m => m.Name == next.Settings.Model && m.OnlyLanguage == null))
                 next = next with { LastMultilingual = next.Settings.Model };
             if (next.Settings.Language == "Hindi")
                 next = next with { PreferHindiBase = next.Settings.Model == Models.Hindi.Name };
+            if (next.Settings.Language == "Hinglish")
+                next = next with { PreferRomanHinglish = next.Settings.Model == Models.Hinglish.Name };
         }
         var trimmed = next.Prune(DateTime.Now);
         trimmed.Write(store);
@@ -156,23 +158,30 @@ public sealed class Host : IPresentationHost, IDisposable
         if (enabled) run.SetValue("LiltVoiceDesktop", "\"" + Environment.ProcessPath + "\"");
         else run.DeleteValue("LiltVoiceDesktop", false);
     }
+    static void CheckLanguage(string name, string language)
+    {
+        var model = Models.Catalog.FirstOrDefault(m => m.Name == name) ?? throw new InvalidDataException();
+        if (!model.Supports(language))
+            throw new InvalidDataException($"Select {model.OnlyLanguage} under Dictation before using this model.");
+    }
+
     Preferences ForLanguage(Preferences s)
     {
         var old = profile.Settings;
-        if ((old.Language == "Hindi") != (s.Language == "Hindi") && old.Model == s.Model)
+        if (old.Language != s.Language && old.Model == s.Model)
         {
             if (s.Language == "Hindi" && profile.PreferHindiBase && installed.Contains(Models.Hindi.Name))
                 s = s with { Model = Models.Hindi.Name };
-            else if (s.Language != "Hindi" && s.Model == Models.Hindi.Name)
+            else if (s.Language == "Hinglish" && profile.PreferRomanHinglish && installed.Contains(Models.Hinglish.Name))
+                s = s with { Model = Models.Hinglish.Name };
+            else if (Models.Catalog.Any(m => m.Name == s.Model && !m.Supports(s.Language)))
             {
-                string previous = profile.LastMultilingual;
-                if (!installed.Contains(previous) || previous == Models.Hindi.Name)
-                    previous = Models.Catalog.FirstOrDefault(m => m != Models.Hindi && installed.Contains(m.Name))?.Name ?? Models.Tiny.Name;
-                s = s with { Model = previous };
+                var general = Models.Catalog.Where(m => m.OnlyLanguage == null && installed.Contains(m.Name));
+                var previous = general.FirstOrDefault(m => m.Name == profile.LastMultilingual) ?? general.FirstOrDefault();
+                s = s with { Model = previous?.Name ?? Models.Tiny.Name };
             }
         }
-        if (s.Model == Models.Hindi.Name && s.Language != "Hindi")
-            throw new InvalidDataException("The Hindi model requires Hindi dictation.");
+        CheckLanguage(s.Model, s.Language);
         return s;
     }
 
@@ -180,7 +189,7 @@ public sealed class Host : IPresentationHost, IDisposable
     {
         s = ForLanguage(s);
         var input = inputs.FirstOrDefault(d => d.Label == s.Microphone);
-        if (!Current.Languages.Contains(s.Language) || !Models.Catalog.Any(m => m.Name == s.Model) ||
+        if (!Current.Languages.Contains(s.Language) ||
             (finish && (!installed.Contains(s.Model) || input == null))) throw new InvalidDataException();
         KeyChord.Parse(s.Shortcut);
         var old = profile.Settings;
@@ -343,10 +352,10 @@ public sealed class Host : IPresentationHost, IDisposable
             {
                 var local = (p as Shell.Transfer)?.Path;
                 var name = action.Kind == Request.Download ? (string)p! :
-                    Models.Catalog.FirstOrDefault(m => string.Equals(m.File, Path.GetFileName(local), StringComparison.OrdinalIgnoreCase))?.Name
+                    Models.Catalog.FirstOrDefault(m => string.Equals(m.File, Path.GetFileName(local), StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(m.SourceFile, Path.GetFileName(local), StringComparison.OrdinalIgnoreCase))?.Name
                     ?? profile.Settings.Model;
-                if (name == Models.Hindi.Name && profile.Settings.Language != "Hindi")
-                    throw new InvalidDataException("Select Hindi under Dictation before installing this model.");
+                CheckLanguage(name, profile.Settings.Language);
                 if (action.Kind == Request.ImportModel && string.IsNullOrWhiteSpace(local)) throw new InvalidDataException();
                 var progress = new Progress<int>(i => { if (busy == op) Report(new(Phase.Processing, Percent: i, Notice: "Installing model")); });
                 Report(new(Phase.Processing, Percent: 0, Notice: "Verifying model"));
