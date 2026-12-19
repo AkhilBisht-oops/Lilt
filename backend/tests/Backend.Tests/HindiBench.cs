@@ -44,6 +44,97 @@ static partial class Program
         return false;
     }
 
+    // Temporary public-fixture experiment. Only aggregate counts and timing
+    // leave the scorer. No human words or clip IDs are passed to Whisper.
+    static async Task CompareHindi(string folder, string dir)
+    {
+#if SPEECH
+        var clips = HindiClips(Path.Combine(dir, "hindi-dev.tar.gz"), HindiFiles);
+        var expected = HindiReferences(dir);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(8));
+        var ct = timeout.Token;
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(80) };
+        using var models = new Models(folder, http);
+        var elapsed = Stopwatch.StartNew();
+
+        async Task Measure(Whisper.net.WhisperFactory factory, string label, bool pad, bool single, bool greedy)
+        {
+            var timer = Stopwatch.StartNew();
+            int edits = 0, loops = 0;
+            for (int i = 0; i < clips.Count; i++)
+            {
+                var builder = factory.CreateBuilder().WithLanguage("hi").WithProbabilities()
+                    .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, 8)).WithTemperature(0f);
+                if (single) builder.WithNoContext().WithSingleSegment().WithTemperatureInc(0f);
+                if (greedy) builder.WithGreedySamplingStrategy();
+                else builder.WithBeamSearchSamplingStrategy(s => s.WithBeamSize(5));
+                await using var processor = builder.Build();
+                var audio = new float[clips[i].Length + (pad ? 9600 : 0)];
+                try
+                {
+                    clips[i].CopyTo(audio, pad ? 3200 : 0);
+                    SpeechSignal.BoostQuiet(audio);
+                    var output = new System.Text.StringBuilder();
+                    double confidence = 0;
+                    int segments = 0;
+                    await foreach (var part in processor.ProcessAsync(audio, ct))
+                    {
+                        output.Append(part.Text.Trim()).Append(' ');
+                        confidence += part.Probability;
+                        segments++;
+                    }
+                    var text = Formatting.Transform(output.ToString(), Config with { Language = "Hindi" }).Normalize();
+                    int diff = WordEdits(expected[i], text);
+                    edits += diff;
+                    if (RepeatedSpan(text)) loops++;
+                    Console.WriteLine($"HI {label} {i+1} diff {diff}/{Words(expected[i]).Length} words {Words(text).Length} seg {segments} conf {confidence / Math.Max(1, segments):F3} length {clips[i].Length / 16000.0:F2}");
+                }
+                finally { Array.Clear(audio); }
+            }
+            Console.WriteLine($"HI-TOTAL {label} {edits}/205 loops {loops} time {timer.ElapsedMilliseconds} ms");
+        }
+
+        try
+        {
+            await models.InstallAsync(Models.Hindi.Name, null, new ProgressSink(), ct);
+            string path = (await models.ResolveAsync(Models.Hindi.Name, ct))!;
+            using (var factory = Whisper.net.WhisperFactory.FromPath(path))
+            {
+                await Measure(factory, "current", false, false, false);
+                await Measure(factory, "padded", true, false, false);
+                await Measure(factory, "single", false, true, false);
+                if (elapsed.Elapsed < TimeSpan.FromMinutes(3.3))
+                    await Measure(factory, "direct", true, true, true);
+            }
+
+            if (elapsed.Elapsed < TimeSpan.FromMinutes(5))
+            {
+                // Hindi-specific Small, independently from multilingual Small.
+                var spec = new ModelSpec("Indic", "ggml-hindi-small-q5_1.bin",
+                    "6813fed7ffa6c3fa14490c1f1788d2d8b6e3b7badf59a2f75fb4c5c21cf00f3f", 190085487, "190 MB");
+                string other = Path.Combine(folder, spec.File);
+                using var stream = await http.GetStreamAsync(
+                    "https://huggingface.co/alexthe4566/indic-whisper-ggml/resolve/main/" + spec.File, ct);
+                await Models.WriteVerifiedAsync(stream, other, spec, new ProgressSink(), ct);
+                try
+                {
+                    using var factory = Whisper.net.WhisperFactory.FromPath(other);
+                    await Measure(factory, "indic", true, true, true);
+                }
+                finally { File.Delete(other); }
+            }
+        }
+        finally
+        {
+            models.RemoveInstalled();
+            foreach (var clip in clips) Array.Clear(clip);
+        }
+#else
+        await Task.CompletedTask;
+        throw new NotSupportedException();
+#endif
+    }
+
     static async Task HindiBench(string folder, string dir)
     {
         var clips = HindiClips(Path.Combine(dir, "hindi-dev.tar.gz"), HindiFiles);
