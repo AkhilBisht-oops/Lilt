@@ -114,6 +114,124 @@ static partial class Program
     }
 #endif
 
+    // Exercise the silence actually accumulated by automatic stopping.
+    // Labels only reach the scorer. No model sees a reference transcript.
+    static float[] LiveAudio(float[] clip)
+    {
+        var samples = new float[12800 + clip.Length + 44800];
+        for (int i = 0; i < samples.Length; i++) samples[i] = (float)(.0001 * Math.Sin(i * .04));
+        clip.CopyTo(samples, 12800);
+        return samples;
+    }
+
+    public static (int Start, int Length) SpeechWindow(ReadOnlySpan<float> samples)
+    {
+        // Trim only sustained quiet at the ends. Keep a quarter second
+        // before and after activity. Never delete an internal pause.
+        const int frame = 320, guard = 4000, minimumGap = 9600;
+        int first = -1, end = 0;
+        for (int i = 0; i < samples.Length; i += frame)
+        {
+            var block = samples.Slice(i, Math.Min(frame, samples.Length - i));
+            double power = 0;
+            foreach (float v in block) power += v * v;
+            if (power < block.Length * .0005 * .0005) continue;
+            if (first < 0) first = i;
+            end = i + block.Length;
+        }
+        if (first < 0 || end - first < 1600) return (0, samples.Length);
+        int start = first >= minimumGap ? first - guard : 0;
+        if (samples.Length - end >= minimumGap) end += guard;
+        else end = samples.Length;
+        return (start, end - start);
+    }
+
+    static async Task CompareLive(string folder, string dir)
+    {
+#if SPEECH
+        int[] indices = [0, 3, 5, 8, 9, 11, 14, 15];
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+        using var models = new Models(folder, http);
+        var engine = new WindowsSpeech();
+        var clock = Stopwatch.StartNew();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(8));
+        var ct = timeout.Token;
+        async Task Compare(string label, string path, bool trim, bool useApp, bool full)
+        {
+            if (!File.Exists(path)) return;
+            long started = clock.ElapsedMilliseconds;
+            int total = 0, count = 0, exact = 0;
+            using var factory = useApp ? null : Whisper.net.WhisperFactory.FromPath(path);
+            foreach (var i in indices)
+            {
+                if (clock.Elapsed > TimeSpan.FromMinutes(6.6))
+                {
+                    Console.WriteLine($"LIVE-LIMIT {label}");
+                    return;
+                }
+                var (clip, reference) = ReadHiacc(dir, i);
+                var live = LiveAudio(clip);
+                var bounds = SpeechWindow(live);
+                var samples = trim ? live.AsSpan(bounds.Start, bounds.Length).ToArray() : live;
+                try
+                {
+                    var start = clock.ElapsedMilliseconds;
+                    SpeechSignal.BoostQuiet(samples);
+                    string value;
+                    double score = 0;
+                    int segments = 0;
+                    if (useApp)
+                    {
+                        var r = await engine.RecognizeWithReviewAsync(samples, path, "Hinglish", "Balanced", ct);
+                        value = r.Text;
+                        score = r.NeedsReview ? 0 : 1;
+                    }
+                    else
+                    {
+                        var builder = factory!.CreateBuilder().WithLanguage("en").WithProbabilities()
+                            .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, 6))
+                            .WithTemperature(0f).WithTemperatureInc(0f).WithGreedySamplingStrategy();
+                        int frames = Pcm.ContextFrames(samples.Length, "Balanced");
+                        if (!full && frames > 0) builder.WithAudioContextSize(frames);
+                        await using var processor = builder.Build();
+                        var output = new System.Text.StringBuilder();
+                        await foreach (var segment in processor.ProcessAsync(samples, ct))
+                        {
+                            if (string.IsNullOrWhiteSpace(segment.Text)) continue;
+                            score += segment.Probability;
+                            segments++;
+                            output.Append(segment.Text.Trim()).Append(' ');
+                        }
+                        value = output.ToString().Trim();
+                    }
+                    int edits = MixedEdits(reference, value);
+                    int size = Words(reference).Length;
+                    total += edits;
+                    count += size;
+                    if (edits == 0) exact++;
+                    Console.WriteLine($"LIVE {label} clip {i} edits {edits}/{size} words {Words(value).Length} score {score / Math.Max(1, segments):F3} time {clock.ElapsedMilliseconds - start}");
+                }
+                finally { Array.Clear(samples); Array.Clear(clip); Array.Clear(live); }
+            }
+            Console.WriteLine($"LIVE-TOTAL {label} edits {total}/{count} exact {exact}/{indices.Length} time {clock.ElapsedMilliseconds - started}");
+        }
+        try
+        {
+            await models.InstallAsync(Models.Hinglish.Name, null, new ProgressSink(), ct);
+            string path = (await models.ResolveAsync(Models.Hinglish.Name, ct))!;
+            await Compare("current", path, false, true, false);
+            await Compare("bounded", path, true, true, false);
+            engine.ReleaseModel();
+            await Compare("swift", Path.Combine(dir, "ggml-oriserve-hinglish-q8_0.bin"), true, false, true);
+            await Compare("apex", Path.Combine(dir, "ggml-hinglish-apex-q5_0.bin"), true, false, false);
+        }
+        finally { engine.ReleaseModel(); models.RemoveInstalled(); }
+#else
+        await Task.CompletedTask;
+        throw new NotSupportedException();
+#endif
+    }
+
     static async Task MixedBench(string folder, string dir)
     {
         var network = new ModelTraffic();

@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          fetch-depth: 32
+          fetch-depth: 40
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
@@ -30,7 +30,7 @@ jobs:
         run: |
           $export = Join-Path $env:RUNNER_TEMP 'Lilt Export'
           $zip = Join-Path $env:RUNNER_TEMP 'Lilt.zip'
-          git archive --format=zip --output="$zip" 076c440a8a29fb1a22c75b983f6f6e03697f6f50 backend
+          git archive --format=zip --output="$zip" 8915921df180163dd8bf6b74e29f6c3a8181fae5 backend
           if ($LASTEXITCODE) { throw 'Baseline archive failed' }
           Expand-Archive -LiteralPath $zip -DestinationPath $export
           $local = Join-Path $export 'backend\src\App\Program.cs'
@@ -85,12 +85,12 @@ jobs:
           if ($LASTEXITCODE) { throw 'Fixture dependency install failed' }
           python backend/tests/fixtures/hinglish.py $dir
           if ($LASTEXITCODE) { throw 'HiACC fixture preparation failed' }
-      - name: Verify complete Hinglish sentences and offline model selection
+      - name: Compare Hinglish models and automatic stop timing on the same speech
         if: github.event_name == 'push' || inputs.suite == 'hinglish'
         shell: pwsh
         run: |
           $dir = Join-Path $env:RUNNER_TEMP 'hinglish'
-          dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- --hinglish $dir
+          dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- --compare-live $dir
       - name: Test Hindi dictation, quiet inputs and matched old and new recordings
         if: inputs.suite == 'hindi' || inputs.suite == 'multilingual'
         shell: pwsh
