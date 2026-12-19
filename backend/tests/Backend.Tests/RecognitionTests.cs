@@ -71,6 +71,12 @@ static partial class Program
             "faint Hindi can never insert automatically");
         Check(f.LastAudio!.All(v => v == 0), "recovered audio cleared");
         svc.Cancel();
+        await svc.StartAsync(Config with { Language = "Hinglish" }, Destination.External, f.Capture(), default);
+        await svc.StopAsync(default);
+        Check(f.Recognitions == 3 && f.Inserted == 0 && svc.Current.Stage == Stage.Review &&
+              svc.Current.Notice.Contains("very quiet") && f.LastAudio!.All(v => v == 0),
+            "quiet Hinglish stays private and requires review");
+        svc.Cancel();
     }
 
     static float[] Quiet(float[] clip)

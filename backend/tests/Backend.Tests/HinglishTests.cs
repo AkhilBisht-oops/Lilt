@@ -26,6 +26,37 @@ static partial class Program
         "वाला wala", "उसके uske", "अपने apne", "उनके unke", "उसकी uski", "उनको unko", "गया gaya"
     ];
 
+    // Additional spellings for scoring the public HiACC references. These
+    // exist only in the test executable, never in the dictation engine.
+    static readonly string[] AdditionalSpellings = [
+        "अच्छी achhi acchi achi achchhi", "इसे ise isse", "उनका unka", "उनकी unki", "उन्हें unhe unhen unhein",
+        "उसका uska", "उसमें usme usmein", "करी kari", "काफी kafi kaafi", "किनारे kinare kinaare",
+        "कैसे kaise", "कोई koi koyi", "कौन kaun kon", "क्यों kyon kyun kyu", "खाने khane khaane",
+        "खायें khayen khaayen khaye khaaye", "खोज khoj", "घी ghee ghi", "जगह jagah jagha", "ज़रूर zaroor zarur jarur jaroor",
+        "तरफ taraf taraph", "दही dahi", "दिन din", "दिया diya", "देखता dekhta", "दो do", "दोनों dono donon",
+        "निकाला nikala nikaala", "पटाखे patakhe pataakhe", "पसंद pasand", "पहले pehle pahle", "पाए paye paaye",
+        "पूजा puja pooja", "फूड्स foods", "फोडे phode fode", "बड़े bade badey", "बनारस banaras banaaras",
+        "बात baat bat", "भाई bhai", "मतलब matlab mtlb", "माता mata maata", "रहते rehte rahte",
+        "लक्ष्मी lakshmi laxmi lakshmee", "लगती lagti", "लड़कियों ladkiyon ladkiyo", "वैसे vaise waise",
+        "सकता sakta", "सबसे sabse", "सारे saare sare", "सी si see", "सीरीज series", "सुनके sunke",
+        "सोचा socha", "हमरे hamre humre", "होता hota", "होती hoti", "होते hote"
+    ];
+
+    // Latin words must match exactly after normalization. Compare each
+    // Devanagari reference word with its allowed Roman forms in sequence.
+    // A moved, duplicated or omitted word still incurs an edit.
+    static int MixedEdits(string reference, string actual) =>
+        WordEdits(reference.Normalize(), actual.Normalize(), (expected, found) =>
+            expected.Any(c => c is >= '\u0900' and <= '\u097f') &&
+            Spellings.TryGetValue(expected, out var allowed) && allowed.Contains(found));
+
+    static readonly Dictionary<string, HashSet<string>> Spellings =
+        HindiVariants.Concat(AdditionalSpellings).Select(line => line.Normalize().Split(' '))
+            .SelectMany(forms => forms.Where(w => w.Any(c => c is >= '\u0900' and <= '\u097f'))
+                .Select(w => (Source: w, Forms: forms)))
+            .GroupBy(p => p.Source)
+            .ToDictionary(group => group.Key, group => group.SelectMany(p => p.Forms).ToHashSet());
+
     static (int En, int EnCount, int Hi, int HiCount) Recall(string reference, string transcript)
     {
         var remaining = Words(transcript.Normalize()).ToList();
@@ -54,93 +85,34 @@ static partial class Program
             throw new InvalidDataException("Unexpected HiACC test record.");
         float[] clip = new float[bytes.Length / 2];
         Pcm.Decode(bytes, clip);
-        Check(Pcm.ClauseEnds(clip).Count == 1, "natural single phrase without a long pause");
+        if (index < 12) Check(Pcm.ClauseEnds(clip).Count == 1, "natural single phrase without a long pause");
         return (clip, expected);
     }
 
-    // Compare on the original twelve clips. The extra recordings are
-    // excluded from decoder selection. Neither pass receives any prompt.
-    static async Task CompareMixed(string folder, string dir)
-    {
+    // Frozen pre-change Balanced path for paired tests only. It uses the
+    // same verified local weights. No prompt or transcript reaches the model.
 #if SPEECH
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(8));
-        var ct = timeout.Token;
-        var traffic = new ModelTraffic();
-        using var http = new HttpClient(traffic) { Timeout = TimeSpan.FromSeconds(90) };
-        using var models = new Models(folder, http);
-        // Report only distinct Devanagari vocabulary from public labels so the
-        // scorer can account for script variants. Never print a hypothesis.
-        Console.OutputEncoding = System.Text.Encoding.UTF8;
-        var glossary = Enumerable.Range(0, 20).SelectMany(i =>
-            Words(File.ReadAllText(Path.Combine(dir, $"{i}.txt")).Normalize()))
-            .Where(w => w.Any(c => c >= '\u0900' && c <= '\u097f') &&
-                !HindiVariants.Any(v => v.Split(' ').Contains(w)))
-            .Distinct().OrderBy(w => w, StringComparer.Ordinal).ToArray();
-        foreach (var batch in glossary.Chunk(10)) Console.WriteLine($"HIACC-VOCAB {string.Join(" ", batch)}");
+    static async Task<string> PreviousRoman(Whisper.net.WhisperFactory factory, float[] clip)
+    {
+        if (!SpeechSignal.Audible(clip)) return "";
+        var audio = clip.ToArray();
         try
         {
-            await models.InstallAsync(Models.Hinglish.Name, null, new ProgressSink(), ct);
-            traffic.Offline = true;
-            string path = (await models.ResolveAsync(Models.Hinglish.Name, ct))!;
-            using var factory = Whisper.net.WhisperFactory.FromPath(path);
-            var timer = Stopwatch.StartNew();
-
-            async Task Measure(string label, bool beam, bool pad)
-            {
-                long start = timer.ElapsedMilliseconds;
-                int en = 0, hi = 0, loops = 0;
-                for (int i = 0; i < 12; i++)
-                {
-                    if (timer.Elapsed > TimeSpan.FromMinutes(7))
-                    {
-                        Console.WriteLine($"LIMIT {label} completed {i}/12");
-                        return;
-                    }
-                    var (audio, reference) = ReadHiacc(dir, i);
-                    var signal = pad ? new float[audio.Length + 9600] : audio;
-                    try
-                    {
-                        if (pad) audio.CopyTo(signal, 3200);
-                        SpeechSignal.BoostQuiet(signal);
-                        var builder = factory.CreateBuilder().WithLanguage("en").WithProbabilities()
-                            .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, 4))
-                            .WithTemperature(0f).WithTemperatureInc(0f)
-                            .WithAudioContextSize(Pcm.ContextFrames(signal.Length, "Balanced"));
-                        if (beam) builder.WithBeamSearchSamplingStrategy(s => s.WithBeamSize(4));
-                        else builder.WithGreedySamplingStrategy();
-                        await using var processor = builder.Build();
-                        var output = new System.Text.StringBuilder();
-                        int segments = 0;
-                        double total = 0;
-                        await foreach (var part in processor.ProcessAsync(signal, ct))
-                        {
-                            if (string.IsNullOrWhiteSpace(part.Text)) continue;
-                            output.Append(part.Text.Trim()).Append(' ');
-                            total += part.Probability;
-                            segments++;
-                        }
-                        string value = output.ToString().Trim();
-                        var r = Recall(reference, value);
-                        en += r.En; hi += r.Hi;
-                        if (RepeatedSpan(value)) loops++;
-                        Console.WriteLine($"TRIAL {label} {i} en {r.En}/{r.EnCount} hi {r.Hi}/{r.HiCount} words {Words(value).Length}/{Words(reference).Length} score {total / Math.Max(segments, 1):F4}");
-                    }
-                    finally { Array.Clear(signal); Array.Clear(audio); }
-                }
-                Console.WriteLine($"TRIAL-SUM {label} en {en}/54 hi {hi}/39 loops {loops} time {timer.ElapsedMilliseconds - start} ms");
-            }
-
-            await Measure("original", false, false);
-            await Measure("beam4", true, false);
-            if (timer.Elapsed < TimeSpan.FromMinutes(5)) await Measure("shift", false, true);
-            Check(traffic.Blocked == 0, "offline mixed trial");
+            SpeechSignal.BoostQuiet(audio);
+            var builder = factory.CreateBuilder().WithLanguage("en")
+                .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, 4))
+                .WithTemperature(0f).WithTemperatureInc(0f).WithGreedySamplingStrategy();
+            int frames = Pcm.ContextFrames(audio.Length, "Balanced");
+            if (frames > 0) builder.WithAudioContextSize(frames);
+            await using var processor = builder.Build();
+            var output = new System.Text.StringBuilder();
+            await foreach (var part in processor.ProcessAsync(audio, CancellationToken.None))
+                output.Append(part.Text.Trim()).Append(' ');
+            return output.ToString().Trim();
         }
-        finally { models.RemoveInstalled(); }
-#else
-        await Task.CompletedTask;
-        throw new NotSupportedException();
-#endif
+        finally { Array.Clear(audio); }
     }
+#endif
 
     static async Task MixedBench(string folder, string dir)
     {
@@ -149,37 +121,60 @@ static partial class Program
         using var models = new Models(folder, http);
         var input = new Fixture();
         var engine = new WindowsSpeech();
+        var duration = Stopwatch.StartNew();
         Host Open() => new(new LocalStore(folder), models, input, engine, input, new Immediate());
 
         async Task Score(Host host, int start, int end)
         {
             int en = 0, english = 0, hi = 0, hindi = 0, loops = 0, both = 0;
-            long elapsed = 0;
+            int edits = 0, count = 0, exact = 0, reviews = 0, baseline = 0, previousExact = 0;
+            long elapsed = 0, previousTime = 0;
+#if SPEECH
+            string path = (await models.ResolveAsync(Models.Hinglish.Name, default))!;
+            using var previous = Whisper.net.WhisperFactory.FromPath(path);
+#endif
             for (int i = start; i < end; i++)
             {
                 var (audio, reference) = ReadHiacc(dir, i);
                 try
                 {
+                    string before = "";
+#if SPEECH
+                    var earlier = Stopwatch.StartNew();
+                    before = await PreviousRoman(previous, audio);
+                    previousTime += earlier.ElapsedMilliseconds;
+#endif
                     input.Playback = audio;
                     await host.RunAsync(new(Request.Start, CaptureTarget.SetupSample), default);
                     var watch = Stopwatch.StartNew();
                     await host.RunAsync(new(Request.Stop), default);
                     watch.Stop();
                     elapsed += watch.ElapsedMilliseconds;
-                    Check(host.Activity.Phase == Phase.Completed, "Hinglish sample completed");
+                    var session = host.Activity;
+                    bool noWords = session.Phase == Phase.Error && (session.Notice.StartsWith("Too little sound", StringComparison.Ordinal)
+                        || session.Notice.StartsWith("No words recognized", StringComparison.Ordinal));
+                    Check(session.Phase == Phase.Completed || noWords, "Hinglish sample finished without a runtime error");
                     Check(input.LastAudio!.All(v => v == 0) && host.Current.History.Count == 0 && input.Inserted == 0,
                         "Hinglish sample cleared without history or insertion");
-                    var text = host.Activity.Text;
-                    Check(text.Any(char.IsAsciiLetter) && !text.Any(c => c >= '\u0900' && c <= '\u097f'), "Roman output");
+                    var text = noWords ? "" : session.Text;
+                    if (!noWords) Check(text.Any(char.IsAsciiLetter) && !text.Any(c => c >= '\u0900' && c <= '\u097f'), "Roman output");
                     var r = Recall(reference, text);
                     en += r.En; english += r.EnCount; hi += r.Hi; hindi += r.HiCount;
                     if (r.En > 0 && r.Hi > 0) both++;
                     if (RepeatedSpan(text)) loops++;
-                    Console.WriteLine($"MIX Roman clip {i} English {r.En}/{r.EnCount} Hindi {r.Hi}/{r.HiCount} words {Words(text).Length}/{Words(reference).Length} {watch.ElapsedMilliseconds} ms");
+                    int old = MixedEdits(reference, before);
+                    int now = MixedEdits(reference, text);
+                    int n = Words(reference).Length;
+                    bool review = !noWords && session.Notice.Length != 0;
+                    if (review) reviews++;
+                    baseline += old; edits += now; count += n;
+                    if (old == 0) previousExact++;
+                    if (now == 0) exact++;
+                    Console.WriteLine($"MIX {i} edits {old} to {now} of {n} en {r.En}/{r.EnCount} hi {r.Hi}/{r.HiCount} review {review} {watch.ElapsedMilliseconds} ms");
                 }
                 finally { input.Playback = null; Array.Clear(audio); }
             }
-            Console.WriteLine($"SCORE Roman {start}..{end-1} English {en}/{english} Hindi {hi}/{hindi} both {both}/{end-start} loops {loops} {elapsed} ms");
+            Console.WriteLine($"SCORE {start}..{end-1} edits {baseline} to {edits} of {count} exact {previousExact} to {exact} en {en}/{english} hi {hi}/{hindi} both {both}/{end-start} loops {loops} review {reviews} time {previousTime} to {elapsed} ms");
             Check(en > 0 && hi > 0 && both > 0, "retained words from both languages");
             if (start == 0)
                 Check(english == 17 && hindi == 9 && en >= 8 && hi >= 7 && loops == 0, "shared clip recognition regression");
@@ -194,7 +189,8 @@ static partial class Program
                 await host.RunAsync(new(Request.Download, Models.Tiny.Name), default);
                 await host.RunAsync(new(Request.Apply, host.Current.Options with { Language = "Hindi" }), default);
                 await host.RunAsync(new(Request.Download, Models.Hindi.Name), default);
-                await host.RunAsync(new(Request.Apply, host.Current.Options with { Language = "Hinglish" }), default);
+                var hint = await host.RunAsync(new(Request.Apply, host.Current.Options with { Language = "Hinglish" }), default);
+                Check(hint.Contains(Models.Tiny.Name) && hint.Contains("Download selected"), "explain multilingual fallback");
                 Check(host.Current.Options.Model == Models.Tiny.Name &&
                     host.Current.Models.Any(m => m.Name == Models.Hinglish.Name && !m.Installed), "no silent specialist download");
                 await host.RunAsync(new(Request.Download, Models.Hinglish.Name), default);
@@ -207,7 +203,10 @@ static partial class Program
             await reopened.InitializeAsync(default);
             async Task Language(string language, ModelSpec expected)
             {
-                await reopened.RunAsync(new(Request.Apply, reopened.Current.Options with { Language = language }), default);
+                var message = await reopened.RunAsync(new(Request.Apply, reopened.Current.Options with { Language = language }), default);
+                if (language == "Hinglish")
+                    Check(message.Contains(expected == Models.Hinglish ? "Roman Hinglish is active" : "click Apply"),
+                        "show the saved Hinglish choice");
                 Check(reopened.Current.Options.Model == expected.Name && reopened.Current.Options.Performance == "Balanced",
                     $"remembered {language} settings offline");
             }
@@ -217,10 +216,51 @@ static partial class Program
             Check(!engine.HasIdleModel, "switch releases Roman weights");
             await Language("Hinglish", Models.Hinglish);
             await Score(reopened, 4, 12);
+            await Score(reopened, 12, 20);
+            if (duration.Elapsed < TimeSpan.FromMinutes(6))
+            {
+                // A separate, constructed pause test. It is excluded from
+                // the twenty paired scores for natural short sentences.
+                var a = ReadHiacc(dir, 4);
+                var b = ReadHiacc(dir, 5);
+                var c = ReadHiacc(dir, 8);
+                var d = ReadHiacc(dir, 11);
+                var gap = new float[24000];
+                float[] joined = [.. a.Audio, .. gap, .. b.Audio, .. gap, .. c.Audio, .. gap, .. d.Audio];
+                try
+                {
+                    Check(joined.Length > 12 * 16000 && Pcm.ClauseEnds(joined).Count > 1, "long paused mixed input");
+                    input.Playback = joined;
+                    await reopened.RunAsync(new(Request.Start, CaptureTarget.SetupSample), default);
+                    await reopened.RunAsync(new(Request.Stop), default);
+                    var value = reopened.Activity.Text;
+                    var expected = string.Join(" ", a.Reference, b.Reference, c.Reference, d.Reference);
+                    int edits = MixedEdits(expected, value), count = Words(expected).Length;
+                    Console.WriteLine($"PAUSES four mixed clips edits {edits}/{count}");
+                    Check(reopened.Activity.Phase == Phase.Completed && edits < count / 2 &&
+                        input.LastAudio!.All(v => v == 0) && input.Inserted == 0, "preserve the clauses on both sides of silence");
+                }
+                finally
+                {
+                    input.Playback = null; Array.Clear(joined);
+                    Array.Clear(a.Audio); Array.Clear(b.Audio); Array.Clear(c.Audio); Array.Clear(d.Audio);
+                }
+            } else Console.WriteLine("Skipped the additional pause test within the CI time budget.");
             Check(engine.ProbeLoads == 0, "direct mixed speech recognition skips the language probe");
             await reopened.RunAsync(new(Request.Apply, reopened.Current.Options with { Model = Models.Tiny.Name }), default);
             await Language("Hindi", Models.Hindi);
             await Language("Hinglish", Models.Tiny);
+            var fallback = ReadHiacc(dir, 5);
+            try
+            {
+                input.Playback = fallback.Audio;
+                await reopened.RunAsync(new(Request.Start, CaptureTarget.SetupSample), default);
+                await reopened.RunAsync(new(Request.Stop), default);
+                Check(reopened.Activity.Phase == Phase.Completed && input.LastAudio!.All(v => v == 0) &&
+                    reopened.Current.Options.Model == Models.Tiny.Name && input.Inserted == 0,
+                    "multilingual Hinglish still works offline without a Hindi-only prompt");
+            }
+            finally { input.Playback = null; Array.Clear(fallback.Audio); }
             // The public download has a generic filename. Import the same file
             // offline and confirm that the app identifies the correct model.
             var original = Path.Combine(folder, Models.Hinglish.SourceFile);

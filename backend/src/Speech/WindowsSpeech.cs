@@ -158,8 +158,10 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
                 // The mixed-language specialist handles a whole sentence in one pass.
                 // A multilingual model still detects a language per clause.
                 SpeechResult result;
-                if (language == "Hinglish" && !Pcm.RomanModel(path))
-                    result = new SpeechResult(await DecodeMixedAsync(factory, path, audio16k, performance, token));
+                if (language == "Hinglish")
+                    result = Pcm.RomanModel(path)
+                        ? await DecodeRomanAsync(factory, path, audio16k, performance, token)
+                        : new SpeechResult(await DecodeMixedAsync(factory, path, audio16k, performance, token));
                 else if (language == "Hindi" && Pcm.HindiBase(path))
                     result = await DecodeHindiAsync(factory, path, audio16k, performance, token);
                 else
@@ -205,7 +207,7 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
                 language = detected.language == "en" ? "English" : "Hindi";
             }
             token.ThrowIfCancellationRequested();
-            return (await DecodeAsync(factory, path, samples, language, performance, token)).Text;
+            return (await DecodeAsync(factory, path, samples, language, performance, token, mixedClause: true)).Text;
         }
 
         // An isolated language decision per clause prevents the first language
@@ -227,6 +229,65 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
             start = end;
         }
         return string.Join(" ", parts);
+    }
+
+    static async Task<SpeechResult> DecodeRomanAsync(WhisperFactory factory, string path, float[] audio,
+        string performance, CancellationToken token)
+    {
+        async Task<SpeechResult> Phrase(float[] samples, bool allowRetry)
+        {
+            token.ThrowIfCancellationRequested();
+            var first = await DecodeAsync(factory, path, samples, "Hinglish", performance, token, score: true);
+            if (!allowRetry || !RomanHinglish.CanRetry(first, samples.Length, performance))
+                return RomanHinglish.Result(first);
+
+            // Preserve every sample. Changing the boundary can recover words
+            // that the first decoding missed at a language switch.
+            token.ThrowIfCancellationRequested();
+            var shifted = new float[Math.Max(32000, samples.Length + 9600)];
+            DecodedPhrase second;
+            try
+            {
+                samples.CopyTo(shifted, samples.Length < 24000 ? 6400 : 3200);
+                second = await DecodeAsync(factory, path, shifted, "Hinglish", performance, token, score: true);
+            }
+            finally { Array.Clear(shifted); }
+            var best = RomanHinglish.Prefer(first, second);
+            bool differentLength = RomanHinglish.LengthChanged(first, second);
+            if (best.Score < RomanHinglish.RetryBelow && !string.Equals(first.Text, second.Text, StringComparison.OrdinalIgnoreCase))
+            {
+                // One last bounded search on the original audio when two weak
+                // readings disagree. Never splice pieces of competing guesses.
+                token.ThrowIfCancellationRequested();
+                var beam = await DecodeAsync(factory, path, samples, "Hinglish", performance, token, score: true, romanBeam: true);
+                differentLength |= RomanHinglish.LengthChanged(first, beam);
+                best = RomanHinglish.Prefer(best, beam);
+            }
+            return RomanHinglish.Result(best, differentLength);
+        }
+
+        // Short speech stays intact. In longer recordings a long quiet gap
+        // can isolate two sentences without assigning either a single language.
+        if (audio.Length <= 12 * 16000) return await Phrase(audio, true);
+        var ends = Pcm.ClauseEnds(audio);
+        if (ends.Count == 1) return await Phrase(audio, false);
+        int start = 0;
+        bool review = false;
+        var parts = new List<string>();
+        foreach (int end in ends)
+        {
+            token.ThrowIfCancellationRequested();
+            float[] part = audio[start..end];
+            try
+            {
+                var result = await Phrase(part, false);
+                review |= result.NeedsReview || result.Text.Length == 0;
+                if (result.Text.Length > 0) parts.Add(result.Text);
+            }
+            finally { Array.Clear(part); }
+            start = end;
+        }
+        return new SpeechResult(string.Join(" ", parts), review);
     }
 
     static async Task<SpeechResult> DecodeHindiAsync(WhisperFactory factory, string path, float[] audio,
@@ -252,7 +313,7 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
     }
 
     static async Task<DecodedPhrase> DecodeAsync(WhisperFactory factory, string path, float[] audio16k, string language,
-        string performance, CancellationToken token, bool score = false)
+        string performance, CancellationToken token, bool score = false, bool romanBeam = false, bool mixedClause = false)
     {
         bool roman = language == "Hinglish" && Pcm.RomanModel(path);
         performance = Pcm.DecodeMode(path, language, performance);
@@ -262,16 +323,19 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
             .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, max))
             .WithTemperature(0f);
         if (score) builder.WithProbabilities();
-        // The Roman specialist uses its trained language token and a
-        // deterministic pass, with no temperature retries or translation.
-        if (roman) builder.WithTemperatureInc(0f).WithGreedySamplingStrategy();
+        if (roman)
+        {
+            builder.WithTemperatureInc(0f);
+            if (romanBeam) builder.WithBeamSearchSamplingStrategy(s => s.WithBeamSize(4));
+            else builder.WithGreedySamplingStrategy();
+        }
         else if (performance != "Efficient")
             builder.WithBeamSearchSamplingStrategy(beam => beam.WithBeamSize(performance == "Accuracy" ? 5 : 3));
         int frames = Pcm.ContextFrames(audio16k.Length, performance);
         if (frames > 0) builder.WithAudioContextSize(frames);
         // A short, fixed script cue for Hindi. No user history, dictionary
         // content, expected test words or previous transcript is used.
-        if (language == "Hindi" && performance == "Balanced")
+        if (!mixedClause && language == "Hindi" && performance == "Balanced")
             builder.WithPrompt("हिन्दी भाषा में बातचीत।");
         await using var processor = builder.Build();
         var transcript = new StringBuilder();
@@ -328,6 +392,32 @@ public readonly record struct DecodedPhrase(string Text, double Score)
         int after = other.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
         return after >= before && after <= before + Math.Max(1, before / 3) ? other : this;
     }
+}
+
+// Separate thresholds for the Roman model. Scores compare candidates
+// locally and are not probabilities of an entire sentence being correct.
+public static class RomanHinglish
+{
+    public const double RetryBelow = .80;
+    // Keep the retry inside the same 12-second encoder window after padding.
+    public static bool CanRetry(DecodedPhrase first, int samples, string mode) =>
+        mode == "Balanced" && samples >= 1600 && samples <= 12 * 16000 - 9600 && first.Score < RetryBelow;
+
+    static int Count(string value) => value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+    public static bool LengthChanged(DecodedPhrase a, DecodedPhrase b) => Count(a.Text) != Count(b.Text);
+
+    public static DecodedPhrase Prefer(DecodedPhrase current, DecodedPhrase candidate)
+    {
+        if (string.IsNullOrWhiteSpace(candidate.Text)) return current;
+        if (string.IsNullOrWhiteSpace(current.Text)) return candidate;
+        // A higher score on a shorter sentence may just reflect missing words.
+        // Keep the first reading when word counts differ and request review.
+        if (LengthChanged(current, candidate) || candidate.Score < current.Score + .01) return current;
+        return candidate;
+    }
+
+    public static SpeechResult Result(DecodedPhrase phrase, bool differentLength = false) =>
+        new(phrase.Text, differentLength || phrase.Score < .78);
 }
 
 public static class Pcm

@@ -85,16 +85,12 @@ jobs:
           if ($LASTEXITCODE) { throw 'Fixture dependency install failed' }
           python backend/tests/fixtures/hinglish.py $dir
           if ($LASTEXITCODE) { throw 'HiACC fixture preparation failed' }
-      - name: Compare Roman Hinglish decoding on public code-switched speech
+      - name: Verify complete Hinglish sentences and offline model selection
         if: github.event_name == 'push' || inputs.suite == 'hinglish'
         shell: pwsh
         run: |
           $dir = Join-Path $env:RUNNER_TEMP 'hinglish'
-          if ('${{ github.event_name }}' -eq 'push') {
-            dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- --compare-mixed $dir
-          } else {
-            dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- --hinglish $dir
-          }
+          dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- --hinglish $dir
       - name: Test Hindi dictation, quiet inputs and matched old and new recordings
         if: inputs.suite == 'hindi' || inputs.suite == 'multilingual'
         shell: pwsh

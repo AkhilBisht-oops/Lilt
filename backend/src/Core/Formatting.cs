@@ -44,11 +44,11 @@ public static class Formatting
         // A dictated nukta consonant and its dictionary spelling can be
         // canonically identical but use different code points. Preserve the
         // user's replacement verbatim and never strip vowel signs or nuktas.
-        bool hindi = options.Language == "Hindi";
+        bool normalize = options.Language is "Hindi" or "Hinglish";
         var rules = options.Rules.Where(r => r.Enabled && r.Language == options.Language && r.Trigger.Length > 0)
-            .Select(r => hindi ? r with { Trigger = r.Trigger.Normalize() } : r)
+            .Select(r => normalize ? r with { Trigger = r.Trigger.Normalize() } : r)
             .OrderByDescending(r => r.Trigger.Length).ToArray();
-        if (hindi && rules.Length != 0) text = text.Normalize();
+        if (normalize && rules.Length != 0) text = text.Normalize();
         var phrase = text.TrimEnd('.', '!', '?', '।').Trim();
         var snippet = rules.FirstOrDefault(r => r.Snippet && r.Trigger.Equals(phrase, StringComparison.OrdinalIgnoreCase));
         if (snippet != null) return snippet.Output;
@@ -94,7 +94,7 @@ public static class SpeechSignal
         return false;
     }
 
-    // A low-level Hindi recording may never cross the live meter threshold.
+    // A low-level Hindi or Hinglish recording may never cross the live meter threshold.
     // Require a sustained signal above its own background before attempting
     // recovery. This is a level check only. Results always require review.
     public static bool CanRecoverQuiet(ReadOnlySpan<float> samples)

@@ -94,9 +94,25 @@ static partial class Program
             "reject a shorter answer or negligible gain");
         Check(unsure.Choose(new("आज घर आना आज घर आना", .99)) == unsure, "avoid expanded retry loops");
         Check(Pcm.HindiBase(Models.Hindi.File) && !Pcm.HindiBase(Models.Hinglish.File), "specialist-only retry");
+        var weakMix = new DecodedPhrase("kal team ko phone karna", .74);
+        var goodMix = new DecodedPhrase("kal team ko call karna", .85);
+        Check(RomanHinglish.CanRetry(weakMix, 64000, "Balanced") &&
+              !RomanHinglish.CanRetry(weakMix, 64000, "Efficient") && !RomanHinglish.CanRetry(weakMix, 64000, "Accuracy")
+              && !RomanHinglish.CanRetry(weakMix, 192000, "Balanced") && !RomanHinglish.CanRetry(goodMix, 64000, "Balanced"),
+            "bounded retries for short uncertain Hinglish only");
+        Check(RomanHinglish.Prefer(weakMix, goodMix) == goodMix && RomanHinglish.Prefer(weakMix, new("kal call karna", .95)) == weakMix
+              && RomanHinglish.Prefer(weakMix, new("kal team ko call call karna", .92)) == weakMix,
+            "stronger reading can correct a word without dropping or adding words");
+        Check(RomanHinglish.Result(weakMix).NeedsReview && !RomanHinglish.Result(goodMix).NeedsReview &&
+              RomanHinglish.Result(goodMix, true).NeedsReview, "Hinglish review on disagreement or low score");
         Check(Pcm.RomanModel(Models.Hinglish.File) && !Pcm.RomanModel(Models.Hinglish.SourceFile)
             && !Pcm.RomanModel(Models.Small.File), "only the installed Roman model uses mixed decoding");
         Check(Recall("meeting है और meeting", "meeting hai aur") == (1, 2, 2, 2), "mixed recall never counts one output word twice");
+        Check(MixedEdits("मेरी meeting अभी है", "meri meeting abhi hai") == 0, "mixed scripts in reference");
+        Check(MixedEdits("मेरी meeting अभी है", "meri meeting meeting abhi hai") == 1, "extra word counted");
+        Check(MixedEdits("मेरी meeting अभी है", "meri meeting hai") == 1, "missing word counted");
+        Check(MixedEdits("मेरी meeting अभी है", "meeting meri abhi hai") == 2, "reordered words counted");
+        Check(MixedEdits("the plan अभी है", "the plan अभी है") == 0, "English the remains literal");
         Check(WordEdits("Are you ready?", "ARE you ready") == 0, "score normalization");
         Check(WordEdits("one two three four", "one five three four six") == 2, "score substitution and insertion");
         Check(WordEdits("one two three", "one three") == 1, "score deletion");
@@ -112,6 +128,12 @@ static partial class Program
         Check(Formatting.Transform("मेरा फ\u093Cोन", hindiRules) == "मेरा मोबाइल।", "equivalent Hindi dictionary spelling");
         Check(Formatting.Transform("मेरा फोन", hindiRules) == "मेरा फोन।", "keep distinct Hindi consonants");
         Check(Formatting.Transform("मेरा फ\u093Cोनबुक", hindiRules) == "मेरा फ\u093Cोनबुक।", "Hindi rule respects word boundaries");
+        var mixedRules = Config with { Language = "Hinglish", Rules = [
+            new("git hub", "GitHub", "Hinglish", true, false),
+            new("\u095Eोन", "phone", "Hinglish", true, false),
+            new("kal", "tomorrow", "English", true, false)] };
+        Check(Formatting.Transform("kal फ\u093Cोन par git hub kholo", mixedRules) == "kal phone par GitHub kholo.",
+            "mixed dictionary keeps Hindi words and corrects only requested spellings");
         Check(KeyChord.Parse("Ctrl + Shift + Space").Modifiers == 6, "modifier mask");
         Check(KeyChord.Parse("F8").KeyCode == 119, "function key");
         foreach (string invalid in new[] { "X", "Shift+X", "Ctrl", "Ctrl+A+B", "Alt+F4", "A+Ctrl+Ctrl", "Ctrl++A", "Ctrl+999" })
@@ -220,7 +242,9 @@ static partial class Program
             var local = new Shell.Transfer(Path.Combine(folder, Models.Hinglish.SourceFile), false, []);
             await Reject<InvalidDataException>(() => host.RunAsync(new(Request.ImportModel, local), default), "wrong-language import rejected");
         }
-        await host.RunAsync(new(Request.Apply, first with { Language = "Hinglish" }), default);
+        var mixHint = await host.RunAsync(new(Request.Apply, first with { Language = "Hinglish" }), default);
+        Check(mixHint.Contains(Models.Tiny.Name) && mixHint.Contains("Roman Hinglish") && mixHint.Contains("Download selected"),
+            "Hinglish selection names the active model and optional mixed-sentence alternative");
         Check(host.Current.Models.Any(m => m.Name == Models.Hinglish.Name && !m.Installed)
             && !host.Current.Models.Any(m => m.Name == Models.Hindi.Name), "Hinglish specialist available without download");
         await host.RunAsync(new(Request.Apply, first), default);
@@ -263,9 +287,7 @@ static partial class Program
             Simple(); await Lifecycle(); await Integrity(folder); await Persistence(folder);
             await MicrophoneTests(folder);
             await RecognitionTests();
-            if (args is ["--compare-mixed", var compareDir])
-                await CompareMixed(folder, compareDir);
-            else if (args is ["--hinglish", var mixedDir])
+            if (args is ["--hinglish", var mixedDir])
                 await MixedBench(folder, mixedDir);
             else if (args is ["--hindi-bench", var samples])
             {

@@ -110,7 +110,7 @@ public sealed class Dictation : IDictationService, IDisposable
             if (samples.Length == 0)
             { Fail(Stage.NoInput, "No audio arrived. Reconnect the microphone and select it again."); return; }
             bool faint = !SpeechSignal.Audible(samples);
-            if (samples.Length < 1600 || (faint && (config.Language != "Hindi" || !SpeechSignal.CanRecoverQuiet(samples))))
+            if (samples.Length < 1600 || (faint && (config.Language is not ("Hindi" or "Hinglish") || !SpeechSignal.CanRecoverQuiet(samples))))
             { Fail(Stage.Error, "Too little sound. Check mute and input volume, then speak after the meter starts."); return; }
             SpeechSignal.BoostQuiet(samples, faint);
             var recognition = await speech.RecognizeWithReviewAsync(samples, config.Model, config.Language, config.Performance, ct);
@@ -120,9 +120,12 @@ public sealed class Dictation : IDictationService, IDisposable
             string text = Formatting.Transform(raw, config);
             if (string.IsNullOrWhiteSpace(text))
             {
-                Fail(Stage.Error, config.Language == "Hindi"
-                    ? "No Hindi words recognized. Check the microphone in Audio and the active Hindi model in Models."
-                    : "No words recognized. Check the language or try Whisper Small in Settings → Models.");
+                Fail(Stage.Error, config.Language switch
+                {
+                    "Hindi" => "No Hindi words recognized. Check the microphone in Audio and the active Hindi model in Models.",
+                    "Hinglish" => "No words recognized. Check the microphone in Audio and select Roman Hinglish in Models for mixed sentences.",
+                    _ => "No words recognized. Check the language or try Whisper Small in Settings → Models."
+                });
                 return;
             }
             string reviewReason = faint

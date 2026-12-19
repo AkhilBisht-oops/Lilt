@@ -78,6 +78,7 @@ public sealed class Host : IPresentationHost, IDisposable
             bool ready = installed.Contains(m.Name);
             string status = ready ? (m.Name == s.Model ? "Active · Verified locally" : "Verified locally") : "Needs installation";
             if (m == Models.Hindi) status += " · Recommended for Hindi";
+            if (m == Models.Hinglish) status += " · Hindi + English in Roman letters";
             return new ModelItem(m.Name, m.DisplaySize, status, true, ready);
         }).ToArray();
         var enabled = new HashSet<Request>{Request.Apply,Request.Finish,Request.Pause,Request.Cancel,Request.Review,Request.Confirm,
@@ -345,6 +346,14 @@ public sealed class Host : IPresentationHost, IDisposable
                     string choose = installed.Contains(Models.Hindi.Name)
                         ? "select Hindi Base and apply" : "select Hindi Base and click Download selected";
                     return $"Hindi is set to {selected}. For Hindi dictation, open Models, {choose}.";
+                }
+                if (profile.Settings.Language == "Hinglish")
+                {
+                    string selected = profile.Settings.Model;
+                    if (selected == Models.Hinglish.Name)
+                        return "Roman Hinglish is active. Speak Hindi and English together without pausing.";
+                    string actionLabel = installed.Contains(Models.Hinglish.Name) ? "Apply" : "Download selected";
+                    return $"Hinglish uses {selected}. To mix languages within a sentence, open Models, select Roman Hinglish and click {actionLabel}.";
                 }
                 return "Saved on this PC.";
             case Request.AddEntry: Save(profile.Put((Entry)p!)); return "Entry saved.";

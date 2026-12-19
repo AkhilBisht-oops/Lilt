@@ -50,7 +50,7 @@ static partial class Program
     static string[] Words(string text) => Regex.Matches(text.ToLowerInvariant(), @"[\p{L}\p{M}\p{N}]+")
         .Select(m => m.Value).ToArray();
 
-    static int WordEdits(string expected, string actual)
+    static int WordEdits(string expected, string actual, Func<string, string, bool>? equivalent = null)
     {
         var a = Words(expected);
         var row = Enumerable.Range(0, a.Length + 1).ToArray();
@@ -60,7 +60,8 @@ static partial class Program
             for (int i = 1; i <= a.Length; i++)
             {
                 int prior = row[i];
-                row[i] = a[i-1] == word ? previous : 1 + Math.Min(previous, Math.Min(row[i-1], prior));
+                row[i] = (a[i-1] == word || equivalent?.Invoke(a[i-1], word) == true)
+                    ? previous : 1 + Math.Min(previous, Math.Min(row[i-1], prior));
                 previous = prior;
             }
         }
