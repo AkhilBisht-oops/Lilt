@@ -6,6 +6,29 @@ After a verified model is installed, microphone capture, recognition, formatting
 
 The private Windows check exercises one temporary desktop profile. It rejects calls through the model HTTP client after installation. It does not disconnect Windows, measure traffic outside that client or simulate a million independent PCs. The public release, installer delivery, update service and any future accounts still need their own tests.
 
+## Roman Hinglish on continuous speech
+
+[Windows comparison](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50509967783) on [c59b521](https://github.com/AkhilBisht-oops/Lilt/commit/c59b52125186ab6dc43590c45d9f5e5bc7ba773b) used the same four clips from four speakers for each configuration. Each recording contained Hindi and English without a long quiet gap. No pauses were added. Results are for the hosted CPU.
+
+| Configuration | Latin reference words matched | Selected Hindi words matched | Mean recognition time |
+| --- | ---: | ---: | ---: |
+| Multilingual Small with Tiny language detection, Balanced | 0 / 17 | 8 / 9 | 37.84 s |
+| Roman Hinglish Q5, Balanced | 10 / 17 | 9 / 9 | 4.27 s |
+| Roman Hinglish Q5, Accuracy | 11 / 17 | 9 / 9 | 20.83 s |
+
+This comparison measures spelling in the desired output script. English terms written in Devanagari score as misses, even if the audio was understood correctly. The scorer accepts variants for common Hindi words, ignores word order and extra words, and excludes Hindi words outside its list. These are partial word matches. They cannot establish overall accuracy. Balanced kept the shorter window because full context added one match at nearly five times the elapsed time. One of the four clips lost every expected Latin spelling in both Roman modes.
+
+[Windows app verification](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50511254756) on [55e9ee9](https://github.com/AkhilBisht-oops/Lilt/commit/55e9ee9277da43a16322d926001512621593e7f8) passed 201 backend checks. It used the production Windows host, a simulated microphone and the [HiACC adult test split](https://huggingface.co/datasets/Trelis/hiacc-adult-test-eval). See [the scorer and fixture notes](../../backend/README.md#roman-hinglish-model-credits-and-checks). The model and clips were verified by digest.
+
+| Roman Hinglish in Balanced | Latin words matched | Selected Hindi words matched | Clips with a match in each language | Mean stop-to-text |
+| --- | ---: | ---: | ---: | ---: |
+| Four comparison speakers | 10 / 17 | 9 / 9 | 3 / 4 | 4.27 s |
+| Eight additional speakers | 32 / 37 | 28 / 30 | 8 / 8 | 4.60 s |
+
+The scorer found no consecutively repeated spans of three or more words. Each clip produced Roman text. The model client recorded zero attempted requests after installation, including while reopening the profile, restoring separate Hindi and Hinglish selections and importing the original file. The setup sample left no saved history or inserted text. Local reset removed all installed models and preserved the source file. The updater preserved a customized launcher on a copy of the previous source.
+
+Keep this model optional and experimental. The eight additional clips were held out from the comparison of settings. They were short utterances, one per speaker, with at least two words in each script. This check gives no estimate for long dictation, spelling of names, noisy rooms, physical earbuds or the performance of an individual PC. Before a wider beta, check those cases and measure complete transcripts against independent human references.
+
 ## Hindi follow-up
 
 [Windows run 50507517924](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50507517924) on [515cf2b](https://github.com/AkhilBisht-oops/Lilt/commit/515cf2b85babef010ef60e3d5e4d94d966a8c8f7) passed 240 checks, including opt-in installation, language changes across restart, playback, offline model client checks and local reset. The six shared Hindi clips were used during model selection. Both models used full-context decoding with Balanced selected.
@@ -48,6 +71,7 @@ Assume one complete model per PC, decimal MB and TB, no installer, no protocol o
 | Tiny, 77.7 MB | 77.7 TB | 7.2 Gbit/s | 172.7 Gbit/s |
 | Hindi Base, 81.8 MB | 81.8 TB | 7.6 Gbit/s | 181.8 Gbit/s |
 | 80% Tiny and 20% Small | 159.76 TB | 14.8 Gbit/s | 355.0 Gbit/s |
+| Roman Hinglish Q5, 175.2 MB | 175.2 TB | 16.2 Gbit/s | 389.3 Gbit/s |
 | Small, 488 MB | 488 TB | 45.2 Gbit/s | 1,084.4 Gbit/s |
 | Turbo Q5, 574 MB | 574 TB | 53.1 Gbit/s | 1,275.6 Gbit/s |
 
