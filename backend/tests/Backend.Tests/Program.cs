@@ -263,7 +263,9 @@ static partial class Program
             Simple(); await Lifecycle(); await Integrity(folder); await Persistence(folder);
             await MicrophoneTests(folder);
             await RecognitionTests();
-            if (args is ["--hinglish", var mixedDir])
+            if (args is ["--compare-mixed", var compareDir])
+                await CompareMixed(folder, compareDir);
+            else if (args is ["--hinglish", var mixedDir])
                 await MixedBench(folder, mixedDir);
             else if (args is ["--hindi-bench", var samples])
             {

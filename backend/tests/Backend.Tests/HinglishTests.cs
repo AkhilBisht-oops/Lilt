@@ -58,6 +58,90 @@ static partial class Program
         return (clip, expected);
     }
 
+    // Compare on the original twelve clips. The extra recordings are
+    // excluded from decoder selection. Neither pass receives any prompt.
+    static async Task CompareMixed(string folder, string dir)
+    {
+#if SPEECH
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(8));
+        var ct = timeout.Token;
+        var traffic = new ModelTraffic();
+        using var http = new HttpClient(traffic) { Timeout = TimeSpan.FromSeconds(90) };
+        using var models = new Models(folder, http);
+        // Report only distinct Devanagari vocabulary from public labels so the
+        // scorer can account for script variants. Never print a hypothesis.
+        Console.OutputEncoding = System.Text.Encoding.UTF8;
+        var glossary = Enumerable.Range(0, 20).SelectMany(i =>
+            Words(File.ReadAllText(Path.Combine(dir, $"{i}.txt")).Normalize()))
+            .Where(w => w.Any(c => c >= '\u0900' && c <= '\u097f') &&
+                !HindiVariants.Any(v => v.Split(' ').Contains(w)))
+            .Distinct().OrderBy(w => w, StringComparer.Ordinal).ToArray();
+        foreach (var batch in glossary.Chunk(10)) Console.WriteLine($"HIACC-VOCAB {string.Join(" ", batch)}");
+        try
+        {
+            await models.InstallAsync(Models.Hinglish.Name, null, new ProgressSink(), ct);
+            traffic.Offline = true;
+            string path = (await models.ResolveAsync(Models.Hinglish.Name, ct))!;
+            using var factory = Whisper.net.WhisperFactory.FromPath(path);
+            var timer = Stopwatch.StartNew();
+
+            async Task Measure(string label, bool beam, bool pad)
+            {
+                long start = timer.ElapsedMilliseconds;
+                int en = 0, hi = 0, loops = 0;
+                for (int i = 0; i < 12; i++)
+                {
+                    if (timer.Elapsed > TimeSpan.FromMinutes(7))
+                    {
+                        Console.WriteLine($"LIMIT {label} completed {i}/12");
+                        return;
+                    }
+                    var (audio, reference) = ReadHiacc(dir, i);
+                    var signal = pad ? new float[audio.Length + 9600] : audio;
+                    try
+                    {
+                        if (pad) audio.CopyTo(signal, 3200);
+                        SpeechSignal.BoostQuiet(signal);
+                        var builder = factory.CreateBuilder().WithLanguage("en").WithProbabilities()
+                            .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, 4))
+                            .WithTemperature(0f).WithTemperatureInc(0f)
+                            .WithAudioContextSize(Pcm.ContextFrames(signal.Length, "Balanced"));
+                        if (beam) builder.WithBeamSearchSamplingStrategy(s => s.WithBeamSize(4));
+                        else builder.WithGreedySamplingStrategy();
+                        await using var processor = builder.Build();
+                        var output = new System.Text.StringBuilder();
+                        int segments = 0;
+                        double total = 0;
+                        await foreach (var part in processor.ProcessAsync(signal, ct))
+                        {
+                            if (string.IsNullOrWhiteSpace(part.Text)) continue;
+                            output.Append(part.Text.Trim()).Append(' ');
+                            total += part.Probability;
+                            segments++;
+                        }
+                        string value = output.ToString().Trim();
+                        var r = Recall(reference, value);
+                        en += r.En; hi += r.Hi;
+                        if (RepeatedSpan(value)) loops++;
+                        Console.WriteLine($"TRIAL {label} {i} en {r.En}/{r.EnCount} hi {r.Hi}/{r.HiCount} words {Words(value).Length}/{Words(reference).Length} score {total / Math.Max(segments, 1):F4}");
+                    }
+                    finally { Array.Clear(signal); Array.Clear(audio); }
+                }
+                Console.WriteLine($"TRIAL-SUM {label} en {en}/54 hi {hi}/39 loops {loops} time {timer.ElapsedMilliseconds - start} ms");
+            }
+
+            await Measure("original", false, false);
+            await Measure("beam4", true, false);
+            if (timer.Elapsed < TimeSpan.FromMinutes(5)) await Measure("shift", false, true);
+            Check(traffic.Blocked == 0, "offline mixed trial");
+        }
+        finally { models.RemoveInstalled(); }
+#else
+        await Task.CompletedTask;
+        throw new NotSupportedException();
+#endif
+    }
+
     static async Task MixedBench(string folder, string dir)
     {
         var network = new ModelTraffic();

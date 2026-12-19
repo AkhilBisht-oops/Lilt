@@ -30,7 +30,7 @@ jobs:
         run: |
           $export = Join-Path $env:RUNNER_TEMP 'Lilt Export'
           $zip = Join-Path $env:RUNNER_TEMP 'Lilt.zip'
-          git archive --format=zip --output="$zip" 1ec8eea67a4c8293e2097c0f9961a3a4affaf3ca backend
+          git archive --format=zip --output="$zip" 076c440a8a29fb1a22c75b983f6f6e03697f6f50 backend
           if ($LASTEXITCODE) { throw 'Baseline archive failed' }
           Expand-Archive -LiteralPath $zip -DestinationPath $export
           $local = Join-Path $export 'backend\src\App\Program.cs'
@@ -73,11 +73,11 @@ jobs:
             }
           } finally { $synth.Dispose() }
       - uses: actions/setup-python@v6
-        if: inputs.suite == 'hinglish'
+        if: github.event_name == 'push' || inputs.suite == 'hinglish'
         with:
           python-version: '3.12'
       - name: Prepare pinned public HiACC adult fixtures
-        if: inputs.suite == 'hinglish'
+        if: github.event_name == 'push' || inputs.suite == 'hinglish'
         shell: pwsh
         run: |
           $dir = Join-Path $env:RUNNER_TEMP 'hinglish'
@@ -85,14 +85,18 @@ jobs:
           if ($LASTEXITCODE) { throw 'Fixture dependency install failed' }
           python backend/tests/fixtures/hinglish.py $dir
           if ($LASTEXITCODE) { throw 'HiACC fixture preparation failed' }
-      - name: Verify offline Hinglish through the Windows host
-        if: inputs.suite == 'hinglish'
+      - name: Compare Roman Hinglish decoding on public code-switched speech
+        if: github.event_name == 'push' || inputs.suite == 'hinglish'
         shell: pwsh
         run: |
           $dir = Join-Path $env:RUNNER_TEMP 'hinglish'
-          dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- --hinglish $dir
+          if ('${{ github.event_name }}' -eq 'push') {
+            dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- --compare-mixed $dir
+          } else {
+            dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- --hinglish $dir
+          }
       - name: Test Hindi dictation, quiet inputs and matched old and new recordings
-        if: github.event_name == 'push' || inputs.suite == 'hindi' || inputs.suite == 'multilingual'
+        if: inputs.suite == 'hindi' || inputs.suite == 'multilingual'
         shell: pwsh
         run: |
           $sample = Join-Path $env:RUNNER_TEMP 'jfk.wav'

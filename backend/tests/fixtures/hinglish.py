@@ -5,6 +5,7 @@ evaluation split. Evaluation only. No remote code, training or uploads.
 """
 import hashlib
 import io
+import re
 from pathlib import Path
 import sys
 import time
@@ -47,10 +48,47 @@ def prepare():
     if hashlib.sha256(data).hexdigest() != "9f16c79b0fed4ad1129d69b40624401b55ed217c02976de97c641243deb79dfa":
         raise ValueError("Unexpected public evaluation split")
     table = pq.read_table(io.BytesIO(data), columns=["audio", "id", "pid", "transcription"])
-    rows = {row["id"]: row for row in table.to_pylist() if row["id"] in IDS}
-    if len({rows[key]["pid"] for key in IDS}) != len(IDS):
+    rows = {row["id"]: row for row in table.to_pylist()}
+    previous = {rows[key]["pid"] for key in IDS}
+    if len(previous) != len(IDS):
         raise ValueError("Expected distinct speakers")
-    for idx, key in enumerate(IDS):
+    # Reserve eight more sentences without scoring them during tuning.
+    # Selection uses the reference scripts, speaker ID and duration only.
+    more = []
+    for key in sorted(rows):
+        if key in IDS:
+            continue
+        row = rows[key]
+        tokens = re.findall(r"[a-zA-Z]+|[\u0900-\u0963]+", row["transcription"] or "")
+        en = sum(w[0].isascii() for w in tokens)
+        if min(en, len(tokens) - en) < 2:
+            continue
+        audio = row["audio"]
+        binary = audio["bytes"] if isinstance(audio, dict) else audio
+        if not binary:
+            continue
+        info = sf.info(io.BytesIO(binary))
+        if not 2 <= info.duration <= 6:
+            continue
+        switches = sum(a[0].isascii() != b[0].isascii() for a, b in zip(tokens, tokens[1:]))
+        more.append((row["pid"] in previous, switches < 2, key))
+    additional = []
+    speakers = set()
+    for unique in (True, False):
+        for _, _, key in sorted(more):
+            pid = rows[key]["pid"]
+            if key in additional or (unique and pid in speakers):
+                continue
+            additional.append(key)
+            speakers.add(pid)
+            if len(additional) == 8:
+                break
+        if len(additional) == 8:
+            break
+    if len(additional) != 8:
+        raise ValueError("Expected eight additional mixed sentences")
+    print("Reserved HiACC clips", additional, "speakers", len(speakers), "new speakers", len(speakers - previous))
+    for idx, key in enumerate(IDS + additional):
         row = rows[key]
         label = row["transcription"].strip()
         audio = row["audio"]
