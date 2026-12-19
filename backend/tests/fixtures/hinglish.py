@@ -72,34 +72,5 @@ def prepare():
     print("Public HiACC selection", len(IDS), "speakers", IDS, flush=True)
 
 
-
-def weights(repo, name, cap, expected=None):
-    import json
-    import re
-    # Only plain model files. Check the revision, size and published digest.
-    info = json.loads(fetch(HUB + "api/models/" + repo + "?blobs=true", 2000000))
-    revision = info["sha"]
-    if not re.fullmatch("[0-9a-f]{40}", revision):
-        raise ValueError("Bad revision")
-    entry = next(row for row in info["siblings"] if row["rfilename"] == name)
-    sha = entry["lfs"]["sha256"]
-    if expected and expected != sha:
-        raise ValueError("Unexpected content")
-    data = fetch(f"{HUB}{repo}/resolve/{revision}/{name}", cap)
-    if hashlib.sha256(data).hexdigest() != sha:
-        raise ValueError("Digest mismatch")
-    print("CHECKED", name, repo, revision, len(data), sha, flush=True)
-    (OUT / name).write_bytes(data)
-
-
 if __name__ == "__main__":
     prepare()
-    try:
-        weights("anish2305/airnote-hinglish-stt-ggml", "ggml-oriserve-hinglish-q8_0.bin", 85000000)
-    except Exception as error:
-        print("Swift unavailable", type(error).__name__)
-    try:
-        weights("dedruck27/whisper-hindi2hinglish-apex-ggml", "ggml-hinglish-apex-q5_0.bin", 580000000,
-                "9d877151b15cec1feb9110cfbc0a3162cf377bcc0ab1935174226f461cf60f13")
-    except Exception as error:
-        print("Apex unavailable", type(error).__name__)

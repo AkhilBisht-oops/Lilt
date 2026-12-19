@@ -78,6 +78,7 @@ public sealed class Host : IPresentationHost, IDisposable
             bool ready = installed.Contains(m.Name);
             string status = ready ? (m.Name == s.Model ? "Active · Verified locally" : "Verified locally") : "Needs installation";
             if (m == Models.Hindi) status += " · Recommended for Hindi";
+            if (m == Models.Swift) status += " · Compare with Roman Hinglish in About";
             if (m == Models.Hinglish) status += " · Hindi + English in Roman letters";
             return new ModelItem(m.Name, m.DisplaySize, status, true, ready);
         }).ToArray();
@@ -85,6 +86,8 @@ public sealed class Host : IPresentationHost, IDisposable
             Request.AddEntry,Request.RemoveEntry,Request.ClearHistory,Request.RemoveHistory,Request.Copy,Request.ClearLocal,
             Request.ImportEntries,Request.ExportEntries,Request.ExportHistory,Request.PermissionSettings};
         if (WindowsSpeech.Compiled) enabled.UnionWith([Request.Start, Request.Stop, Request.TestInput, Request.ImportModel, Request.Download]);
+        if (WindowsSpeech.Compiled && engine != null && s.Language == "Hinglish" && installed.Contains(s.Model))
+            enabled.Add(Request.OpenGuide);
         var availability = !WindowsSpeech.Compiled ? "Build without speech components" : shortcutUnavailable ? "Shortcut unavailable" :
             !installed.Contains(s.Model) ? "Model required" : string.IsNullOrEmpty(s.Microphone) ? "Microphone required" : "Ready offline";
         var minutes = Math.Max(0, profile.Words / 40d - TimeSpan.FromTicks(profile.SpokenTicks).TotalMinutes);
@@ -97,7 +100,7 @@ public sealed class Host : IPresentationHost, IDisposable
             AccountInfo = "Local profile",
             PlanInfo = "Local use only",
             ReleaseInfo = "Development build · automatic updates unavailable.",
-            Licences = "Microsoft .NET, NAudio, Whisper.net and whisper.cpp. Optional Hindi Base by Collabora, Q8 conversion by WinShades (CC BY 4.0). Optional Roman Hinglish by AltSlate (Apache 2.0). See backend/README.md."
+            Licences = "Microsoft .NET, NAudio, Whisper.net and whisper.cpp. Optional Hindi Base by Collabora, Q8 conversion by WinShades (CC BY 4.0). Optional Roman Hinglish by AltSlate and Swift by Oriserve, Q8 conversion by anish2305 (Apache 2.0). See backend/README.md."
         };
     }
     void Refresh() { Current = Snapshot(); DataChanged?.Invoke(); }
@@ -111,7 +114,11 @@ public sealed class Host : IPresentationHost, IDisposable
             if (next.Settings.Language == "Hindi")
                 next = next with { PreferHindiBase = next.Settings.Model == Models.Hindi.Name };
             if (next.Settings.Language == "Hinglish")
-                next = next with { PreferRomanHinglish = next.Settings.Model == Models.Hinglish.Name };
+                next = next with
+                {
+                    PreferRomanHinglish = next.Settings.Model == Models.Hinglish.Name,
+                    PreferSwift = next.Settings.Model == Models.Swift.Name
+                };
         }
         var trimmed = next.Prune(DateTime.Now);
         trimmed.Write(store);
@@ -178,6 +185,8 @@ public sealed class Host : IPresentationHost, IDisposable
         {
             if (s.Language == "Hindi" && profile.PreferHindiBase && installed.Contains(Models.Hindi.Name))
                 s = s with { Model = Models.Hindi.Name };
+            else if (s.Language == "Hinglish" && profile.PreferSwift && installed.Contains(Models.Swift.Name))
+                s = s with { Model = Models.Swift.Name };
             else if (s.Language == "Hinglish" && profile.PreferRomanHinglish && installed.Contains(Models.Hinglish.Name))
                 s = s with { Model = Models.Hinglish.Name };
             else if (Models.Catalog.Any(m => m.Name == s.Model && !m.Supports(s.Language)))
@@ -350,8 +359,12 @@ public sealed class Host : IPresentationHost, IDisposable
                 if (profile.Settings.Language == "Hinglish")
                 {
                     string selected = profile.Settings.Model;
+                    if (selected == Models.Swift.Name)
+                        return "Hinglish Swift is active. Check the same sentence in About → Guide and support.";
                     if (selected == Models.Hinglish.Name)
-                        return "Roman Hinglish is active. Speak Hindi and English together without pausing.";
+                        return "Roman Hinglish is active. Compare your microphone and recognition in About → Guide and support.";
+                    if (installed.Contains(Models.Swift.Name) && !installed.Contains(Models.Hinglish.Name))
+                        return $"Hinglish uses {selected}. For mixed sentences, select Hinglish Swift in Models and click Apply.";
                     string actionLabel = installed.Contains(Models.Hinglish.Name) ? "Apply" : "Download selected";
                     return $"Hinglish uses {selected}. To mix languages within a sentence, open Models, select Roman Hinglish and click {actionLabel}.";
                 }
@@ -371,6 +384,31 @@ public sealed class Host : IPresentationHost, IDisposable
         busy = op;
         try
         {
+            if (action.Kind == Request.OpenGuide)
+            {
+                if (paused) return "Resume dictation before checking your voice.";
+                var s = profile.Settings;
+                if (string.IsNullOrEmpty(s.Microphone) || string.IsNullOrEmpty(profile.DeviceId))
+                    return "Select and apply a microphone in Settings → Audio first.";
+                var path = await models.ResolveAsync(s.Model, op.Token);
+                if (path == null || engine == null) return "Select a verified Hinglish model first.";
+                var first = new HinglishCheck.Choice(s.Model, path, "Balanced");
+                var second = new HinglishCheck.Choice(s.Model, path, "Accuracy");
+                var other = s.Model == Models.Hinglish.Name ? Models.Swift : Models.Hinglish;
+                if ((s.Model == Models.Hinglish.Name || s.Model == Models.Swift.Name) &&
+                    installed.Contains(other.Name) && await models.ResolveAsync(other.Name, op.Token) is string alternate)
+                {
+                    first = first with { Mode = s.Performance };
+                    second = new(other.Name, alternate, s.Performance);
+                }
+                op.Token.ThrowIfCancellationRequested();
+                var dialog = new HinglishCheck(devices, engine, profile.DeviceId, s.Microphone, first, second, op);
+                dialog.ShowDialog();
+                if (dialog.Selected is not { } chosen || disposed || token.IsCancellationRequested)
+                    return "Voice check closed. No setting changed.";
+                Save(profile with { Settings = s with { Model = chosen.Model, Performance = chosen.Mode } });
+                return $"Saved {chosen.Model} · {chosen.Mode}.";
+            }
             if (action.Kind is Request.Download or Request.ImportModel)
             {
                 var local = (p as Shell.Transfer)?.Path;
@@ -386,6 +424,8 @@ public sealed class Host : IPresentationHost, IDisposable
                 await models.InstallAsync(name, local, progress, op.Token);
                 if (await models.ResolveAsync(name, op.Token) == null) throw new InvalidDataException();
                 installed.Add(name); Save(profile with { Settings = profile.Settings with { Model = name } }); Report(new());
+                if (name == Models.Swift.Name)
+                    return "Hinglish Swift is active. Open About → Guide and support to compare your voice.";
                 return "Model verified and installed.";
             }
             if (action.Kind == Request.TestInput) return await TestMicrophoneAsync(p as string, op);
@@ -422,6 +462,7 @@ public sealed class Host : IPresentationHost, IDisposable
         {
             Report(new(Phase.Error, Notice: action.Kind switch
             {
+                Request.OpenGuide => "Couldn’t open the voice check. Verify your microphone and model.",
                 Request.Download or Request.ImportModel => "Choose the matching language and import an original model from the catalog, or check your connection.",
                 _ => "Check the file, duplicate entries and folder permissions."
             })); throw;

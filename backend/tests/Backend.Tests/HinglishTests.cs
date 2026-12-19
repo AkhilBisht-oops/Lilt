@@ -124,112 +124,106 @@ static partial class Program
         return samples;
     }
 
-    public static (int Start, int Length) SpeechWindow(ReadOnlySpan<float> samples)
-    {
-        // Trim only sustained quiet at the ends. Keep a quarter second
-        // before and after activity. Never delete an internal pause.
-        const int frame = 320, guard = 4000, minimumGap = 9600;
-        int first = -1, end = 0;
-        for (int i = 0; i < samples.Length; i += frame)
-        {
-            var block = samples.Slice(i, Math.Min(frame, samples.Length - i));
-            double power = 0;
-            foreach (float v in block) power += v * v;
-            if (power < block.Length * .0005 * .0005) continue;
-            if (first < 0) first = i;
-            end = i + block.Length;
-        }
-        if (first < 0 || end - first < 1600) return (0, samples.Length);
-        int start = first >= minimumGap ? first - guard : 0;
-        if (samples.Length - end >= minimumGap) end += guard;
-        else end = samples.Length;
-        return (start, end - start);
-    }
-
+    // Compare the previous, untrimmed AltSlate input with two verified
+    // app paths. Same public audio, simulated automatic stop, no prompting.
     static async Task CompareLive(string folder, string dir)
     {
-#if SPEECH
-        int[] indices = [0, 3, 5, 8, 9, 11, 14, 15];
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+        var network = new ModelTraffic();
+        using var http = new HttpClient(network) { Timeout = TimeSpan.FromMinutes(3) };
         using var models = new Models(folder, http);
+        var input = new Fixture();
         var engine = new WindowsSpeech();
-        var clock = Stopwatch.StartNew();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(8));
-        var ct = timeout.Token;
-        async Task Compare(string label, string path, bool trim, bool useApp, bool full)
-        {
-            if (!File.Exists(path)) return;
-            long started = clock.ElapsedMilliseconds;
-            int total = 0, count = 0, exact = 0;
-            using var factory = useApp ? null : Whisper.net.WhisperFactory.FromPath(path);
-            foreach (var i in indices)
-            {
-                if (clock.Elapsed > TimeSpan.FromMinutes(6.6))
-                {
-                    Console.WriteLine($"LIVE-LIMIT {label}");
-                    return;
-                }
-                var (clip, reference) = ReadHiacc(dir, i);
-                var live = LiveAudio(clip);
-                var bounds = SpeechWindow(live);
-                var samples = trim ? live.AsSpan(bounds.Start, bounds.Length).ToArray() : live;
-                try
-                {
-                    var start = clock.ElapsedMilliseconds;
-                    SpeechSignal.BoostQuiet(samples);
-                    string value;
-                    double score = 0;
-                    int segments = 0;
-                    if (useApp)
-                    {
-                        var r = await engine.RecognizeWithReviewAsync(samples, path, "Hinglish", "Balanced", ct);
-                        value = r.Text;
-                        score = r.NeedsReview ? 0 : 1;
-                    }
-                    else
-                    {
-                        var builder = factory!.CreateBuilder().WithLanguage("en").WithProbabilities()
-                            .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, 6))
-                            .WithTemperature(0f).WithTemperatureInc(0f).WithGreedySamplingStrategy();
-                        int frames = Pcm.ContextFrames(samples.Length, "Balanced");
-                        if (!full && frames > 0) builder.WithAudioContextSize(frames);
-                        await using var processor = builder.Build();
-                        var output = new System.Text.StringBuilder();
-                        await foreach (var segment in processor.ProcessAsync(samples, ct))
-                        {
-                            if (string.IsNullOrWhiteSpace(segment.Text)) continue;
-                            score += segment.Probability;
-                            segments++;
-                            output.Append(segment.Text.Trim()).Append(' ');
-                        }
-                        value = output.ToString().Trim();
-                    }
-                    int edits = MixedEdits(reference, value);
-                    int size = Words(reference).Length;
-                    total += edits;
-                    count += size;
-                    if (edits == 0) exact++;
-                    Console.WriteLine($"LIVE {label} clip {i} edits {edits}/{size} words {Words(value).Length} score {score / Math.Max(1, segments):F3} time {clock.ElapsedMilliseconds - start}");
-                }
-                finally { Array.Clear(samples); Array.Clear(clip); Array.Clear(live); }
-            }
-            Console.WriteLine($"LIVE-TOTAL {label} edits {total}/{count} exact {exact}/{indices.Length} time {clock.ElapsedMilliseconds - started}");
-        }
+        Host Open() => new(new LocalStore(folder), models, input, engine, input, new Immediate());
         try
         {
-            await models.InstallAsync(Models.Hinglish.Name, null, new ProgressSink(), ct);
-            string path = (await models.ResolveAsync(Models.Hinglish.Name, ct))!;
-            await Compare("current", path, false, true, false);
-            await Compare("bounded", path, true, true, false);
-            engine.ReleaseModel();
-            await Compare("swift", Path.Combine(dir, "ggml-oriserve-hinglish-q8_0.bin"), true, false, true);
-            await Compare("apex", Path.Combine(dir, "ggml-hinglish-apex-q5_0.bin"), true, false, false);
+            using (var setup = Open())
+            {
+                await setup.InitializeAsync(default);
+                await setup.RunAsync(new(Request.Apply, setup.Current.Options with
+                    { Language = "Hinglish", Performance = "Balanced", Punctuation = false, Format = false }), default);
+                await setup.RunAsync(new(Request.Download, Models.Hinglish.Name), default);
+                Check(setup.Current.Enabled.Contains(Request.OpenGuide) && !models.Exists(Models.Swift), "single-model voice check available");
+                await setup.RunAsync(new(Request.Download, Models.Swift.Name), default);
+                network.Offline = true;
+                Check(setup.Current.Options.Model == Models.Swift.Name && models.Exists(Models.Swift), "verified Swift selected");
+                await setup.RunAsync(new(Request.Apply, setup.Current.Options with { Language = "English" }), default);
+                Check(setup.Current.Options.Model == Models.Tiny.Name && !setup.Current.Enabled.Contains(Request.OpenGuide)
+                    && !setup.Current.Models.Any(x => x.Name == Models.Swift.Name), "no Swift in English");
+            }
+            using var host = Open();
+            await host.InitializeAsync(default);
+            await host.RunAsync(new(Request.Apply, host.Current.Options with { Language = "Hinglish" }), default);
+            Check(host.Current.Options.Model == Models.Swift.Name && host.Current.Enabled.Contains(Request.OpenGuide),
+                "restore Swift after restart and language change");
+            string path = (await models.ResolveAsync(Models.Hinglish.Name, default))!;
+            await host.RunAsync(new(Request.Apply, host.Current.Options with { Model = Models.Hinglish.Name }), default);
+            Check(host.Current.Options.Model == Models.Hinglish.Name, "can return to original model");
+            int[] pilot = [0, 3, 5, 8, 9, 11, 14, 15];
+            int[] fresh = [1, 4, 6, 7, 10, 12, 16, 19];
+            var clock = Stopwatch.StartNew();
+            async Task Group(string label, int[] indices)
+            {
+                int count = 0;
+                int[] edits = new int[3], exact = new int[3];
+                long[] time = new long[3];
+                int completed = 0;
+                foreach (int i in indices)
+                {
+                    if (clock.Elapsed > TimeSpan.FromMinutes(6.5)) break;
+                    var (clip, reference) = ReadHiacc(dir, i);
+                    var live = LiveAudio(clip);
+                    var baseline = live.ToArray();
+                    try
+                    {
+                        var n = Words(reference).Length;
+                        count += n;
+                        var values = new string[3];
+                        long then = clock.ElapsedMilliseconds;
+                        SpeechSignal.BoostQuiet(baseline);
+                        values[0] = (await engine.RecognizeWithReviewAsync(baseline, path, "Hinglish", "Balanced", default)).Text;
+                        time[0] += clock.ElapsedMilliseconds - then;
+                        input.Playback = live;
+                        for (int k = 1; k < 3; k++)
+                        {
+                            var chosen = k == 1 ? Models.Hinglish : Models.Swift;
+                            await host.RunAsync(new(Request.Apply, host.Current.Options with { Model = chosen.Name }), default);
+                            Check(host.Current.Options.Model == chosen.Name, "selected verified model");
+                            await host.RunAsync(new(Request.Start, CaptureTarget.SetupSample), default);
+                            then = clock.ElapsedMilliseconds;
+                            await host.RunAsync(new(Request.Stop), default);
+                            time[k] += clock.ElapsedMilliseconds - then;
+                            var session = host.Activity;
+                            bool empty = session.Phase == Phase.Error && session.Notice.StartsWith("No words recognized", StringComparison.Ordinal);
+                            Check(session.Phase == Phase.Completed || empty, "comparison finished without runtime errors");
+                            Check(input.LastAudio!.All(v => v == 0) && host.Current.History.Count == 0 && input.Inserted == 0,
+                                "comparison cleared audio without insertion or history");
+                            values[k] = empty ? "" : session.Text;
+                        }
+                        int[] scores = values.Select(v => MixedEdits(reference, v)).ToArray();
+                        for (int k = 0; k < 3; k++)
+                        {
+                            edits[k] += scores[k];
+                            if (scores[k] == 0) exact[k]++;
+                        }
+                        completed++;
+                        Console.WriteLine($"PAIR {label} clip {i} words {n} edits {string.Join("/", scores)}");
+                    }
+                    finally
+                    {
+                        input.Playback = null;
+                        Array.Clear(clip); Array.Clear(live); Array.Clear(baseline);
+                    }
+                }
+                Console.WriteLine($"PAIRED {label} completed {completed} words {count} edits {string.Join("/", edits)} exact {string.Join("/", exact)} ms {string.Join("/", time)}");
+                if (completed > 0) Check(edits.All(e => e < count), "each recognizer retained reference words");
+            }
+            await Group("additional", fresh);
+            await Group("pilot", pilot);
+            Check(engine.ProbeLoads == 0 && network.Blocked == 0, "both direct Roman models work offline without detection");
+            await host.RunAsync(new(Request.ClearLocal), default);
+            Check(!Models.Catalog.Any(models.Exists) && !engine.HasIdleModel, "clear both models and release weights");
         }
         finally { engine.ReleaseModel(); models.RemoveInstalled(); }
-#else
-        await Task.CompletedTask;
-        throw new NotSupportedException();
-#endif
     }
 
     static async Task MixedBench(string folder, string dir)

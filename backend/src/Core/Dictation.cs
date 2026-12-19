@@ -112,8 +112,8 @@ public sealed class Dictation : IDictationService, IDisposable
             bool faint = !SpeechSignal.Audible(samples);
             if (samples.Length < 1600 || (faint && (config.Language is not ("Hindi" or "Hinglish") || !SpeechSignal.CanRecoverQuiet(samples))))
             { Fail(Stage.Error, "Too little sound. Check mute and input volume, then speak after the meter starts."); return; }
-            SpeechSignal.BoostQuiet(samples, faint);
-            var recognition = await speech.RecognizeWithReviewAsync(samples, config.Model, config.Language, config.Performance, ct);
+            var recognition = await SpeechSignal.DecodeAsync(speech, samples, config.Model, config.Language,
+                config.Performance, faint, ct);
             string raw = recognition.Text;
             if (active != op) return;
             ct.ThrowIfCancellationRequested();

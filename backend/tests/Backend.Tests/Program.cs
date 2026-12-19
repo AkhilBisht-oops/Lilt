@@ -94,6 +94,19 @@ static partial class Program
             "reject a shorter answer or negligible gain");
         Check(unsure.Choose(new("आज घर आना आज घर आना", .99)) == unsure, "avoid expanded retry loops");
         Check(Pcm.HindiBase(Models.Hindi.File) && !Pcm.HindiBase(Models.Hinglish.File), "specialist-only retry");
+        var livePause = new float[80000];
+        Array.Fill(livePause, .01f, 12800, 3200);
+        Array.Fill(livePause, .03f, 32000, 3200);
+        Check(SpeechSignal.SpeechWindow(livePause) == (11200, 25600)
+            && SpeechSignal.SpeechWindow(livePause, true) == (8800, 30400), "trim only long leading and trailing quiet, preserve internal pauses");
+        Check(SpeechSignal.SpeechWindow(new float[32000]) == (0, 32000)
+            && SpeechSignal.SpeechWindow(livePause.AsSpan(12000, 24000)) == (0, 24000), "leave silence and short margins alone");
+        Check(Pcm.SwiftModel(Models.Swift.File) && Pcm.RomanModel(Models.Swift.File)
+            && !Pcm.SwiftModel(Models.Hinglish.File) && Models.Swift.Supports("Hinglish")
+            && !Models.Swift.Supports("Hindi") && !Models.Swift.Supports("English"), "specialist route isolated to Hinglish");
+        Check(RomanHinglish.Disagree(new("nahi bolna", .7), new("ab chalo", .89))
+            && !RomanHinglish.Disagree(new("kal call karo", .77), new("Kal call karo.", .84))
+            && RomanHinglish.Result(new("check", double.NaN)).NeedsReview, "conflicting guesses and invalid scores require review");
         var weakMix = new DecodedPhrase("kal team ko phone karna", .74);
         var goodMix = new DecodedPhrase("kal team ko call karna", .85);
         Check(RomanHinglish.CanRetry(weakMix, 64000, "Balanced") &&
@@ -265,6 +278,41 @@ static partial class Program
         Check(host.Current.Entries.Count == 0, "cancelled edit is absent");
         File.Delete(json);
     }
+    static async Task CheckHinglishTake()
+    {
+        var f = new Fixture { Playback = Enumerable.Repeat(.025f, 32000).ToArray() };
+        using var take = new HinglishTake();
+        Check(!take.Ready && f.Meter == null, "opening voice check does not start the microphone");
+        await take.RecordAsync(f, "id", _ => { }, Task.CompletedTask, default);
+        var original = f.LastAudio!;
+        Check(take.CanDecode && f.Disposed == 1 && f.Recognitions == 0, "recording stops before comparison");
+        foreach (string mode in new[] { "Balanced", "Accuracy" })
+        {
+            var result = await take.ReadAsync(f, "mock", mode, default);
+            Check(result.Text.Contains("hello") && f.Peak > .1f && original.SequenceEqual(f.Playback!),
+                "gain is applied to a private copy for each pass");
+        }
+        Check(f.Recognitions == 2 && f.Inserted == 0, "comparison has no insertion path");
+        f.Playback = new float[32000];
+        await take.RecordAsync(f, "id", _ => { }, Task.CompletedTask, default);
+        Check(original.All(v => v == 0) && !take.CanDecode, "replacing a take clears old audio and detects silence");
+        await Reject<InvalidOperationException>(() => take.ReadAsync(f, "mock", "Balanced", default), "no silence recognition");
+        using var abort = new CancellationTokenSource();
+        var stop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = take.RecordAsync(f, "id", _ => { }, stop.Task, abort.Token);
+        abort.Cancel();
+        await Reject<OperationCanceledException>(() => pending, "close while recording");
+        Check(!take.Ready && f.Disposed == 3, "cancellation releases the microphone");
+        pending = take.RecordAsync(f, "id", _ => { }, stop.Task, default);
+        f.Disconnect!();
+        await Reject<IOException>(() => pending, "disconnect discards a partial microphone test");
+        Check(!take.Ready && f.Disposed == 4, "disconnect frees the microphone");
+        f.Playback = null;
+        await take.RecordAsync(f, "id", _ => { }, Task.CompletedTask, default);
+        take.Dispose();
+        Check(f.LastAudio!.All(v => v == 0) && !take.Ready, "closing wipes the last take");
+    }
+
     static async Task Integrity(string folder)
     {
         var bytes = "fixture-only"u8.ToArray();
@@ -287,6 +335,7 @@ static partial class Program
             Simple(); await Lifecycle(); await Integrity(folder); await Persistence(folder);
             await MicrophoneTests(folder);
             await RecognitionTests();
+            await CheckHinglishTake();
             if (args is ["--compare-live", var checkDir])
                 await CompareLive(folder, checkDir);
             else if (args is ["--hinglish", var mixedDir])

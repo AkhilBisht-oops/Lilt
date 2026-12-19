@@ -26,9 +26,14 @@ public sealed class Models(string directory, HttpClient http) : ISpeechModelServ
     public static readonly ModelSpec Hinglish = new("Roman Hinglish · AltSlate Q5", "ggml-altslate-hinglish-q5_0.bin",
         "51b03b728717ab8329cab858f5c2b01cd4f24917659eef1c7fec65471b5d86f3", 175_209_680, "175.2 MB", "Hinglish")
         { SourceFile = "ggml-q5_0.bin" };
-    public static readonly ModelSpec[] Catalog = [Tiny, Small, Turbo, Hindi, Hinglish];
+    // Optional Oriserve Swift Q8, converted by anish2305. No weights bundled.
+    public static readonly ModelSpec Swift = new("Hinglish Swift · Oriserve Q8", "ggml-oriserve-hinglish-q8_0.bin",
+        "8550803dc10fa9f0b3db5cb884f8580c61067b062a67ee169d5789bcd0faec90", 81_768_585, "81.8 MB", "Hinglish");
+    public static readonly ModelSpec[] Catalog = [Tiny, Small, Turbo, Hindi, Hinglish, Swift];
     static Uri DownloadUrl(ModelSpec item)
     {
+        if (item == Swift)
+            return new Uri($"https://huggingface.co/anish2305/airnote-hinglish-stt-ggml/resolve/d4f718b3eb4f3f8026a54c315bcfc54277225b02/{item.File}");
         if (item == Hinglish)
             return new Uri($"https://huggingface.co/altslate/whisper-small-hinglish/resolve/43dc207c15d541270444e22cc94d19b0fed5d74c/{item.SourceFile}");
         string repo = item == Hindi ? "winshades/whisper-base-hindi-ggml" : "ggerganov/whisper.cpp";

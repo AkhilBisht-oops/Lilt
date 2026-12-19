@@ -11,6 +11,42 @@ namespace Voice.Speech;
 // A dependency-free build is useful for headless storage and UI tests. It never synthesizes results.
 public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
 {
+    // A short, explicit local playback of the unprocessed microphone take.
+    // Use the same 16 kHz mono format as capture. Nothing is written to disk.
+    public static async Task ListenAsync(float[] samples, CancellationToken ct)
+    {
+#if SPEECH
+        ct.ThrowIfCancellationRequested();
+        byte[] pcm = new byte[checked(samples.Length * 2)];
+        try
+        {
+            for (int i = 0; i < samples.Length; i++)
+            {
+                short sample = (short)Math.Clamp((int)(samples[i] * 32768f), -32768, 32767);
+                System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(2 * i), sample);
+            }
+            using var stream = new MemoryStream(pcm, writable: false);
+            using var source = new RawSourceWaveStream(stream, new WaveFormat(16000, 16, 1));
+            using var output = new WasapiOut();
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            output.PlaybackStopped += (_, e) =>
+            {
+                if (e.Exception != null) done.TrySetException(e.Exception);
+                else done.TrySetResult();
+            };
+            output.Init(source);
+            ct.ThrowIfCancellationRequested();
+            output.Play();
+            try { await done.Task.WaitAsync(TimeSpan.FromSeconds(15), ct); }
+            finally { output.Stop(); }
+        }
+        finally { Array.Clear(pcm); }
+#else
+        await Task.CompletedTask;
+        throw new NotSupportedException();
+#endif
+    }
+
     // Optional local-only language probe. The host supplies only verified paths.
     public Func<CancellationToken, Task<string?>>? ResolveProbe { get; set; }
     public int ProbeLoads { get; private set; }
@@ -234,6 +270,15 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
     static async Task<SpeechResult> DecodeRomanAsync(WhisperFactory factory, string path, float[] audio,
         string performance, CancellationToken token)
     {
+        if (Pcm.SwiftModel(path))
+        {
+            // Swift was fine-tuned with the English decoder prefix for Roman
+            // text. Keep full audio context even for short mixed sentences.
+            var reading = await DecodeAsync(factory, path, audio, "Hinglish", performance, token,
+                score: true, romanBeam: performance == "Accuracy");
+            return RomanHinglish.Result(reading);
+        }
+
         async Task<SpeechResult> Phrase(float[] samples, bool allowRetry)
         {
             token.ThrowIfCancellationRequested();
@@ -253,17 +298,17 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
             }
             finally { Array.Clear(shifted); }
             var best = RomanHinglish.Prefer(first, second);
-            bool differentLength = RomanHinglish.LengthChanged(first, second);
+            bool disagreement = RomanHinglish.Disagree(first, second);
             if (best.Score < RomanHinglish.RetryBelow && !string.Equals(first.Text, second.Text, StringComparison.OrdinalIgnoreCase))
             {
                 // One last bounded search on the original audio when two weak
                 // readings disagree. Never splice pieces of competing guesses.
                 token.ThrowIfCancellationRequested();
                 var beam = await DecodeAsync(factory, path, samples, "Hinglish", performance, token, score: true, romanBeam: true);
-                differentLength |= RomanHinglish.LengthChanged(first, beam);
+                disagreement |= RomanHinglish.Disagree(first, beam);
                 best = RomanHinglish.Prefer(best, beam);
             }
-            return RomanHinglish.Result(best, differentLength);
+            return RomanHinglish.Result(best, disagreement);
         }
 
         // Short speech stays intact. In longer recordings a long quiet gap
@@ -317,7 +362,8 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
     {
         bool roman = language == "Hinglish" && Pcm.RomanModel(path);
         performance = Pcm.DecodeMode(path, language, performance);
-        int max = performance switch { "Efficient" => 2, "Accuracy" => 8, _ => 4 };
+        bool swift = roman && Pcm.SwiftModel(path);
+        int max = performance switch { "Efficient" => 2, "Accuracy" => 8, _ => swift ? 6 : 4 };
         var builder = factory.CreateBuilder()
             .WithLanguage(roman ? "en" : language switch { "English" => "en", "Hindi" => "hi", _ => throw new ArgumentException() })
             .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, max))
@@ -331,7 +377,7 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
         }
         else if (performance != "Efficient")
             builder.WithBeamSearchSamplingStrategy(beam => beam.WithBeamSize(performance == "Accuracy" ? 5 : 3));
-        int frames = Pcm.ContextFrames(audio16k.Length, performance);
+        int frames = swift ? 0 : Pcm.ContextFrames(audio16k.Length, performance);
         if (frames > 0) builder.WithAudioContextSize(frames);
         // A short, fixed script cue for Hindi. No user history, dictionary
         // content, expected test words or previous transcript is used.
@@ -406,6 +452,20 @@ public static class RomanHinglish
     static int Count(string value) => value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
     public static bool LengthChanged(DecodedPhrase a, DecodedPhrase b) => Count(a.Text) != Count(b.Text);
 
+    // Two guesses can have equal word counts and still say different things.
+    // Mark a disputed short phrase or a substantial rewrite for review.
+    public static bool Disagree(DecodedPhrase first, DecodedPhrase other)
+    {
+        var a = first.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var b = other.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (a.Length != b.Length) return true;
+        int changed = 0;
+        for (int i = 0; i < a.Length; i++)
+            if (!string.Equals(a[i].Trim('.', '?', '!', ','), b[i].Trim('.', '?', '!', ','), StringComparison.OrdinalIgnoreCase))
+                changed++;
+        return changed > 0 && changed * 3 >= a.Length;
+    }
+
     public static DecodedPhrase Prefer(DecodedPhrase current, DecodedPhrase candidate)
     {
         if (string.IsNullOrWhiteSpace(candidate.Text)) return current;
@@ -416,8 +476,8 @@ public static class RomanHinglish
         return candidate;
     }
 
-    public static SpeechResult Result(DecodedPhrase phrase, bool differentLength = false) =>
-        new(phrase.Text, differentLength || phrase.Score < .78);
+    public static SpeechResult Result(DecodedPhrase phrase, bool disagreement = false) =>
+        new(phrase.Text, disagreement || !double.IsFinite(phrase.Score) || phrase.Score < .78);
 }
 
 public static class Pcm
@@ -425,7 +485,10 @@ public static class Pcm
     public static bool HindiBase(string path) =>
         string.Equals(Path.GetFileName(path), "ggml-whisper-base-hindi-q8_0.bin", StringComparison.OrdinalIgnoreCase);
 
-    public static bool RomanModel(string path) =>
+    public static bool SwiftModel(string path) =>
+        string.Equals(Path.GetFileName(path), "ggml-oriserve-hinglish-q8_0.bin", StringComparison.OrdinalIgnoreCase);
+
+    public static bool RomanModel(string path) => SwiftModel(path) ||
         string.Equals(Path.GetFileName(path), "ggml-altslate-hinglish-q5_0.bin", StringComparison.OrdinalIgnoreCase);
 
     // Short context produced repeated words on these Hindi paths. Keep the

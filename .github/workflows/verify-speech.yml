@@ -38,7 +38,7 @@ jobs:
           $original = (Get-FileHash -LiteralPath $local).Hash
           .\backend\tools\UpdateLocal.ps1 -Root $export -SourceOnly
           if ((Get-FileHash -LiteralPath $local).Hash -ne $original) { throw 'Unexpected launcher change' }
-          foreach ($file in @('src\App\Host.cs','src\App\LocalStore.cs','src\Contracts\Services.cs','src\Core\Dictation.cs','src\Core\Formatting.cs','src\Core\Models.cs','src\Speech\WindowsSpeech.cs','tests\Backend.Tests\RecognitionTests.cs','tests\Backend.Tests\MultilingualTests.cs','tests\Backend.Tests\HinglishTests.cs','tests\Backend.Tests\HindiBench.cs','tests\Backend.Tests\MicrophoneTests.cs','tests\Backend.Tests\Program.cs','tests\Backend.Tests\SpeechSample.cs')) {
+          foreach ($file in @('src\App\Host.cs','src\App\HinglishCheck.cs','src\App\LocalStore.cs','src\Contracts\Services.cs','src\Core\Dictation.cs','src\Core\Formatting.cs','src\Core\Models.cs','src\Speech\WindowsSpeech.cs','tests\Backend.Tests\RecognitionTests.cs','tests\Backend.Tests\MultilingualTests.cs','tests\Backend.Tests\HinglishTests.cs','tests\Backend.Tests\HindiBench.cs','tests\Backend.Tests\MicrophoneTests.cs','tests\Backend.Tests\Program.cs','tests\Backend.Tests\SpeechSample.cs')) {
             $actual = (Get-Content -LiteralPath "$export\backend\$file" -Raw -Encoding UTF8).Replace([string][char]13, '').TrimEnd()
             $expected = (Get-Content -LiteralPath "backend\$file" -Raw -Encoding UTF8).Replace([string][char]13, '').TrimEnd()
             if ($actual -cne $expected) { throw "Update mismatch $file" }
@@ -85,7 +85,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Fixture dependency install failed' }
           python backend/tests/fixtures/hinglish.py $dir
           if ($LASTEXITCODE) { throw 'HiACC fixture preparation failed' }
-      - name: Compare Hinglish models and automatic stop timing on the same speech
+      - name: Verify live Hinglish recognition and offline preferences
         if: github.event_name == 'push' || inputs.suite == 'hinglish'
         shell: pwsh
         run: |

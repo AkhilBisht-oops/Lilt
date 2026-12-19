@@ -128,6 +128,55 @@ public static class SpeechSignal
         finally { Array.Clear(levels); }
     }
 
+    public static (int Start, int Length) SpeechWindow(ReadOnlySpan<float> samples, bool swift = false)
+    {
+        // Skip sustained near-silence at the ends. Leave 100 ms on each
+        // side for AltSlate and 250 ms for Swift. Keep all internal pauses.
+        const int frame = 320, minimumGap = 9600;
+        int guard = swift ? 4000 : 1600;
+        int first = -1, end = 0;
+        for (int i = 0; i < samples.Length; i += frame)
+        {
+            var block = samples.Slice(i, Math.Min(frame, samples.Length - i));
+            double power = 0;
+            foreach (float v in block) power += v * v;
+            if (power < block.Length * .0005 * .0005) continue;
+            if (first < 0) first = i;
+            end = i + block.Length;
+        }
+        if (first < 0 || end - first < 1600) return (0, samples.Length);
+        int start = first >= minimumGap ? first - guard : 0;
+        if (samples.Length - end >= minimumGap) end += guard;
+        else end = samples.Length;
+        return (start, end - start);
+    }
+
+    // Called on a disposable capture or a private comparison copy. Match
+    // the two verified Roman filenames, leave other models and faint input
+    // unchanged. Preserve the original recording length for the session.
+    public static async Task<SpeechResult> DecodeAsync(ISpeechService engine, float[] samples,
+        string path, string language, string mode, bool faint, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        float[] selected = samples;
+        if (language == "Hinglish" && !faint)
+        {
+            string name = Path.GetFileName(path);
+            bool swift = name.Equals(Models.Swift.File, StringComparison.OrdinalIgnoreCase);
+            if (swift || name.Equals(Models.Hinglish.File, StringComparison.OrdinalIgnoreCase))
+            {
+                var (start, length) = SpeechWindow(samples, swift);
+                if (length < samples.Length) selected = samples.AsSpan(start, length).ToArray();
+            }
+        }
+        try
+        {
+            BoostQuiet(selected, faint);
+            return await engine.RecognizeWithReviewAsync(selected, path, language, mode, ct);
+        }
+        finally { if (!ReferenceEquals(samples, selected)) Array.Clear(selected); }
+    }
+
     // Only after the signal check. Apply one gain to the entire clip so that
     // quiet consonants survive and pauses don't cause gain pumping.
     public static void BoostQuiet(Span<float> samples, bool recovering = false)

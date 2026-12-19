@@ -76,6 +76,7 @@ public sealed record Profile
     public string LastMultilingual { get; init; } = "";
     public bool PreferHindiBase { get; init; }
     public bool PreferRomanHinglish { get; init; }
+    public bool PreferSwift { get; init; }
     public Entry[] Entries { get; init; } = [];
     public Transcript[] History { get; init; } = [];
     public bool Ready { get; init; }
