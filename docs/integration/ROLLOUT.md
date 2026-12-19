@@ -6,6 +6,31 @@ After a verified model is installed, microphone capture, recognition, formatting
 
 The private Windows check exercises one temporary desktop profile. It rejects calls through the model HTTP client after installation. It does not disconnect Windows, measure traffic outside that client or simulate a million independent PCs. The public release, installer delivery, update service and any future accounts still need their own tests.
 
+## Hinglish with automatic stopping
+
+The [initial Windows comparison](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50530992182) used eight [HiACC adult test](https://huggingface.co/datasets/Trelis/hiacc-adult-test-eval) clips. Each clip had 0.8 seconds of low-level background signal added at the start and 2.8 seconds at the end. This approximates time spent waiting for the microphone and automatic stopping. It cannot reproduce Bluetooth dropouts, clipping, room noise or a particular speaker.
+
+| Pilot, same 86 words | Word edits | Zero-edit sentences | Total recognition time |
+| --- | ---: | ---: | ---: |
+| Existing AltSlate, Balanced | 26 | 2 / 8 | 90.3 s |
+| AltSlate with 250 ms margins | 26 | 2 / 8 | 65.2 s |
+| [Swift Q8](https://huggingface.co/anish2305/airnote-hinglish-stt-ggml), 250 ms margins | 25 | 1 / 8 | 34.5 s |
+| [Apex Q5](https://huggingface.co/dedruck27/whisper-hindi2hinglish-apex-ggml), 250 ms margins | 23 | 1 / 8 | 189.0 s |
+
+In the pilot, Swift improved three clips and worsened four compared with the existing model. Its shorter recognition time makes it practical to try on the same microphone take. Apex needed the fewest edits in aggregate but took over 23 seconds per short sentence on this runner. Lilt offers Swift as an optional second recognizer. Apex remains outside the catalog. These eight examples do not establish a universal winner.
+
+The [follow-up Windows run](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50532172315) on [0a29bd7](https://github.com/AkhilBisht-oops/Lilt/commit/0a29bd73eee916b318bd154ff22f02992577b9d7) passed 300 checks with zero build errors or warnings. The comparison ran eight additional clips first, followed by the eight pilot clips. All sixteen are drawn from the same twenty-speaker test pool used in earlier work.
+
+| Balanced on the same 16 clips | Additional group, 105 words | Pilot group, 86 words | Total edits, 191 words | Zero-edit sentences | Total recognition time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original AltSlate input | 90 | 26 | 116 | 3 / 16 | 162.5 s |
+| AltSlate with 100 ms margins | 17 | 27 | 44 | 3 / 16 | 105.1 s |
+| Optional Swift with 250 ms margins | 33 | 25 | 58 | 4 / 16 | 64.9 s |
+
+**One severe failure accounts for the large aggregate change.** In clip 4 the original AltSlate path made 76 edits for a 13-word phrase. The updated path made one. Edits can exceed the reference length when the model invents extra text. Excluding that clip, AltSlate went from 40 to 43 edits across 178 words. Over all sixteen, four recordings improved, seven were unchanged and five got worse. Swift needed fewer edits than updated AltSlate on seven clips, the same on four and more on five. It made 21 edits on a 17-word phrase. Keep Hinglish experimental and compare representative phrases on the intended device before selecting a model. Continue to check text before sending it.
+
+The [test](../../backend/tests/Backend.Tests/HinglishTests.cs) fed the untrimmed baseline to the speech engine and the other two paths through setup sample sessions with injected audio. It checked that the selected models worked without requests through the model client after installation. The script timed the recognition steps on a shared runner. Cache state and control flow differed, so timings are approximate. The test exercised recording, cancellation, disconnects and clearing through simulated input. It did not test physical earbuds, playback hardware or the interactive dialog on a user's PC.
+
 ## Hinglish sentence accuracy
 
 [Windows run 50528672903](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50528672903) on [8915921](https://github.com/AkhilBisht-oops/Lilt/commit/8915921df180163dd8bf6b74e29f6c3a8181fae5) passed 270 backend checks. It compared the earlier and updated Balanced settings with the same verified AltSlate model and [20 public HiACC adult recordings](https://huggingface.co/datasets/Trelis/hiacc-adult-test-eval). Both versions saw the same audio. The first twelve speakers were used in the [decoding comparison](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50527799705). Eight additional speakers were reserved for this check.
@@ -101,7 +126,7 @@ Assume one complete model per PC, decimal MB and TB, no installer, no protocol o
 | First model | Data | Average over 24 hours | Average over 1 hour |
 | --- | ---: | ---: | ---: |
 | Tiny, 77.7 MB | 77.7 TB | 7.2 Gbit/s | 172.7 Gbit/s |
-| Hindi Base, 81.8 MB | 81.8 TB | 7.6 Gbit/s | 181.8 Gbit/s |
+| Hindi Base or Hinglish Swift, 81.8 MB each | 81.8 TB | 7.6 Gbit/s | 181.8 Gbit/s |
 | 80% Tiny and 20% Small | 159.76 TB | 14.8 Gbit/s | 355.0 Gbit/s |
 | Roman Hinglish Q5, 175.2 MB | 175.2 TB | 16.2 Gbit/s | 389.3 Gbit/s |
 | Small, 488 MB | 488 TB | 45.2 Gbit/s | 1,084.4 Gbit/s |
