@@ -6,6 +6,26 @@ After a verified model is installed, microphone capture, recognition, formatting
 
 The private Windows check exercises one temporary desktop profile. It rejects calls through the model HTTP client after installation. It does not disconnect Windows, measure traffic outside that client or simulate a million independent PCs. The public release, installer delivery, update service and any future accounts still need their own tests.
 
+## What the Windows check established
+
+[Run 50503072697](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50503072697) on [d55ae3d](https://github.com/AkhilBisht-oops/Lilt/commit/d55ae3dcef0ae09d83b412a7c9f906955905aa0f) passed 226 checks. The model HTTP client recorded zero request attempts after installation while each model was used. The launcher upgrade was exercised on a separate source export. The run used public or synthetic speech. These are stop-to-text times on a hosted Windows CPU. They do not predict another PC's latency.
+
+| Input | Configuration | Time after stop | Word edits |
+| --- | --- | ---: | ---: |
+| English synthetic “dictation” phrase | Small, Accuracy, warm | 12.855 s | 0 / 8 |
+| Same phrase | Small, Balanced, warm | 2.967 s | 0 / 8 |
+| English synthetic “equation” phrase | Small, Accuracy, warm | 12.734 s | 0 / 8 |
+| Same phrase | Small, Balanced, warm | 2.973 s | 0 / 8 |
+| Two Hindi speakers reading the same sentence | Small, Accuracy | 16.3–16.5 s | 13 / 20 |
+| Same speakers | Small, Balanced | 6.4–6.5 s | 20 / 20 |
+| Same speakers | Turbo Q5, Balanced | 23.1–28.9 s | 11 / 20 |
+| Hindi joined to synthetic English with silence | Small, Balanced with Tiny installed | 11.8 s | 7 / 18 |
+| Same joined audio | Turbo Q5, Balanced with Tiny installed | 44.0 s | 6 / 18 |
+
+**Release recommendation.** Continue private English testing with Small and Balanced. Keep Hindi and Hinglish experimental. Small in Balanced mode repeated words on a Hindi clip. The Hindi tests require recognizable script and a relative improvement on Turbo. These checks allow substantial errors. Both mixed runs kept the languages in order. The fixture includes a deliberate pause and cannot establish conversational code-switching quality.
+
+Before widening language support, compare representative speakers and devices in each language with held-out natural phrases. Report word edits and character edits, track repetitions, distinguish English spellings of proper names from lost content, and measure median and 95th-percentile latency on each hardware tier. The [FLEURS](https://huggingface.co/datasets/google/fleurs/tree/main/data/hi_in) test is too small for a population estimate. No speech or transcripts from a user's PC were used.
+
 ## Illustrative traffic for one million installs
 
 Assume one complete model per PC, decimal MB and TB, no installer, no protocol overhead and no retries. Use the displayed file sizes. The table shows aggregate delivery across download servers and caches.
