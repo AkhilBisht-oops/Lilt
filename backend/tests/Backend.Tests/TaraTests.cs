@@ -23,6 +23,8 @@ static partial class Program
             && !TaraOutput.Suspect("no no I mean five", 32000), "review loops without removing words");
         Check(Formatting.Transform("test word", Config with { Language = Models.Roman, Punctuation = false,
             Rules = [new("test word", "TestWord", "Hinglish", true, false)] }) == "TestWord", "shared Roman dictionary");
+        Check(new Profile().Put(new Entry("", "Word", "foo", "Foo", Models.Roman, true)).Entries.Single().Language == "Hinglish",
+            "Roman and mixed-script entries use the same dictionary");
         using var http = new HttpClient(new ModelTraffic { Offline = true });
         using var models = new Models(Path.Combine(folder, "MissingTara", "Models"), http);
         Check(!models.TaraReady && await models.ResolveAsync(Models.Tara.Name, default) == null, "runtime absent");
@@ -32,7 +34,7 @@ static partial class Program
 
     // The supplied installation is read-only. The settings and all transcripts
     // are isolated in a new temporary profile. Only public test data is used.
-    static async Task TaraBench(string folder, string root, string dir)
+    static async Task TaraBench(string folder, string root, string dir, bool mixedOnly = false)
     {
         var network = new ModelTraffic { Offline = true };
         using var http = new HttpClient(network);
@@ -45,15 +47,18 @@ static partial class Program
             host.Current.Languages.Contains(Models.Roman), "verified Tara in UI");
         string path = (await models.ResolveAsync(Models.Tara.Name, default))!;
         var clock = Stopwatch.StartNew();
-        var english = ReadSample(Path.Combine(dir, "jfk.wav"));
-        try
+        if (!mixedOnly)
         {
-            var en = await engine.RecognizeWithReviewAsync(english, path, "English", "Balanced", default);
-            int errors = WordEdits(Reference, en.Text);
-            Console.WriteLine($"TARA English edits {errors}/{Words(Reference).Length} device {engine.TaraDevice} cold {clock.ElapsedMilliseconds} ms");
-            Check(errors < 8, "public English phrase");
+            var english = ReadSample(Path.Combine(dir, "jfk.wav"));
+            try
+            {
+                var en = await engine.RecognizeWithReviewAsync(english, path, "English", "Balanced", default);
+                int errors = WordEdits(Reference, en.Text);
+                Console.WriteLine($"TARA English edits {errors}/{Words(Reference).Length} device {engine.TaraDevice} cold {clock.ElapsedMilliseconds} ms");
+                Check(errors < 8, "public English phrase");
+            }
+            finally { Array.Clear(english); }
         }
-        finally { Array.Clear(english); }
 
         async Task<string> Listen(float[] samples, string language, string mode = "Balanced")
         {
@@ -72,7 +77,7 @@ static partial class Program
             finally { input.Playback = null; }
         }
 
-        if (File.Exists(Path.Combine(dir, "hindi-dev.tar.gz")))
+        if (!mixedOnly && File.Exists(Path.Combine(dir, "hindi-dev.tar.gz")))
         {
             var hindi = HindiClips(Path.Combine(dir, "hindi-dev.tar.gz"));
             try
@@ -82,6 +87,34 @@ static partial class Program
                 Check(hi.Any(c => c >= '\u0900' && c <= '\u097f'), "Hindi script");
             }
             finally { foreach (var clip in hindi) Array.Clear(clip); }
+        }
+        if (mixedOnly)
+        {
+            // Two full, independent passes through real host sessions. The
+            // 12-minute CPU job cannot fit the full GPU-oriented benchmark.
+            foreach (int index in new[] { 4, 1 })
+            {
+                var (clip, reference) = ReadHiacc(dir, index);
+                var live = LiveAudio(clip);
+                try
+                {
+                    var language = index == 4 ? "Hinglish" : Models.Roman;
+                    var then = clock.ElapsedMilliseconds;
+                    var text = await Listen(live, language);
+                    var ms = clock.ElapsedMilliseconds - then;
+                    int score = MixedEdits(reference, text), count = Words(reference).Length;
+                    Console.WriteLine($"TARA {language} clip {index} edits {score}/{count} device {engine.TaraDevice} {ms} ms");
+                    Check(score < count && text.Any(char.IsAsciiLetter), "reference words retained in mixed speech");
+                    if (language == Models.Roman)
+                        Check(!text.Any(c => c >= '\u0905' && c <= '\u0939'), "Roman output in app");
+                    else Check(text.Any(c => c >= '\u0905' && c <= '\u0939'), "mixed-script output in app");
+                }
+                finally { Array.Clear(clip); Array.Clear(live); }
+            }
+            Check(engine.ModelLoadCount == 1 && engine.ProbeLoads == 0 && network.Blocked == 0, "worker reused offline");
+            engine.ReleaseModel();
+            Check(!engine.HasIdleModel, "Tara released after mixed check");
+            return;
         }
         int words = 0, edits = 0, roman = 0, clips = 0, exact = 0;
         long elapsed = 0;
@@ -99,6 +132,7 @@ static partial class Program
                 int count = Words(reference).Length;
                 int score = MixedEdits(reference, mixed);
                 int latin = MixedEdits(reference, TaraOutput.Latin(mixed));
+                Console.WriteLine($"TARA clip {i} mixed {score}/{count} roman {latin} {ms} ms");
                 if (clips == 0)
                 {
                     string rendered = await Listen(live, Models.Roman, "Accuracy");
@@ -107,7 +141,6 @@ static partial class Program
                 }
                 words += count; edits += score; roman += latin; clips++; elapsed += ms;
                 if (score == 0) exact++;
-                Console.WriteLine($"TARA clip {i} mixed {score}/{count} roman {latin} warm {ms} ms");
             }
             finally { Array.Clear(clip); Array.Clear(live); }
         }

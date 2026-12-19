@@ -85,23 +85,14 @@ jobs:
           if ($LASTEXITCODE) { throw 'Fixture dependency install failed' }
           python backend/tests/fixtures/hinglish.py $dir
           if ($LASTEXITCODE) { throw 'HiACC fixture preparation failed' }
-      - name: Verify Tara on public English, Hindi and mixed speech
+      - name: Verify Tara mixed and Roman modes with the Windows host
         if: github.event_name == 'push' || inputs.suite == 'tara'
         shell: pwsh
         run: |
           $dir = Join-Path $env:RUNNER_TEMP 'hinglish'
           $profileDir = Join-Path $env:RUNNER_TEMP 'Tara test'
           .\backend\tools\InstallTara.ps1 -ProfileDir $profileDir -Device cpu -DownloadWeights
-          $sample = Join-Path $dir 'jfk.wav'
-          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav' -OutFile $sample -TimeoutSec 60
-          $hindi = Join-Path $dir 'hindi-dev.tar.gz'
-          Invoke-WebRequest -Uri 'https://huggingface.co/datasets/google/fleurs/resolve/d7c758a6dceecd54a98cac43404d3d576e721f07/data/hi_in/audio/dev.tar.gz' -OutFile $hindi -TimeoutSec 90
-          dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- --tara $profileDir $dir
-          if ($LASTEXITCODE) {
-            # Reproduce startup on the pinned public fixtures only. Never pass a user profile.
-            & "$profileDir\TaraRuntime\Scripts\python.exe" -I -B -c "import runpy,sys; w=runpy.run_path('backend/src/Speech/tara_worker.py'); run=w['load'](sys.argv[1]); print(run(bytearray(64000),2,1)['device'])" "$profileDir\Models\trelis-tara-v1.safetensors"
-            throw 'Tara comparison failed'
-          }
+          dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- --tara-mixed $profileDir $dir
       - name: Verify live Hinglish recognition and offline preferences
         if: inputs.suite == 'hinglish'
         shell: pwsh

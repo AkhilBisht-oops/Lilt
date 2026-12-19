@@ -1,6 +1,7 @@
 # Upgrade an exported Lilt development copy without replacing its local paths or data.
 [CmdletBinding()]
-param([string]$Root = 'D:\Lilt', [switch]$SourceOnly)
+param([string]$Root = 'D:\Lilt', [switch]$SourceOnly,
+      [ValidateSet('cpu','cu128')][string]$TaraDevice)
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path -LiteralPath $Root).Path
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
@@ -11,7 +12,7 @@ $warm = 'b44fb6d786c14e0c571c878e63dd7fc58ba85c01'
 $mixed = 'd64b49b74a41a9b7745eeb15c77f71fb6782a808'
 $layout = '7e55f18323e137a96a8eb3fb03b48d3bbd8c962b'
 $turbo = '65da38064ee5be674acf28c3c4227a8e5724d2c0'
-$revisions = @($base, $mic, $accuracy, $warm, $mixed, $layout, $turbo, 'd55ae3dcef0ae09d83b412a7c9f906955905aa0f', '35b992145c2a399478139e1ff911cc645344fa11', '515cf2b85babef010ef60e3d5e4d94d966a8c8f7', 'c59b52125186ab6dc43590c45d9f5e5bc7ba773b', '55e9ee9277da43a16322d926001512621593e7f8', '6496ec271aca94e0b3127df545d690e1de49a02b', '1ec8eea67a4c8293e2097c0f9961a3a4affaf3ca', '076c440a8a29fb1a22c75b983f6f6e03697f6f50', '1d7046b79667fc4fd99f374aea836510909b1418', '8915921df180163dd8bf6b74e29f6c3a8181fae5', '799910173f07ff21c46f083ded19c4e2e22af25f', '0a29bd73eee916b318bd154ff22f02992577b9d7')
+$revisions = @($base, $mic, $accuracy, $warm, $mixed, $layout, $turbo, 'd55ae3dcef0ae09d83b412a7c9f906955905aa0f', '35b992145c2a399478139e1ff911cc645344fa11', '515cf2b85babef010ef60e3d5e4d94d966a8c8f7', 'c59b52125186ab6dc43590c45d9f5e5bc7ba773b', '55e9ee9277da43a16322d926001512621593e7f8', '6496ec271aca94e0b3127df545d690e1de49a02b', '1ec8eea67a4c8293e2097c0f9961a3a4affaf3ca', '076c440a8a29fb1a22c75b983f6f6e03697f6f50', '1d7046b79667fc4fd99f374aea836510909b1418', '8915921df180163dd8bf6b74e29f6c3a8181fae5', '799910173f07ff21c46f083ded19c4e2e22af25f', '0a29bd73eee916b318bd154ff22f02992577b9d7', 'e8f5012613e21f90b93c61ee4ed1dba9c8b0182b')
 $files = @(
     'backend/src/App/Host.cs',
     'backend/src/App/HinglishCheck.cs',
@@ -72,6 +73,18 @@ foreach ($file in $files) {
         Copy-Item -LiteralPath "$Root\$file" -Destination "$backup\original\$file"
     }
     $changes += $file
+}
+if ($TaraDevice) {
+    if ($SourceOnly) { throw 'Tara cannot be installed during a source-only update.' }
+    $stage = Join-Path $Root '.local\tara-stage'
+    $runtimeArgs = @{ ProfileDir = (Join-Path $Root '.local\profile'); Device = $TaraDevice }
+    if (Test-Path -LiteralPath "$stage\model.safetensors" -PathType Leaf) {
+        $runtimeArgs.Weights = "$stage\model.safetensors"
+        $runtimeArgs.Assets = $stage
+    } elseif (Test-Path -LiteralPath "$stage\model.part" -PathType Leaf) {
+        throw 'The Tara model download is incomplete. Let the download finish before updating.'
+    } else { $runtimeArgs.DownloadWeights = $true }
+    & "$repo\backend\tools\InstallTara.ps1" @runtimeArgs
 }
 Write-Host "Backup folder $backup"
 $applied = @()

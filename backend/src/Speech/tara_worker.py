@@ -44,7 +44,7 @@ def load(weights):
     generation = json.loads((root / "generation_config.json").read_bytes())
     extractor = WhisperFeatureExtractor.from_json_file(str(root / "preprocessor_config.json"))
     config = WhisperConfig.from_json_file(str(root / "config.json"))
-    torch.set_num_threads(min(6, max(1, (os.cpu_count() or 4) // 2)))
+    torch.set_num_threads(min(6, max(1, os.cpu_count() or 4)))
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = (torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16) if device == "cuda" else torch.float32
     # Build on meta to avoid allocating a second full CPU copy at startup.

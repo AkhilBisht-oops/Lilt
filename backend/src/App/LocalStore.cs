@@ -127,6 +127,7 @@ public sealed record Profile
     }
     public Profile Put(Entry entry, bool importing = false)
     {
+        if (entry?.Language == Models.Roman) entry = entry with { Language = "Hinglish" };
         if (entry == null || entry.Type is not ("Word" or "Phrase" or "Replacement" or "Snippet")
             || entry.Language is not ("English" or "Hindi" or "Hinglish")
             || string.IsNullOrWhiteSpace(entry.Phrase) || entry.Phrase.Length > 160
