@@ -222,13 +222,17 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
     static async Task<string> DecodeAsync(WhisperFactory factory, string path, float[] audio16k, string language,
         string performance, CancellationToken token)
     {
+        bool roman = language == "Hinglish (Roman)";
         performance = Pcm.DecodeMode(path, language, performance);
         int max = performance switch { "Efficient" => 2, "Accuracy" => 8, _ => 4 };
         var builder = factory.CreateBuilder()
-            .WithLanguage(language switch { "English" => "en", "Hindi" => "hi", _ => throw new ArgumentException() })
+            .WithLanguage(language switch { "English" or "Hinglish (Roman)" => "en", "Hindi" => "hi", _ => throw new ArgumentException() })
             .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, max))
             .WithTemperature(0f);
-        if (performance != "Efficient")
+        // The Roman specialist uses its trained language token and a
+        // deterministic pass, with no temperature retries or translation.
+        if (roman) builder.WithTemperatureInc(0f).WithGreedySamplingStrategy();
+        else if (performance != "Efficient")
             builder.WithBeamSearchSamplingStrategy(beam => beam.WithBeamSize(performance == "Accuracy" ? 5 : 3));
         int frames = Pcm.ContextFrames(audio16k.Length, performance);
         if (frames > 0) builder.WithAudioContextSize(frames);
@@ -253,7 +257,9 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
                 token.ThrowIfCancellationRequested();
                 if (!string.IsNullOrWhiteSpace(segment.Text)) transcript.Append(segment.Text.Trim()).Append(' ');
             }
-            return transcript.ToString().Trim();
+            string result = transcript.ToString().Trim();
+            return roman && result.TrimEnd('.', '!', '?').Equals("nan", StringComparison.OrdinalIgnoreCase)
+                ? "" : result;
         }
         finally { if (padded != null) Array.Clear(padded); }
     }

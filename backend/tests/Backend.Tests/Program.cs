@@ -210,7 +210,9 @@ static partial class Program
             Simple(); await Lifecycle(); await Integrity(folder); await Persistence(folder);
             await MicrophoneTests(folder);
             await RecognitionTests();
-            if (args is ["--hindi-bench", var samples])
+            if (args is ["--hinglish", var mixedDir])
+                await MixedBench(folder, mixedDir);
+            else if (args is ["--hindi-bench", var samples])
             {
                 await SpeechSample(folder, Path.Combine(samples, "jfk.wav"), null);
                 await HindiBench(folder, samples);
