@@ -264,12 +264,14 @@ public static class Pcm
         var ends = new List<int>();
         int previous = -1, start = 0, voiced = 0;
         const int frame = 320;
-        for (int pos = 0; pos + frame <= audio.Length && ends.Count < 3; pos += frame)
+        // Keep counting voiced frames after the final allowed cut so that
+        // the last clause can still pass the trailing click check.
+        for (int pos = 0; pos + frame <= audio.Length; pos += frame)
         {
             double power = 0;
             foreach (float v in audio.Slice(pos, frame)) power += v * v;
             if (power < frame * .002 * .002) continue;
-            if (previous >= 0 && pos - previous >= 35 * frame && voiced >= 20 &&
+            if (ends.Count < 3 && previous >= 0 && pos - previous >= 35 * frame && voiced >= 20 &&
                 previous - start >= 24000 && audio.Length - pos >= 24000)
             {
                 start = previous + (pos - previous) / 2;

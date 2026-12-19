@@ -52,7 +52,10 @@ static partial class Program
         Check(Pcm.ClauseEnds(joined).SequenceEqual(new[] { 40000, 80000 }), "split in silence without dropping samples");
         Check(Pcm.ClauseEnds([.. a, .. new float[8000], .. a]).Count == 1, "short pause preserved");
         Check(Pcm.ClauseEnds([.. new float[24000], .. a, .. new float[24000]]).Count == 1, "ignore edge silence");
-        Check(Pcm.ClauseEnds([.. joined, .. new float[16000], .. joined, .. new float[16000], .. joined]).Count == 4, "bound passes");
+        float[] many = [.. joined, .. new float[16000], .. joined, .. new float[16000], .. joined];
+        Check(Pcm.ClauseEnds(many).SequenceEqual(new[] { 40000, 88000, 136000, many.Length }), "bound passes without truncation");
+        float[] click = [.. a, .. new float[16000], 1f, .. new float[32000]];
+        Check(Pcm.ClauseEnds(click).SequenceEqual(new[] { click.Length }), "trailing click is not a clause");
     }
 
     // Google FLEURS, Hindi development set, CC BY 4.0. Two speakers

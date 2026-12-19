@@ -8,6 +8,7 @@ $base = '4c8ff022a18295417cbc2006cbab6fea0a96ca1e'
 $mic = '3c22d67bb1427aed098dc6583b0acfd82146bf90'
 $accuracy = 'ee0c3c3f8ce070eb7ac8d7027adc4212af8b78b4'
 $warm = 'b44fb6d786c14e0c571c878e63dd7fc58ba85c01'
+$mixed = 'd64b49b74a41a9b7745eeb15c77f71fb6782a808'
 $files = @(
     'backend/src/App/Host.cs',
     'backend/src/Core/Dictation.cs',
@@ -34,7 +35,7 @@ function Get-LiltSource([string]$Path) {
 }
 $backup = Join-Path $Root ('.local\backup-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($backup)
-foreach ($rev in @($base, $mic, $accuracy, $warm)) {
+foreach ($rev in @($base, $mic, $accuracy, $warm, $mixed)) {
     $zip = Join-Path $backup "$rev.zip"
     git -C $repo archive --format=zip --output="$zip" $rev backend/src backend/tests/Backend.Tests
     if ($LASTEXITCODE) { throw 'Missing reference version. Use a fresh clone with the previous commits.' }
@@ -48,7 +49,8 @@ foreach ($file in $files) {
     if ($current -ceq $next) { continue }
     if ($current -cne (Get-LiltSource "$backup\$base\$file") -and $current -cne (Get-LiltSource "$backup\$mic\$file") -and
         $current -cne (Get-LiltSource "$backup\$accuracy\$file") -and
-        $current -cne (Get-LiltSource "$backup\$warm\$file")) {
+        $current -cne (Get-LiltSource "$backup\$warm\$file") -and
+        $current -cne (Get-LiltSource "$backup\$mixed\$file")) {
         throw "Found local edits in $file. No source was replaced."
     }
     if ($null -ne $current) {

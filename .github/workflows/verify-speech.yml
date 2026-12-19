@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 6
+          fetch-depth: 8
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
@@ -72,6 +72,11 @@ jobs:
           Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav' -OutFile $sample -TimeoutSec 60
           if ((Get-Item -LiteralPath $sample).Length -gt 2000000) { throw 'Unexpected sample size' }
           $hindi = Join-Path $env:RUNNER_TEMP 'hindi-dev.tar.gz'
-          Invoke-WebRequest -Uri 'https://huggingface.co/datasets/google/fleurs/resolve/d7c758a6dceecd54a98cac43404d3d576e721f07/data/hi_in/audio/dev.tar.gz' -OutFile $hindi -TimeoutSec 120 -MaximumRetryCount 1
+          $source = 'https://huggingface.co/datasets/google/fleurs/resolve'
+          try {
+            Invoke-WebRequest -Uri "$source/d7c758a6dceecd54a98cac43404d3d576e721f07/data/hi_in/audio/dev.tar.gz" -OutFile $hindi -TimeoutSec 95
+          } catch {
+            Invoke-WebRequest -Uri "$source/main/data/hi_in/audio/dev.tar.gz" -OutFile $hindi -TimeoutSec 95
+          }
           if ((Get-FileHash -LiteralPath $hindi).Hash -ne '9adbca6d6fc70e40c121910941bcd7c8906eee60b402b6d21b4bd160e20030c7') { throw 'Unexpected FLEURS archive' }
           dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- $sample --accuracy $env:RUNNER_TEMP
