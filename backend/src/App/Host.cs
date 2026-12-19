@@ -73,8 +73,13 @@ public sealed class Host : IPresentationHost, IDisposable
     Snapshot Snapshot()
     {
         var s = profile.Settings;
-        var choices = Models.Catalog.Where(m => m.Supports(s.Language))
-            .Select(m => new ModelItem(m.Name, m.DisplaySize, installed.Contains(m.Name) ? "Verified locally" : "Needs installation", true, installed.Contains(m.Name))).ToArray();
+        var choices = Models.Catalog.Where(m => m.Supports(s.Language)).Select(m =>
+        {
+            bool ready = installed.Contains(m.Name);
+            string status = ready ? (m.Name == s.Model ? "Active · Verified locally" : "Verified locally") : "Needs installation";
+            if (m == Models.Hindi) status += " · Recommended for Hindi";
+            return new ModelItem(m.Name, m.DisplaySize, status, true, ready);
+        }).ToArray();
         var enabled = new HashSet<Request>{Request.Apply,Request.Finish,Request.Pause,Request.Cancel,Request.Review,Request.Confirm,
             Request.AddEntry,Request.RemoveEntry,Request.ClearHistory,Request.RemoveHistory,Request.Copy,Request.ClearLocal,
             Request.ImportEntries,Request.ExportEntries,Request.ExportHistory,Request.PermissionSettings};
@@ -332,7 +337,16 @@ public sealed class Host : IPresentationHost, IDisposable
             case Request.Finish:
                 try { Update((Preferences)p!, action.Kind == Request.Finish); }
                 catch (ArgumentException) { Report(new(Phase.Error, Notice: "Choose a free shortcut such as Ctrl+Shift+Space.")); throw; }
-                return ((Preferences)p!).Diagnostics ? "Saved. Optional diagnostics remain off." : "Saved on this PC.";
+                if (((Preferences)p!).Diagnostics) return "Saved. Optional diagnostics remain off.";
+                if (profile.Settings.Language == "Hindi")
+                {
+                    string selected = profile.Settings.Model;
+                    if (selected == Models.Hindi.Name) return $"Hindi is set to {selected}.";
+                    string choose = installed.Contains(Models.Hindi.Name)
+                        ? "select Hindi Base and apply" : "select Hindi Base and click Download selected";
+                    return $"Hindi is set to {selected}. For Hindi dictation, open Models, {choose}.";
+                }
+                return "Saved on this PC.";
             case Request.AddEntry: Save(profile.Put((Entry)p!)); return "Entry saved.";
             case Request.RemoveEntry: Save(profile with { Entries = profile.Entries.Where(e => e.Id != ((Entry)p!).Id).ToArray() }); return "Entry removed.";
             case Request.Copy: Clipboard.SetText(profile.History.Single(t => t.Id == ((Transcript)p!).Id).Text); return "Copied.";

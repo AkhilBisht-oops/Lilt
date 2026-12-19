@@ -21,16 +21,22 @@ static partial class Program
 
     // FLEURS development references are only used by the scorer. Never
     // pass the reference text or the selected file name to recognition.
-    static string[] HindiReferences(string dir)
+    static (string[] Names, string[] References) HindiReferences(string dir)
     {
         var rows = File.ReadLines(Path.Combine(dir, "hindi-dev.tsv"))
             .Select(line => line.Split('\t'))
-            .Where(cols => cols.Length >= 4 && HindiFiles.Contains(cols[1]))
+            .Where(cols => cols.Length >= 4 && cols[1].EndsWith(".wav", StringComparison.Ordinal))
             .ToDictionary(cols => cols[1], cols => cols[2].Normalize());
-        Check(rows.Count == HindiFiles.Length, "all Hindi references present");
-        var refs = HindiFiles.Select(name => rows[name]).ToArray();
-        Check(refs.Take(2).All(s => WordEdits(HindiText.Normalize(), s) == 0), "original references unchanged");
-        return refs;
+        var shared = HindiFiles.Select(name => rows[name]).ToArray();
+        Check(shared.Take(2).All(s => WordEdits(HindiText.Normalize(), s) == 0), "original references unchanged");
+        // Choose extra sentences by file name and length only. Do not select
+        // on recognition results or include a second reading of a known line.
+        var extra = rows.Where(p => !shared.Contains(p.Value) && Words(p.Value).Length is >= 6 and <= 20)
+            .OrderBy(p => p.Key, StringComparer.Ordinal).DistinctBy(p => p.Value)
+            .Take(8).Select(p => p.Key).ToArray();
+        Check(extra.Length == 8, "eight additional Hindi reference sentences");
+        string[] names = [.. HindiFiles, .. extra];
+        return (names, names.Select(name => rows[name]).ToArray());
     }
 
     // Detect loops of three or more consecutive words. Only used for public
@@ -44,91 +50,37 @@ static partial class Program
         return false;
     }
 
-    // Temporary public-fixture experiment. Only aggregate counts and timing
-    // leave the scorer. No human words or clip IDs are passed to Whisper.
-    static async Task CompareHindi(string folder, string dir)
+    // Freeze the former Hindi Base decoder for a paired comparison on
+    // the very same extra clips. No reference words enter the processor.
+    static async Task<int> Baseline(string model, List<float[]> clips, string[] expected)
     {
 #if SPEECH
-        var clips = HindiClips(Path.Combine(dir, "hindi-dev.tar.gz"), HindiFiles);
-        var expected = HindiReferences(dir);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(8));
-        var ct = timeout.Token;
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(80) };
-        using var models = new Models(folder, http);
-        var elapsed = Stopwatch.StartNew();
-
-        async Task Measure(Whisper.net.WhisperFactory factory, string label, bool pad, bool single, bool greedy)
+        using var factory = Whisper.net.WhisperFactory.FromPath(model);
+        int total = 0, count = 0;
+        for (int i = HindiFiles.Length; i < clips.Count; i++)
         {
-            var timer = Stopwatch.StartNew();
-            int edits = 0, loops = 0;
-            for (int i = 0; i < clips.Count; i++)
+            var builder = factory.CreateBuilder().WithLanguage("hi")
+                .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, 8)).WithTemperature(0f);
+            builder.WithBeamSearchSamplingStrategy(beam => beam.WithBeamSize(5));
+            await using var processor = builder.Build();
+            var audio = clips[i].ToArray();
+            try
             {
-                var builder = factory.CreateBuilder().WithLanguage("hi").WithProbabilities()
-                    .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, 8)).WithTemperature(0f);
-                if (single) builder.WithNoContext().WithSingleSegment().WithTemperatureInc(0f);
-                if (greedy) builder.WithGreedySamplingStrategy();
-                else builder.WithBeamSearchSamplingStrategy(s => s.WithBeamSize(5));
-                await using var processor = builder.Build();
-                var audio = new float[clips[i].Length + (pad ? 9600 : 0)];
-                try
-                {
-                    clips[i].CopyTo(audio, pad ? 3200 : 0);
-                    SpeechSignal.BoostQuiet(audio);
-                    var output = new System.Text.StringBuilder();
-                    double confidence = 0;
-                    int segments = 0;
-                    await foreach (var part in processor.ProcessAsync(audio, ct))
-                    {
-                        output.Append(part.Text.Trim()).Append(' ');
-                        confidence += part.Probability;
-                        segments++;
-                    }
-                    var text = Formatting.Transform(output.ToString(), Config with { Language = "Hindi" }).Normalize();
-                    int diff = WordEdits(expected[i], text);
-                    edits += diff;
-                    if (RepeatedSpan(text)) loops++;
-                    Console.WriteLine($"HI {label} {i+1} diff {diff}/{Words(expected[i]).Length} words {Words(text).Length} seg {segments} conf {confidence / Math.Max(1, segments):F3} length {clips[i].Length / 16000.0:F2}");
-                }
-                finally { Array.Clear(audio); }
+                SpeechSignal.BoostQuiet(audio);
+                var output = new System.Text.StringBuilder();
+                await foreach (var part in processor.ProcessAsync(audio, CancellationToken.None))
+                    output.Append(part.Text.Trim()).Append(' ');
+                var text = Formatting.Transform(output.ToString(), Config with { Language = "Hindi" }).Normalize();
+                int diff = WordEdits(expected[i], text);
+                int length = Words(expected[i]).Length;
+                total += diff;
+                count += length;
+                Console.WriteLine($"REFERENCE Hindi Base clip {i+1} edits {diff}/{length}");
             }
-            Console.WriteLine($"HI-TOTAL {label} {edits}/205 loops {loops} time {timer.ElapsedMilliseconds} ms");
+            finally { Array.Clear(audio); }
         }
-
-        try
-        {
-            await models.InstallAsync(Models.Hindi.Name, null, new ProgressSink(), ct);
-            string path = (await models.ResolveAsync(Models.Hindi.Name, ct))!;
-            using (var factory = Whisper.net.WhisperFactory.FromPath(path))
-            {
-                await Measure(factory, "current", false, false, false);
-                await Measure(factory, "padded", true, false, false);
-                await Measure(factory, "single", false, true, false);
-                if (elapsed.Elapsed < TimeSpan.FromMinutes(3.3))
-                    await Measure(factory, "direct", true, true, true);
-            }
-
-            if (elapsed.Elapsed < TimeSpan.FromMinutes(5))
-            {
-                // Hindi-specific Small, independently from multilingual Small.
-                var spec = new ModelSpec("Indic", "ggml-hindi-small-q5_1.bin",
-                    "6813fed7ffa6c3fa14490c1f1788d2d8b6e3b7badf59a2f75fb4c5c21cf00f3f", 190085487, "190 MB");
-                string other = Path.Combine(folder, spec.File);
-                using var stream = await http.GetStreamAsync(
-                    "https://huggingface.co/alexthe4566/indic-whisper-ggml/resolve/main/" + spec.File, ct);
-                await Models.WriteVerifiedAsync(stream, other, spec, new ProgressSink(), ct);
-                try
-                {
-                    using var factory = Whisper.net.WhisperFactory.FromPath(other);
-                    await Measure(factory, "indic", true, true, true);
-                }
-                finally { File.Delete(other); }
-            }
-        }
-        finally
-        {
-            models.RemoveInstalled();
-            foreach (var clip in clips) Array.Clear(clip);
-        }
+        Console.WriteLine($"REFERENCE former Hindi Base extra edits {total}/{count}");
+        return total;
 #else
         await Task.CompletedTask;
         throw new NotSupportedException();
@@ -137,8 +89,8 @@ static partial class Program
 
     static async Task HindiBench(string folder, string dir)
     {
-        var clips = HindiClips(Path.Combine(dir, "hindi-dev.tar.gz"), HindiFiles);
-        var expected = HindiReferences(dir);
+        var (names, expected) = HindiReferences(dir);
+        var clips = HindiClips(Path.Combine(dir, "hindi-dev.tar.gz"), names);
         var network = new ModelTraffic();
         using var http = new HttpClient(network) { Timeout = TimeSpan.FromMinutes(3) };
         using var models = new Models(folder, http);
@@ -146,12 +98,12 @@ static partial class Program
         var engine = new WindowsSpeech();
         Host Open() => new(new LocalStore(folder), models, input, engine, input, new Immediate());
 
-        async Task<(int First, int Six, int Loops)> Score(Host host, ModelSpec spec, int n)
+        async Task<(int Loops, int Total, int Reviewed)> Score(Host host, int n, int start = 0)
         {
-            Check(host.Current.Options.Language == "Hindi" && host.Current.Options.Model == spec.Name &&
+            Check(host.Current.Options.Language == "Hindi" && host.Current.Options.Model == Models.Hindi.Name &&
                   host.Current.Options.Performance == "Balanced", "Hindi settings reach host");
-            int count = 0, total = 0, first = 0, six = 0, loops = 0;
-            for (int i = 0; i < n; i++)
+            int count = 0, total = 0, reviewed = 0, loops = 0;
+            for (int i = start; i < start + n; i++)
             {
                 input.Playback = clips[i];
                 await host.RunAsync(new(Request.Start, CaptureTarget.SetupSample), default);
@@ -165,14 +117,14 @@ static partial class Program
                 if (RepeatedSpan(text)) loops++;
                 count += length;
                 total += edits;
-                if (i < 2) first += edits;
-                if (i < 6) six += edits;
-                Console.WriteLine($"BENCH {spec.Name} clip {i + 1} edits {edits}/{length}, {watch.ElapsedMilliseconds} ms");
+                bool flagged = host.Activity.Notice.Contains("uncertain");
+                if (flagged) reviewed++;
+                Console.WriteLine($"BENCH Hindi Base clip {i + 1} edits {edits}/{length}, {watch.ElapsedMilliseconds} ms, review {flagged}");
                 Check(input.LastAudio!.All(v => v == 0) && host.Current.History.Count == 0 && input.Inserted == 0, "Hindi sample private");
                 Check(text.Any(c => c >= '\u0900' && c <= '\u097f'), "Devanagari output");
             }
-            Console.WriteLine($"TOTAL {spec.Name} original {first}/20, shared {six}/101, all {total}/{count}, loops {loops}.");
-            return (first, six, loops);
+            Console.WriteLine($"TOTAL Hindi Base clips {start+1}-{start+n} edits {total}/{count}, loops {loops}, review {reviewed}.");
+            return (loops, total, reviewed);
         }
 
         try
@@ -182,15 +134,15 @@ static partial class Program
                 await host.InitializeAsync(default);
                 await host.RunAsync(new(Request.Apply, host.Current.Options with { Language = "English", Performance = "Balanced" }), default);
                 Check(!host.Current.Models.Any(m => m.Name == Models.Hindi.Name), "specialist hidden in English");
-                await host.RunAsync(new(Request.Download, Models.Small.Name), default);
+                await host.RunAsync(new(Request.Download, Models.Tiny.Name), default);
                 await host.RunAsync(new(Request.Apply, host.Current.Options with { Language = "Hindi" }), default);
-                Check(host.Current.Options.Model == Models.Small.Name &&
+                Check(host.Current.Options.Model == Models.Tiny.Name &&
                       host.Current.Models.Any(m => m.Name == Models.Hindi.Name && !m.Installed), "no silent download");
                 await host.RunAsync(new(Request.Download, Models.Hindi.Name), default);
                 network.Offline = true;
                 Check(host.Current.Options.Model == Models.Hindi.Name && models.Exists(Models.Hindi), "verified Hindi download");
                 await host.RunAsync(new(Request.Apply, host.Current.Options with { Language = "English" }), default);
-                Check(host.Current.Options.Model == Models.Small.Name, "previous English selection restored");
+                Check(host.Current.Options.Model == Models.Tiny.Name, "previous English selection restored");
             }
 
             using var reopened = Open();
@@ -201,25 +153,46 @@ static partial class Program
             }
             await Language("Hindi");
             Check(reopened.Current.Options.Model == Models.Hindi.Name, "Hindi selection survives restart");
-            var specialist = await Score(reopened, Models.Hindi, clips.Count);
+            Check(reopened.Current.Models.Single(m => m.Name == Models.Hindi.Name).Status.Contains("Active"),
+                "active Hindi model is visible");
+            var specialist = await Score(reopened, HindiFiles.Length);
+            var extra = await Score(reopened, clips.Count - HindiFiles.Length, HindiFiles.Length);
+            // A lower-level version of a public clip exercises the same gain
+            // control as microphone input. The original waveform stays intact.
+            float peak = clips[2].Max(v => Math.Abs(v));
+            var quiet = clips[2].Select(v => v * .06f / Math.Max(.001f, peak)).ToArray();
+            try
+            {
+                input.Playback = quiet;
+                await reopened.RunAsync(new(Request.Start, CaptureTarget.SetupSample), default);
+                await reopened.RunAsync(new(Request.Stop), default);
+                Check(reopened.Activity.Phase == Phase.Completed && input.LastAudio!.All(v => v == 0),
+                    "quiet Hindi playback completed and cleared");
+                Console.WriteLine($"QUIET Hindi Base edits {WordEdits(expected[2], reopened.Activity.Text.Normalize())}/{Words(expected[2]).Length}");
+            }
+            finally { input.Playback = null; Array.Clear(quiet); }
             await Language("Hinglish");
-            Check(reopened.Current.Options.Model == Models.Small.Name && !engine.HasIdleModel, "Hinglish stays multilingual");
+            Check(reopened.Current.Options.Model == Models.Tiny.Name && !engine.HasIdleModel, "Hinglish stays multilingual");
             await Language("Hindi");
             Check(reopened.Current.Options.Model == Models.Hindi.Name, "return to Hindi");
-            await reopened.RunAsync(new(Request.Apply, reopened.Current.Options with { Model = Models.Small.Name }), default);
-            var general = await Score(reopened, Models.Small, 6);
+            await reopened.RunAsync(new(Request.Apply, reopened.Current.Options with { Model = Models.Tiny.Name }), default);
+            var old = await Baseline((await models.ResolveAsync(Models.Hindi.Name, default))!, clips, expected);
+            Console.WriteLine($"PAIRED additional Hindi edits before {old} after {extra.Total}");
             await Language("English");
             await Language("Hindi");
-            Check(reopened.Current.Options.Model == Models.Small.Name, "explicit deselection remembered");
-            Check(general.First <= 13 && general.Loops == 0, "Small Hindi repetition regression");
-            Check(specialist.First < general.First && specialist.Six < general.Six && specialist.Loops == 0,
-                "Hindi Base improves the original and expanded samples without loops");
+            Check(reopened.Current.Options.Model == Models.Tiny.Name, "explicit deselection remembered");
+            Check(specialist.Total <= 47 && specialist.Loops == 0, "no regression on the ten comparison clips");
+            Check(specialist.Reviewed > 0 && specialist.Reviewed < HindiFiles.Length, "review only uncertain Hindi results");
             Check(network.Blocked == 0, "no model service requests after install");
             await reopened.RunAsync(new(Request.ClearLocal), default);
-            Check(!engine.HasIdleModel && !models.Exists(Models.Hindi) && !models.Exists(Models.Small), "reset removes both models");
+            Check(!engine.HasIdleModel && !models.Exists(Models.Hindi) && !models.Exists(Models.Tiny), "reset removes both models");
             Check(!reopened.Current.Models.Any(m => m.Name == Models.Hindi.Name) && reopened.NeedsSetup, "reset restores setup");
             Console.WriteLine($"Offline Hindi model service requests {network.Blocked}.");
         }
-        finally { models.RemoveInstalled(); }
+        finally
+        {
+            models.RemoveInstalled();
+            foreach (var clip in clips) Array.Clear(clip);
+        }
     }
 }

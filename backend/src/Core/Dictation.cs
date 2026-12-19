@@ -112,14 +112,27 @@ public sealed class Dictation : IDictationService, IDisposable
             if (samples.Length < 1600 || !SpeechSignal.Audible(samples))
             { Fail(Stage.Error, "Too little sound. Check mute and input volume, then speak after the meter starts."); return; }
             SpeechSignal.BoostQuiet(samples);
-            var raw = await speech.RecognizeAsync(samples, config.Model, config.Language, config.Performance, ct);
+            var recognition = await speech.RecognizeWithReviewAsync(samples, config.Model, config.Language, config.Performance, ct);
+            string raw = recognition.Text;
             if (active != op) return;
             ct.ThrowIfCancellationRequested();
             string text = Formatting.Transform(raw, config);
-            if (string.IsNullOrWhiteSpace(text)) { Fail(Stage.Error, "No words recognized. Check the language or try Whisper Small in Settings → Models."); return; }
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                Fail(Stage.Error, config.Language == "Hindi"
+                    ? "No Hindi words recognized. Check the microphone in Audio and the active Hindi model in Models."
+                    : "No words recognized. Check the language or try Whisper Small in Settings → Models.");
+                return;
+            }
             if (target == Destination.External)
             {
                 var item = new Result(raw, text, field?.Application ?? "Review", TimeSpan.FromSeconds(samples.Length / 16000d));
+                if (recognition.NeedsReview)
+                {
+                    Release(); pending = item;
+                    Publish(Stage.Review, "Some words are uncertain. Check the text before copying or cancel and dictate again.", text);
+                    return;
+                }
                 if (field != null) Publish(Stage.Inserting);
                 ct.ThrowIfCancellationRequested();
                 if (field == null || !insertion.TryInsert(field, text))
@@ -131,7 +144,11 @@ public sealed class Dictation : IDictationService, IDisposable
                 Release();
                 Finish(item);
             }
-            else { Release(); Publish(Stage.Completed, text: text); }
+            else
+            {
+                Release();
+                Publish(Stage.Completed, recognition.NeedsReview ? "Some words are uncertain. Check the text." : "", text);
+            }
         }
         catch (OperationCanceledException) { if (active == op) Cancel(); }
         catch (Exception) { if (active == op) Fail(Stage.Error, "Transcription failed. Check the microphone, speech runtime and model."); }

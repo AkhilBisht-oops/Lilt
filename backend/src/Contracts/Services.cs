@@ -20,9 +20,16 @@ public interface IRecording : IDisposable
     void Start(Action<double> onLevel, Action onDisconnect);
     Task<float[]> StopAsync(CancellationToken token);
 }
+public readonly record struct SpeechResult(string Text, bool NeedsReview = false);
 public interface ISpeechService
 {
     Task<string> RecognizeAsync(float[] audio16k, string path, string language, string performance, CancellationToken token);
+
+    // Return the decision alongside this particular utterance so concurrent
+    // or cancelled sessions cannot leak their review state to the next one.
+    async Task<SpeechResult> RecognizeWithReviewAsync(float[] audio16k, string path, string language,
+        string performance, CancellationToken token) =>
+        new SpeechResult(await RecognizeAsync(audio16k, path, language, performance, token));
 }
 public interface ISpeechModelService
 {

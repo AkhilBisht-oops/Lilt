@@ -49,7 +49,7 @@ static partial class Program
     }
     sealed class Fixture : IAudioDeviceService, ISpeechService, ISpeechModelService, ITextInsertion
     {
-        public bool Model = true, SameFocus = true, Silent;
+        public bool Model = true, SameFocus = true, Silent, ReviewSpeech;
         public Action<double>? Meter;
         public Action? Disconnect;
         public int Inserted, Disposed, Recognitions;
@@ -71,6 +71,8 @@ static partial class Program
             Peak = a.Max(v => Math.Abs(v));
             return Pending?.Task ?? Task.FromResult("  hello  git hub  ");
         }
+        public async Task<SpeechResult> RecognizeWithReviewAsync(float[] a, string p, string l, string mode, CancellationToken token)
+            => new SpeechResult(await RecognizeAsync(a, p, l, mode, token), ReviewSpeech);
         public Task<string?> ResolveAsync(string name, CancellationToken token) => Task.FromResult<string?>(Model ? "fixture" : null);
         public Task InstallAsync(string n, string? path, IProgress<int> progress, CancellationToken token) => throw new NotSupportedException();
         public TextTarget Capture() => new(123, 42, "Editor", [7]);
@@ -84,6 +86,14 @@ static partial class Program
     static readonly Result SampleResult = new("raw", "one two three", "Editor", TimeSpan.FromSeconds(2));
     static void Simple()
     {
+        var unsure = new DecodedPhrase("आज आना", .91);
+        var better = new DecodedPhrase("आज घर आना", .97);
+        Check(unsure.CanRetry(48000) && !unsure.CanRetry(320001) && !better.CanRetry(48000), "bounded Hindi retry");
+        Check(unsure.NeedsReview && !better.NeedsReview && unsure.Choose(better) == better, "prefer stronger Hindi result");
+        Check(unsure.Choose(new("आना", .99)) == unsure && unsure.Choose(new("आज जाना", .912)) == unsure,
+            "reject a shorter answer or negligible gain");
+        Check(unsure.Choose(new("आज घर आना आज घर आना", .99)) == unsure, "avoid expanded retry loops");
+        Check(Pcm.HindiBase(Models.Hindi.File) && !Pcm.HindiBase(Models.Hinglish.File), "specialist-only retry");
         Check(Pcm.RomanModel(Models.Hinglish.File) && !Pcm.RomanModel(Models.Hinglish.SourceFile)
             && !Pcm.RomanModel(Models.Small.File), "only the installed Roman model uses mixed decoding");
         Check(Recall("meeting है और meeting", "meeting hai aur") == (1, 2, 2, 2), "mixed recall never counts one output word twice");
@@ -98,6 +108,10 @@ static partial class Program
         Check(Formatting.Transform("hi", Config) == "hi.", "disabled");
         Check(Formatting.Transform("नमस्ते", Config with { Language = "Hindi" }) == "नमस्ते।", "Hindi");
         Check(Formatting.Transform("kal milte hain", Config with { Language = "Hinglish", Punctuation = false }) == "kal milte hain", "Hinglish");
+        var hindiRules = Config with { Language = "Hindi", Rules = [new("\u095Eोन", "मोबाइल", "Hindi", true, false)] };
+        Check(Formatting.Transform("मेरा फ\u093Cोन", hindiRules) == "मेरा मोबाइल।", "equivalent Hindi dictionary spelling");
+        Check(Formatting.Transform("मेरा फोन", hindiRules) == "मेरा फोन।", "keep distinct Hindi consonants");
+        Check(Formatting.Transform("मेरा फ\u093Cोनबुक", hindiRules) == "मेरा फ\u093Cोनबुक।", "Hindi rule respects word boundaries");
         Check(KeyChord.Parse("Ctrl + Shift + Space").Modifiers == 6, "modifier mask");
         Check(KeyChord.Parse("F8").KeyCode == 119, "function key");
         foreach (string invalid in new[] { "X", "Shift+X", "Ctrl", "Ctrl+A+B", "Alt+F4", "A+Ctrl+Ctrl", "Ctrl++A", "Ctrl+999" })
@@ -148,6 +162,22 @@ static partial class Program
         f.Silent = false; f.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await Begin(); var stopping = svc.StopAsync(default); svc.Cancel(); f.Pending.SetResult("late text"); await stopping;
         Check(svc.Current.Stage == Stage.Cancelled && log.Count == 2 && f.Inserted == 1, "cancel in flight");
+        f.SameFocus = true;
+        f.ReviewSpeech = true;
+        f.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Pending.SetResult("आज घर आना");
+        var hindi = Config with { Language = "Hindi" };
+        await svc.StartAsync(hindi, Destination.External, f.Capture(), default);
+        await svc.StopAsync(default);
+        Check(svc.Current.Stage == Stage.Review && svc.Current.Text == "आज घर आना।" && svc.Current.Notice.Contains("uncertain")
+            && log.Count == 2 && f.Inserted == 1, "uncertain Hindi held even with valid focus");
+        Check(f.LastAudio!.All(v => v == 0), "review keeps no recording");
+        svc.Cancel();
+        Check(svc.Current.Text == "" && log.Count == 2, "discard uncertain text without saving it");
+        f.ReviewSpeech = false;
+        await svc.StartAsync(hindi, Destination.External, f.Capture(), default);
+        await svc.StopAsync(default);
+        Check(svc.Current.Stage == Stage.Completed && f.Inserted == 2 && log.Count == 3, "next confident dictation inserts normally");
     }
     static async Task Persistence(string folder)
     {
@@ -177,6 +207,12 @@ static partial class Program
         var first = host.Current.Options with { Language = "English" };
         await host.RunAsync(new(Request.Apply, first), default);
         Check(!host.Current.Models.Any(m => m.Name == Models.Hinglish.Name), "Roman model hidden outside Hinglish");
+        var hint = await host.RunAsync(new(Request.Apply, first with { Language = "Hindi" }), default);
+        Check(hint.Contains(Models.Tiny.Name) && hint.Contains("Hindi Base") && hint.Contains("Download selected"),
+            "explain the selected model and Hindi option without downloading");
+        Check(host.Current.Models.Single(m => m.Name == Models.Hindi.Name).Status.Contains("Recommended")
+            && !host.Current.Models.Any(m => m.Status.Contains("Active")), "no unverified model marked active");
+        await host.RunAsync(new(Request.Apply, first), default);
         await Reject<InvalidDataException>(() => host.RunAsync(new(Request.Apply, first with { Model = Models.Hinglish.Name }), default),
             "Roman model rejected for English");
         if (WindowsSpeech.Compiled)
@@ -227,9 +263,7 @@ static partial class Program
             Simple(); await Lifecycle(); await Integrity(folder); await Persistence(folder);
             await MicrophoneTests(folder);
             await RecognitionTests();
-            if (args is ["--compare-hindi", var comparisonDir])
-                await CompareHindi(folder, comparisonDir);
-            else if (args is ["--hinglish", var mixedDir])
+            if (args is ["--hinglish", var mixedDir])
                 await MixedBench(folder, mixedDir);
             else if (args is ["--hindi-bench", var samples])
             {

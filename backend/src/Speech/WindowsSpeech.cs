@@ -126,7 +126,11 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
         }
     }
 
-    public Task<string> RecognizeAsync(float[] audio16k, string path, string language, string performance, CancellationToken token)
+    public async Task<string> RecognizeAsync(float[] audio16k, string path, string language, string performance, CancellationToken token)
+        => (await RecognizeWithReviewAsync(audio16k, path, language, performance, token)).Text;
+
+    public Task<SpeechResult> RecognizeWithReviewAsync(float[] audio16k, string path, string language,
+        string performance, CancellationToken token)
         => Task.Run(async () =>
         {
             await decoding.WaitAsync(token);
@@ -153,9 +157,13 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
                 token.ThrowIfCancellationRequested();
                 // The mixed-language specialist handles a whole sentence in one pass.
                 // A multilingual model still detects a language per clause.
-                string text = language == "Hinglish" && !Pcm.RomanModel(path)
-                    ? await DecodeMixedAsync(factory, path, audio16k, performance, token)
-                    : await DecodeAsync(factory, path, audio16k, language, performance, token);
+                SpeechResult result;
+                if (language == "Hinglish" && !Pcm.RomanModel(path))
+                    result = new SpeechResult(await DecodeMixedAsync(factory, path, audio16k, performance, token));
+                else if (language == "Hindi" && Pcm.HindiBase(path))
+                    result = await DecodeHindiAsync(factory, path, audio16k, performance, token);
+                else
+                    result = new SpeechResult((await DecodeAsync(factory, path, audio16k, language, performance, token)).Text);
                 token.ThrowIfCancellationRequested();
                 lock (cacheLock)
                 {
@@ -167,7 +175,7 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
                         factory = null;
                     }
                 }
-                return text;
+                return result;
             }
             finally
             {
@@ -197,7 +205,7 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
                 language = detected.language == "en" ? "English" : "Hindi";
             }
             token.ThrowIfCancellationRequested();
-            return await DecodeAsync(factory, path, samples, language, performance, token);
+            return (await DecodeAsync(factory, path, samples, language, performance, token)).Text;
         }
 
         // An isolated language decision per clause prevents the first language
@@ -221,8 +229,30 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
         return string.Join(" ", parts);
     }
 
-    static async Task<string> DecodeAsync(WhisperFactory factory, string path, float[] audio16k, string language,
+    static async Task<SpeechResult> DecodeHindiAsync(WhisperFactory factory, string path, float[] audio,
         string performance, CancellationToken token)
+    {
+        var best = await DecodeAsync(factory, path, audio, "Hindi", performance, token, score: true);
+        // Retry only uncertain short phrases, on the same model and device.
+        // Shift the audio away from the decoder boundary without cutting any
+        // samples, resampling the voice or extending live microphone capture.
+        if (best.CanRetry(audio.Length))
+        {
+            token.ThrowIfCancellationRequested();
+            var shifted = new float[Math.Max(32000, audio.Length + 9600)];
+            try
+            {
+                audio.CopyTo(shifted, audio.Length < 24000 ? 6400 : 3200);
+                var other = await DecodeAsync(factory, path, shifted, "Hindi", performance, token, score: true);
+                best = best.Choose(other);
+            }
+            finally { Array.Clear(shifted); }
+        }
+        return new SpeechResult(best.Text, best.NeedsReview);
+    }
+
+    static async Task<DecodedPhrase> DecodeAsync(WhisperFactory factory, string path, float[] audio16k, string language,
+        string performance, CancellationToken token, bool score = false)
     {
         bool roman = language == "Hinglish" && Pcm.RomanModel(path);
         performance = Pcm.DecodeMode(path, language, performance);
@@ -231,6 +261,7 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
             .WithLanguage(roman ? "en" : language switch { "English" => "en", "Hindi" => "hi", _ => throw new ArgumentException() })
             .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, max))
             .WithTemperature(0f);
+        if (score) builder.WithProbabilities();
         // The Roman specialist uses its trained language token and a
         // deterministic pass, with no temperature retries or translation.
         if (roman) builder.WithTemperatureInc(0f).WithGreedySamplingStrategy();
@@ -244,6 +275,8 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
             builder.WithPrompt("हिन्दी भाषा में बातचीत।");
         await using var processor = builder.Build();
         var transcript = new StringBuilder();
+        int segments = 0;
+        double total = 0;
         // Very short commands can be shorter than a decoder window.
         // Pad in memory, without extending capture beyond key release.
         float[]? padded = null;
@@ -257,9 +290,15 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
             await foreach (var segment in processor.ProcessAsync(padded ?? audio16k, token))
             {
                 token.ThrowIfCancellationRequested();
-                if (!string.IsNullOrWhiteSpace(segment.Text)) transcript.Append(segment.Text.Trim()).Append(' ');
+                if (string.IsNullOrWhiteSpace(segment.Text)) continue;
+                transcript.Append(segment.Text.Trim()).Append(' ');
+                if (score)
+                {
+                    total += double.IsFinite(segment.Probability) ? segment.Probability : 0;
+                    segments++;
+                }
             }
-            return transcript.ToString().Trim();
+            return new DecodedPhrase(transcript.ToString().Trim(), segments == 0 ? 0 : total / segments);
         }
         finally { if (padded != null) Array.Clear(padded); }
     }
@@ -274,8 +313,28 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
         =>throw new NotSupportedException("Speech components excluded from this build.");
 #endif
 }
+// Mean token scores are a model-specific heuristic, not an estimate of
+// word accuracy. These decisions apply exclusively to verified Hindi Base.
+public readonly record struct DecodedPhrase(string Text, double Score)
+{
+    public bool CanRetry(int samples) => samples is >= 1600 and <= 320000 && Score < .96;
+    public bool NeedsReview => Score < .93;
+    public DecodedPhrase Choose(DecodedPhrase other)
+    {
+        if (string.IsNullOrWhiteSpace(other.Text) || other.Score < Score + .005) return this;
+        if (string.IsNullOrWhiteSpace(Text)) return other;
+        // A short fragment can score higher just by omitting difficult words.
+        int before = Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+        int after = other.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+        return after >= before && after <= before + Math.Max(1, before / 3) ? other : this;
+    }
+}
+
 public static class Pcm
 {
+    public static bool HindiBase(string path) =>
+        string.Equals(Path.GetFileName(path), "ggml-whisper-base-hindi-q8_0.bin", StringComparison.OrdinalIgnoreCase);
+
     public static bool RomanModel(string path) =>
         string.Equals(Path.GetFileName(path), "ggml-altslate-hinglish-q5_0.bin", StringComparison.OrdinalIgnoreCase);
 
@@ -285,7 +344,7 @@ public static class Pcm
     {
         if (language != "Hindi") return preference;
         string name = Path.GetFileName(modelPath);
-        if (name.Equals("ggml-whisper-base-hindi-q8_0.bin", StringComparison.OrdinalIgnoreCase))
+        if (HindiBase(modelPath))
             return "Accuracy";
         return preference == "Balanced" && name.Equals("ggml-small.bin", StringComparison.OrdinalIgnoreCase)
             ? "Accuracy" : preference;
