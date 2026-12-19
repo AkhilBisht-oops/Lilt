@@ -6,6 +6,22 @@ After a verified model is installed, microphone capture, recognition, formatting
 
 The private Windows check exercises one temporary desktop profile. It rejects calls through the model HTTP client after installation. It does not disconnect Windows, measure traffic outside that client or simulate a million independent PCs. The public release, installer delivery, update service and any future accounts still need their own tests.
 
+## Hindi dictation with a quiet microphone
+
+[Windows run 50525967649](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50525967649) on [076c440](https://github.com/AkhilBisht-oops/Lilt/commit/076c440a8a29fb1a22c75b983f6f6e03697f6f50) passed 278 backend checks. The app produced Devanagari output for all 18 [FLEURS Hindi](https://huggingface.co/datasets/google/fleurs/tree/main/data/hi_in) development clips. Scores include results held for review. An absent transcript counts as one deletion per reference word.
+
+| Recordings | Earlier Hindi Base word edits | Updated word edits | Flagged for review |
+| --- | ---: | ---: | ---: |
+| Ten comparison recordings | 47 / 205 | 45 / 205 | 1 |
+| Eight additional sentences | 23 / 127 | 14 / 127 | 1 |
+| Total | 70 / 332 | 59 / 332 | 2 |
+
+The first ten were used to choose the retry settings. The [initial comparison](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50513025573) completed the three Hindi Base variants before the experimental larger model hit its time limit. Adding silence on every clip left the aggregate word edits unchanged. The selective retry corrected two words on clip 2. Clip 9 still had 22 edits against 31 words and triggered review. Other mistakes can pass through without a warning.
+
+The first of the eight additional clips exposed a failure in [the next check](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50525170682). Its signal fell below the old input threshold. In the final paired comparison the new quiet-input check recovered that sentence with two edits against 11 words and required review. This one clip accounts for all nine fewer edits in the additional group. The other seven had unchanged edit counts. The recordings include a case used for debugging, so these results cannot estimate population accuracy.
+
+Median stop-to-text time was 7.86 seconds on the hosted CPU, with a maximum of 16.33 seconds. Retrying adds latency. A quieter copy of clip 3 had zero edits in 25 words, and the English sample had zero in 22. The model client made zero request attempts after installation. The tests used a simulated microphone. Real-world validation still requires ordinary conversational speech, different headsets, room noise and actual user hardware. See [Hindi model setup and behavior](../../backend/README.md#short-phrases-hindi-and-hinglish).
+
 ## Roman Hinglish on continuous speech
 
 [Windows comparison](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50509967783) on [c59b521](https://github.com/AkhilBisht-oops/Lilt/commit/c59b52125186ab6dc43590c45d9f5e5bc7ba773b) used the same four clips from four speakers for each configuration. Each recording contained Hindi and English without a long quiet gap. No pauses were added. Results are for the hosted CPU.
