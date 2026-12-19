@@ -38,14 +38,54 @@ public static class Formatting
     public static int WordCount(string value) => value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
 }
 
+// Shared by the live meter, pause detection and the final recording check.
+// This is a signal floor, not a speech classifier.
+public static class SpeechSignal
+{
+    public const double Floor = .003;
+    public static double Meter(double rms) =>
+        Math.Clamp((20 * Math.Log10(Math.Max(.0001, rms)) + 66) / 54, 0, 1);
+
+    public static bool Audible(ReadOnlySpan<float> samples)
+    {
+        // Require 60 ms across 20 ms frames. A single click is insufficient.
+        const int frame = 320;
+        int audible = 0;
+        for (int i = 0; i + frame <= samples.Length; i += frame)
+        {
+            double power = 0;
+            foreach (float value in samples.Slice(i, frame)) power += value * value;
+            if (power >= frame * Floor * Floor && ++audible >= 3) return true;
+        }
+        return false;
+    }
+
+    // Only after the signal check. Apply one gain to the entire clip so that
+    // quiet consonants survive and pauses don't cause gain pumping.
+    public static void BoostQuiet(Span<float> samples)
+    {
+        float peak = 0;
+        foreach (float value in samples) peak = Math.Max(peak, Math.Abs(value));
+        if (peak <= 0 || peak >= .35f) return;
+        float gain = Math.Min(8f, .35f / peak);
+        for (int i = 0; i < samples.Length; i++) samples[i] *= gain;
+    }
+}
+
 public sealed class SilenceGate
 {
     private int voiceFrames;
     private TimeSpan last;
     public bool HeardSpeech => voiceFrames >= 3;
+
     public bool Observe(double level, TimeSpan elapsed, bool detect)
     {
-        if (level >= .017) { voiceFrames++; last = elapsed; }
-        return elapsed.TotalSeconds >= 120 || (detect && HeardSpeech && (elapsed - last).TotalSeconds >= 1.8);
+        if (level >= SpeechSignal.Floor)
+        {
+            if (!HeardSpeech && (elapsed - last).TotalMilliseconds > 300) voiceFrames = 0;
+            voiceFrames++;
+            last = elapsed;
+        }
+        return elapsed.TotalSeconds >= 120 || (detect && HeardSpeech && (elapsed - last).TotalSeconds >= 2.8);
     }
 }

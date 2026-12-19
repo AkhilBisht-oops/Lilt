@@ -52,7 +52,8 @@ static partial class Program
         public bool Model = true, SameFocus = true, Silent;
         public Action<double>? Meter;
         public Action? Disconnect;
-        public int Inserted, Disposed;
+        public int Inserted, Disposed, Recognitions;
+        public float Peak;
         public float[]? LastAudio, Playback;
         public TaskCompletionSource<string>? Pending;
         public IReadOnlyList<InputDevice> Enumerate() => [new("id", "Fixture")];
@@ -64,8 +65,12 @@ static partial class Program
                 f.Playback?.ToArray() ?? Enumerable.Repeat(f.Silent ? 0f : .3f, 16000).ToArray());
             public void Dispose() => f.Disposed++;
         }
-        public Task<string> RecognizeAsync(float[] a, string p, string l, string mode, CancellationToken token) =>
-            Pending?.Task ?? Task.FromResult("  hello  git hub  ");
+        public Task<string> RecognizeAsync(float[] a, string p, string l, string mode, CancellationToken token)
+        {
+            Recognitions++;
+            Peak = a.Max(v => Math.Abs(v));
+            return Pending?.Task ?? Task.FromResult("  hello  git hub  ");
+        }
         public Task<string?> ResolveAsync(string name, CancellationToken token) => Task.FromResult<string?>(Model ? "fixture" : null);
         public Task InstallAsync(string n, string? path, IProgress<int> progress, CancellationToken token) => throw new NotSupportedException();
         public TextTarget Capture() => new(123, 42, "Editor", [7]);
@@ -99,8 +104,9 @@ static partial class Program
         var gate = new SilenceGate();
         Check(!gate.Observe(0, TimeSpan.FromSeconds(10), true), "initial silence");
         for (int i = 0; i < 4; i++) gate.Observe(.1, TimeSpan.FromSeconds(11), true);
-        Check(gate.Observe(0, TimeSpan.FromSeconds(13), true), "silence stop");
-        Check(!gate.Observe(0, TimeSpan.FromSeconds(13), false), "silence opt out");
+        Check(!gate.Observe(0, TimeSpan.FromSeconds(13), true), "natural two second pause");
+        Check(gate.Observe(0, TimeSpan.FromSeconds(14), true), "silence stop");
+        Check(!gate.Observe(0, TimeSpan.FromSeconds(14), false), "silence opt out");
         Check(gate.Observe(0, TimeSpan.FromSeconds(120), false), "hard cap");
         float[] pcm = new float[3];
         var n = Pcm.Decode([0, 128, 0, 0, 255, 127, 5], pcm);
@@ -203,8 +209,17 @@ static partial class Program
         {
             Simple(); await Lifecycle(); await Integrity(folder); await Persistence(folder);
             await MicrophoneTests(folder);
-            if (args.Length > 0) await SpeechSample(folder, args[0], args.ElementAtOrDefault(1));
-            if (args.Length == 2) await DesktopFlow(args[0], args[1]);
+            await RecognitionTests();
+            if (args is [var wave, "--accuracy", var fixtures])
+            {
+                await SpeechSample(folder, wave, null);
+                await AccuracySample(folder, wave, fixtures);
+            }
+            else
+            {
+                if (args.Length > 0) await SpeechSample(folder, args[0], args.ElementAtOrDefault(1));
+                if (args.Length == 2) await DesktopFlow(args[0], args[1]);
+            }
             Console.WriteLine($"{checks} backend checks passed. Speech packages included: {WindowsSpeech.Compiled}.");
         }
         finally

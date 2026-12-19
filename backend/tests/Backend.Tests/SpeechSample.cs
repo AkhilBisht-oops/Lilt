@@ -82,7 +82,7 @@ static partial class Program
         {
             if (localModel == null) await host.RunAsync(new(Request.Download, Models.Tiny.Name), default);
             else await host.RunAsync(new(Request.ImportModel, new Shell.Transfer(localModel, false, [])), default);
-            Check(host.Current.Models.Single().Installed && host.Current.Availability == "Ready offline", "verified model in UI");
+            Check(host.Current.Models.Single(m => m.Name == Models.Tiny.Name).Installed && host.Current.Availability == "Ready offline", "verified model in UI");
             var modelPath = Path.Combine(folder, Models.Tiny.File);
             await Reject<IOException>(() =>
             {
@@ -97,9 +97,15 @@ static partial class Program
                 Console.WriteLine("Audio endpoint enumeration unavailable. Running the playback checks.");
             }
             using var process = Process.GetCurrentProcess();
-            foreach (var run in new[] { "setup", "review", "repeat" })
+            foreach (var run in new[] { "setup", "review", "repeat", "quiet" })
             {
                 bool setup = run == "setup";
+                if (run == "quiet")
+                {
+                    // Replay the same words at a fraction of normal amplitude.
+                    input.Playback = Quiet(ReadSample(wave));
+                    await host.RunAsync(new(Request.Apply, host.Current.Options with { Performance = "Accuracy" }), default);
+                }
                 if (run == "review")
                 {
                     await host.RunAsync(new(Request.Finish, host.Current.Options), default);
@@ -111,7 +117,7 @@ static partial class Program
                 else await host.OnShortcutAsync();
                 var start = timer.Elapsed;
                 Check(host.Activity.Recording, "recording started");
-                input.Meter!(.1);
+                input.Meter!(run == "quiet" ? .006 : .1);
                 Check(host.Activity.Phase == Phase.SpeechDetected, "meter reached UI");
                 var cpu = process.TotalProcessorTime;
                 timer.Restart();

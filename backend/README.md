@@ -13,12 +13,21 @@ dotnet run --project backend/src/App -c Release --no-build
 ```
 
 1. Use **Setup** to select the input and language. Click **Test microphone** and speak for a few seconds. The test allows up to 3.4 seconds for the headset to wake up, then listens for 2.6 more seconds. It checks the input level locally and clears the sample. It never transcribes or saves your test.
-2. Choose **Download selected** or import the original multilingual [ggml-tiny.bin](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-tiny.bin). The installer checks the model digest before replacing any existing copy. The model is separate from the repository. After local installation, dictation uses the local model. Lilt verifies the file at startup and keeps a read handle open so Windows blocks external writes and deletion. Use the in-app controls to reinstall or remove it, or quit the app first.
+2. Choose **Download selected** or import the original multilingual [ggml-tiny.bin](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-tiny.bin) or [ggml-small.bin](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-small.bin). The installer checks the model digest before replacing any existing copy. The model is separate from the repository. After local installation, dictation uses the local model. Lilt verifies the file at startup and keeps a read handle open so Windows blocks external writes and deletion. Use the in-app controls to reinstall or remove it, or quit the app first.
 3. Try a sample with the on-screen button. Finish setup to enable the global shortcut, which defaults to **Ctrl + Shift + Space**. Toggle mode uses one press to start and one to stop. Hold mode listens while the main key stays down.
 4. Focus a plain editable text field and use the shortcut. The app checks its foreground window, process and UI Automation element before insertion. Unsupported fields, changed focus, multiline text and starts from the dashboard use review. **Confirm text** copies a reviewed result to the system clipboard. **Cancel** discards it. Clipboard history and syncing may retain an approved copy.
 5. To exit completely when the tray preference is enabled, use the tray menu. A shortcut conflict can be resolved in Settings → Dictation.
 
 The app targets standard editable Windows controls. For Windows 11 Notepad, it verifies a writable selection and the process and native window of the focused RichEdit control. It sends a single [undoable replacement](https://learn.microsoft.com/en-us/windows/win32/controls/em-replacesel) with a 500 ms timeout. Check the destination before copying reviewed text if delivery failed or timed out. Password fields and unverifiable targets do not receive automatic input. The last focus check and OS delivery are separate operations. Avoid sensitive fields while testing. There is no support for bypassing application privileges. A partial OS insertion can require manual correction.
+
+### Quiet or misheard words
+
+- In **Settings → Dictation**, choose **English** for English-only typing. Check the selected microphone under **Audio** and start speaking when the meter responds.
+- In **Settings → Models**, keep Tiny to minimize memory use, or select **Whisper Small · multilingual** and click **Download selected** for a larger offline recognizer. This optional 488 MB download is verified locally. Change the performance preference after installation and apply it. Efficient uses greedy decoding. Balanced and Accuracy compare three and five candidate paths respectively. Small and wider searches can take longer.
+- Hold-to-talk keeps recording until release or the two-minute limit. Other recordings wait for 2.8 seconds of silence after speech. Turn off **Detect pauses in speech** to stop manually. The microphone test and dictation use the same signal floor. A visible meter alone does not establish word accuracy.
+- To check a change in the same room, dictate “Please start dictation and type the next sentence” and “Please solve this equation and check the answer” several times per microphone. Check missing words as well as substitutions. Use setup samples to keep results out of history.
+
+For a separate D drive development export made from `4c8ff02` or `3c22d67`, quit the tray app and run [UpdateLocal.ps1](tools/UpdateLocal.ps1) from a fresh checkout containing both revisions. It checks the affected source and test files before copying, backs up originals inside the export, builds and launches with the existing run.cmd. It leaves the local launcher, app data location and model files alone. A modified source file stops the update. For a normal Git checkout use your usual Git workflow.
 
 ### Earbud microphone checks
 
@@ -41,9 +50,9 @@ The app targets standard editable Windows controls. For Windows 11 Notepad, it v
 
 ## Local data
 
-The normal application uses `%LOCALAPPDATA%\Lilt\Voice`. The model is in `Models` and `voice.db` holds a Windows user-protected profile blob. Settings, dictionary entries and aggregate usage persist. The time estimate assumes typing at 40 words per minute and subtracts speech duration. Recording buffers are held in memory with a two-minute limit. No audio archive is written by the recording path.
+The normal application uses `%LOCALAPPDATA%\Lilt\Voice`. Installed models are in `Models` and `voice.db` holds a Windows user-protected profile blob. Settings, dictionary entries and aggregate usage persist. The time estimate assumes typing at 40 words per minute and subtracts speech duration. Recording buffers are held in memory with a two-minute limit. No audio archive is written by the recording path.
 
-History starts off. Enabling it stores original and formatted text for completed external dictations with an app name and timestamp. Up to 500 records are retained, subject to the selected retention period. Turning history off and applying the setting removes saved records. Setup and assistant samples are excluded. Explicit JSON exports are readable files outside the protected profile. Clearing local data removes the app’s installed model and resets the profile. User exports and clipboard contents are separate.
+History starts off. Enabling it stores original and formatted text for completed external dictations with an app name and timestamp. Up to 500 records are retained, subject to the selected retention period. Turning history off and applying the setting removes saved records. Setup and assistant samples are excluded. Explicit JSON exports are readable files outside the protected profile. Clearing local data removes the app’s installed models and resets the profile. User exports and clipboard contents are separate.
 
 ## Verification
 

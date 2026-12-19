@@ -8,17 +8,24 @@ public sealed class Models(string directory, HttpClient http) : ISpeechModelServ
 {
     public static readonly ModelSpec Tiny = new("Whisper Tiny · multilingual", "ggml-tiny.bin",
         "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21", 80_000_000, "77.7 MB");
-    public static readonly ModelSpec[] Catalog = [Tiny];
+    public static readonly ModelSpec Small = new("Whisper Small · multilingual", "ggml-small.bin",
+        "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b", 490_000_000, "488 MB");
+    public static readonly ModelSpec[] Catalog = [Tiny, Small];
     readonly SemaphoreSlim gate = new(1);
     readonly object lifetime = new();
-    FileStream? verified;
+    readonly Dictionary<string, FileStream> verified = new(StringComparer.OrdinalIgnoreCase);
     bool disposed;
-    void Unlock()
+    void Unlock(ModelSpec? item = null)
     {
         lock (lifetime)
         {
-            verified?.Dispose();
-            verified = null;
+            if (item != null)
+            {
+                if (verified.Remove(item.Name, out var stream)) stream.Dispose();
+                return;
+            }
+            foreach (var handle in verified.Values) handle.Dispose();
+            verified.Clear();
         }
     }
     public void Dispose()
@@ -56,9 +63,9 @@ public sealed class Models(string directory, HttpClient http) : ISpeechModelServ
             lock (lifetime)
             {
                 ObjectDisposedException.ThrowIf(disposed, this);
-                if (verified?.Name == path && File.Exists(path)) return path;
+                if (verified.ContainsKey(item.Name) && File.Exists(path)) return path;
             }
-            Unlock();
+            Unlock(item);
             if (!File.Exists(path)) return null;
             FileStream? input = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 262144,
                 FileOptions.Asynchronous | FileOptions.SequentialScan);
@@ -71,7 +78,7 @@ public sealed class Models(string directory, HttpClient http) : ISpeechModelServ
                 {
                     ObjectDisposedException.ThrowIf(disposed, this);
                     token.ThrowIfCancellationRequested();
-                    verified = input;
+                    verified[item.Name] = input;
                     input = null;
                 }
                 return path;
@@ -95,7 +102,7 @@ public sealed class Models(string directory, HttpClient http) : ISpeechModelServ
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             Directory.CreateDirectory(directory);
-            Unlock();
+            Unlock(item);
             using var response = source == null ? await http.GetAsync(
                 new Uri("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/" + item.File),
                 HttpCompletionOption.ResponseHeadersRead, token) : null;

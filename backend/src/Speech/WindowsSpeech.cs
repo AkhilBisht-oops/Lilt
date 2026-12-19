@@ -39,30 +39,31 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
         readonly object sync = new();
         readonly float[] samples = new float[16000 * 120];
         int count;
-        volatile bool closing;
+        volatile bool stopping, discarded;
         public Capture(string id)
         {
             using var devices = new MMDeviceEnumerator();
             endpoint = devices.GetDevice(id);
-            try { device = new WasapiCapture(endpoint) { WaveFormat = new WaveFormat(16000, 16, 1) }; }
+            try { device = new WasapiCapture(endpoint, false, 40) { WaveFormat = new WaveFormat(16000, 16, 1) }; }
             catch { endpoint.Dispose(); throw; }
         }
         public void Start(Action<double> onLevel, Action onDisconnect)
         {
             device.DataAvailable += (_, e) =>
             {
-                if (closing) return;
+                // StopRecording requests a stop. An in-flight packet still belongs
+                // to this session until RecordingStopped. Cancel discards it.
                 lock (sync)
                 {
-                    if (closing) return;
+                    if (discarded) return;
                     var (written, rms) = Pcm.Decode(e.Buffer.AsSpan(0, e.BytesRecorded), samples.AsSpan(count));
                     count += written;
-                    onLevel(rms);
+                    if (!stopping) onLevel(rms);
                 }
             };
             device.RecordingStopped += (_, e) =>
             {
-                if (!closing) onDisconnect();
+                if (!stopping) onDisconnect();
                 if (e.Exception == null) stopped.TrySetResult();
                 else stopped.TrySetException(new IOException("Audio input stopped."));
             };
@@ -70,14 +71,14 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
         }
         public async Task<float[]> StopAsync(CancellationToken token)
         {
-            closing = true;
+            stopping = true;
             device.StopRecording();
             await stopped.Task.WaitAsync(TimeSpan.FromSeconds(4), token);
             lock (sync) return samples[..count];
         }
         public void Dispose()
         {
-            closing = true;
+            stopping = discarded = true;
             try { device.Dispose(); } finally { endpoint.Dispose(); lock (sync) Array.Clear(samples); }
         }
     }
@@ -87,17 +88,32 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
             token.ThrowIfCancellationRequested();
             using var factory = WhisperFactory.FromPath(path);
             int max = performance switch { "Efficient" => 2, "Accuracy" => 8, _ => 4 };
-            await using var processor = factory.CreateBuilder()
+            var builder = factory.CreateBuilder()
                 .WithLanguage(language switch { "English" => "en", "Hindi" => "hi", "Hinglish" => "auto", _ => throw new ArgumentException() })
                 .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, max))
-                .Build();
+                .WithTemperature(0f);
+            if (performance != "Efficient")
+                builder.WithBeamSearchSamplingStrategy(beam => beam.WithBeamSize(performance == "Accuracy" ? 5 : 3));
+            await using var processor = builder.Build();
             var transcript = new StringBuilder();
-            await foreach (var segment in processor.ProcessAsync(audio16k, token))
+            // Very short commands can be shorter than a decoder window.
+            // Pad in memory, without extending capture beyond key release.
+            float[]? padded = null;
+            try
             {
-                token.ThrowIfCancellationRequested();
-                if (!string.IsNullOrWhiteSpace(segment.Text)) transcript.Append(segment.Text.Trim()).Append(' ');
+                if (audio16k.Length < 24000)
+                {
+                    padded = new float[32000];
+                    audio16k.CopyTo(padded, 3200);
+                }
+                await foreach (var segment in processor.ProcessAsync(padded ?? audio16k, token))
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!string.IsNullOrWhiteSpace(segment.Text)) transcript.Append(segment.Text.Trim()).Append(' ');
+                }
+                return transcript.ToString().Trim();
             }
-            return transcript.ToString().Trim();
+            finally { if (padded != null) Array.Clear(padded); }
         }, token);
 #else
     public static bool Compiled => false;

@@ -131,7 +131,10 @@ public sealed class Host : IPresentationHost, IDisposable
         if (Activity.Recording) { if (release || Shortcut?.Hold != true) await dictation.StopAsync(default); return; }
         if (release || Active) return;
         var field = insertion.Capture();
-        await dictation.StartAsync(Configuration(), Destination.External, field, default);
+        var config = Configuration();
+        // Holding the key is explicit intent to keep listening across pauses.
+        if (Shortcut?.Hold == true) config = config with { DetectSilence = false };
+        await dictation.StartAsync(config, Destination.External, field, default);
     }
     void SetStartup(bool enabled)
     {
@@ -197,12 +200,12 @@ public sealed class Host : IPresentationHost, IDisposable
                 {
                     mic.Start(rms =>
                     {
-                        if (rms >= .003) sound.TrySetResult();
+                        if (rms >= SpeechSignal.Floor) sound.TrySetResult();
                         ui.Post(_ =>
                         {
                             if (!showing || busy != op || op.IsCancellationRequested) return;
                             // A linear scale makes quiet headset audio look flat.
-                            double meter = Math.Clamp((20 * Math.Log10(Math.Max(.0001, rms)) + 66) / 54, 0, 1);
+                            double meter = SpeechSignal.Meter(rms);
                             Report(new(Phase.Listening, meter, Notice: "Speak into the selected microphone.", Paused: paused));
                         }, null);
                     }, () => lost.TrySetResult());
@@ -224,7 +227,7 @@ public sealed class Host : IPresentationHost, IDisposable
                         op.Token.ThrowIfCancellationRequested();
                         if (samples.Length == 0)
                             return Failed("No audio arrived. Reconnect the earbuds and retry.");
-                        if (!HasSignal(samples))
+                        if (!SpeechSignal.Audible(samples))
                             return Failed("No sound detected. Check mute and Windows input volume.");
                         const string message = "Sound detected on the selected microphone.";
                         Report(new(Phase.Completed, Notice: message, Paused: paused));
@@ -249,20 +252,6 @@ public sealed class Host : IPresentationHost, IDisposable
                 return Failed("Cannot open the microphone. Close other audio apps and retry.");
             }
         }
-    }
-
-    static bool HasSignal(ReadOnlySpan<float> samples)
-    {
-        // Require 60 ms of sound across 20 ms frames, ignoring a single startup pop.
-        const int frame = 320;
-        int audible = 0;
-        for (int i = 0; i + frame <= samples.Length; i += frame)
-        {
-            double power = 0;
-            foreach (var sample in samples.Slice(i, frame)) power += sample * sample;
-            if (power >= frame * .003 * .003 && ++audible >= 3) return true;
-        }
-        return false;
     }
 
     public async Task<string> RunAsync(ActionRequest action, CancellationToken token)
@@ -315,8 +304,10 @@ public sealed class Host : IPresentationHost, IDisposable
         {
             if (action.Kind is Request.Download or Request.ImportModel)
             {
-                var name = action.Kind == Request.Download ? (string)p! : Models.Tiny.Name;
                 var local = (p as Shell.Transfer)?.Path;
+                var name = action.Kind == Request.Download ? (string)p! :
+                    Models.Catalog.FirstOrDefault(m => string.Equals(m.File, Path.GetFileName(local), StringComparison.OrdinalIgnoreCase))?.Name
+                    ?? profile.Settings.Model;
                 if (action.Kind == Request.ImportModel && string.IsNullOrWhiteSpace(local)) throw new InvalidDataException();
                 var progress = new Progress<int>(i => { if (busy == op) Report(new(Phase.Processing, Percent: i, Notice: "Installing model")); });
                 Report(new(Phase.Processing, Percent: 0, Notice: "Verifying model"));
@@ -359,7 +350,7 @@ public sealed class Host : IPresentationHost, IDisposable
         {
             Report(new(Phase.Error, Notice: action.Kind switch
             {
-                Request.Download or Request.ImportModel => "Use the original multilingual ggml-tiny.bin or retry the download.",
+                Request.Download or Request.ImportModel => "Check the download or import the original ggml-tiny.bin or ggml-small.bin.",
                 _ => "Check the file, duplicate entries and folder permissions."
             })); throw;
         }

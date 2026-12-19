@@ -76,7 +76,7 @@ public sealed class Dictation : IDictationService, IDisposable
                 {
                     if (op != active || Current.Stage is not (Stage.Listening or Stage.Speech)) return;
                     var stop = gate.Observe(level, stamp, settings.DetectSilence);
-                    Publish(level >= .017 ? Stage.Speech : Stage.Listening, level: Math.Clamp(level, 0, 1));
+                    Publish(level >= SpeechSignal.Floor ? Stage.Speech : Stage.Listening, level: SpeechSignal.Meter(level));
                     if (stop) _ = StopAsync(CancellationToken.None);
                 }, null);
             }, () => context.Post(_ =>
@@ -107,13 +107,16 @@ public sealed class Dictation : IDictationService, IDisposable
             samples = await recording.StopAsync(ct);
             if (active != op) return;
             recording.Dispose(); recording = null;
-            if (samples.Length < 1600 || !samples.Any(v => Math.Abs(v) > .003f))
-            { Fail(Stage.Error, "No speech detected. Check the input level and try again."); return; }
+            if (samples.Length == 0)
+            { Fail(Stage.NoInput, "No audio arrived. Reconnect the microphone and select it again."); return; }
+            if (samples.Length < 1600 || !SpeechSignal.Audible(samples))
+            { Fail(Stage.Error, "Too little sound. Check mute and input volume, then speak after the meter starts."); return; }
+            SpeechSignal.BoostQuiet(samples);
             var raw = await speech.RecognizeAsync(samples, config.Model, config.Language, config.Performance, ct);
             if (active != op) return;
             ct.ThrowIfCancellationRequested();
             string text = Formatting.Transform(raw, config);
-            if (string.IsNullOrWhiteSpace(text)) { Fail(Stage.Error, "No words recognized. Try a shorter phrase."); return; }
+            if (string.IsNullOrWhiteSpace(text)) { Fail(Stage.Error, "No words recognized. Check the language or try Whisper Small in Settings → Models."); return; }
             if (target == Destination.External)
             {
                 var item = new Result(raw, text, field?.Application ?? "Review", TimeSpan.FromSeconds(samples.Length / 16000d));

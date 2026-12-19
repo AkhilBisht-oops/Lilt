@@ -1,0 +1,80 @@
+# Upgrade an exported Lilt development copy without replacing its local paths or data.
+[CmdletBinding()]
+param([string]$Root = 'D:\Lilt', [switch]$SourceOnly)
+$ErrorActionPreference = 'Stop'
+$Root = (Resolve-Path -LiteralPath $Root).Path
+$repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
+$base = '4c8ff022a18295417cbc2006cbab6fea0a96ca1e'
+$mic = '3c22d67bb1427aed098dc6583b0acfd82146bf90'
+$files = @(
+    'backend/src/App/Host.cs',
+    'backend/src/Core/Dictation.cs',
+    'backend/src/Core/Formatting.cs',
+    'backend/src/Core/Models.cs',
+    'backend/src/Speech/WindowsSpeech.cs',
+    'backend/tests/Backend.Tests/Program.cs',
+    'backend/tests/Backend.Tests/SpeechSample.cs',
+    'backend/tests/Backend.Tests/MicrophoneTests.cs',
+    'backend/tests/Backend.Tests/RecognitionTests.cs'
+)
+if ($Root -eq $repo -or !(Test-Path -LiteralPath "$Root\backend\src\App\Program.cs" -PathType Leaf)) {
+    throw 'Choose a separate Lilt development installation.'
+}
+if (!$SourceOnly) {
+    if (!(Test-Path -LiteralPath "$Root\run.cmd" -PathType Leaf)) { throw 'The local Lilt launcher is missing.' }
+    if (Get-Process -Name Lilt.Desktop -ErrorAction SilentlyContinue) { throw 'Quit Lilt from the tray first.' }
+}
+function Get-LiltSource([string]$Path) {
+    if (Test-Path -LiteralPath $Path -PathType Leaf) {
+        return [IO.File]::ReadAllText($Path).Replace([string][char]13, '').TrimEnd()
+    }
+}
+$backup = Join-Path $Root ('.local\backup-' + [guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($backup)
+foreach ($rev in @($base, $mic)) {
+    $zip = Join-Path $backup "$rev.zip"
+    git -C $repo archive --format=zip --output="$zip" $rev backend/src backend/tests/Backend.Tests
+    if ($LASTEXITCODE) { throw 'Missing reference version. Use a fresh clone with the previous commits.' }
+    Expand-Archive -LiteralPath $zip -DestinationPath "$backup\$rev"
+}
+$changes = @()
+foreach ($file in $files) {
+    $current = Get-LiltSource "$Root\$file"
+    $next = Get-LiltSource "$repo\$file"
+    if (!$next) { throw "Missing update file $file" }
+    if ($current -ceq $next) { continue }
+    if ($current -cne (Get-LiltSource "$backup\$base\$file") -and $current -cne (Get-LiltSource "$backup\$mic\$file")) {
+        throw "Found local edits in $file. No source was replaced."
+    }
+    if ($null -ne $current) {
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$backup\original\$file"))
+        Copy-Item -LiteralPath "$Root\$file" -Destination "$backup\original\$file"
+    }
+    $changes += $file
+}
+Write-Host "Backup folder $backup"
+$applied = @()
+Push-Location -LiteralPath $Root
+try {
+    foreach ($file in $changes) {
+        $applied += $file
+        Copy-Item -LiteralPath "$repo\$file" -Destination "$Root\$file" -Force
+    }
+    if (!$SourceOnly) {
+        & .\run.cmd build
+        if ($LASTEXITCODE) { throw 'Build failed.' }
+    }
+} catch {
+    foreach ($file in $applied) {
+        if (Test-Path -LiteralPath "$backup\original\$file") {
+            Copy-Item -LiteralPath "$backup\original\$file" -Destination "$Root\$file" -Force
+        } elseif ((Get-LiltSource "$Root\$file") -ceq (Get-LiltSource "$repo\$file")) {
+            Remove-Item -LiteralPath "$Root\$file"
+        }
+    }
+    throw
+} finally { Pop-Location }
+if (!$SourceOnly) {
+    Push-Location -LiteralPath $Root
+    try { & .\run.cmd } finally { Pop-Location }
+}
