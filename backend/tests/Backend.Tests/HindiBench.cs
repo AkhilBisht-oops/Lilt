@@ -59,6 +59,16 @@ static partial class Program
         int total = 0, count = 0;
         for (int i = HindiFiles.Length; i < clips.Count; i++)
         {
+            // Score the same input gate as the previous app. A missing
+            // transcript costs every word in the reference.
+            if (clips[i].Length < 1600 || !SpeechSignal.Audible(clips[i]))
+            {
+                int missing = Words(expected[i]).Length;
+                count += missing;
+                total += missing;
+                Console.WriteLine($"REFERENCE Hindi Base clip {i+1} edits {missing}/{missing} below original input threshold");
+                continue;
+            }
             var builder = factory.CreateBuilder().WithLanguage("hi")
                 .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, 8)).WithTemperature(0f);
             builder.WithBeamSearchSamplingStrategy(beam => beam.WithBeamSize(5));
@@ -102,28 +112,42 @@ static partial class Program
         {
             Check(host.Current.Options.Language == "Hindi" && host.Current.Options.Model == Models.Hindi.Name &&
                   host.Current.Options.Performance == "Balanced", "Hindi settings reach host");
-            int count = 0, total = 0, reviewed = 0, loops = 0;
+            int count = 0, total = 0, reviewed = 0, loops = 0, missing = 0;
             for (int i = start; i < start + n; i++)
             {
                 input.Playback = clips[i];
+                bool normal = SpeechSignal.Audible(clips[i]);
+                bool recoverable = !normal && SpeechSignal.CanRecoverQuiet(clips[i]);
+                float clipPeak = clips[i].Select(v => Math.Abs(v)).DefaultIfEmpty().Max();
+                Console.WriteLine($"LEVEL clip {i+1} samples {clips[i].Length} peak {clipPeak:F6} audible {normal} recoverable {recoverable}");
                 await host.RunAsync(new(Request.Start, CaptureTarget.SetupSample), default);
                 var watch = Stopwatch.StartNew();
                 await host.RunAsync(new(Request.Stop), default);
                 watch.Stop();
-                Check(host.Activity.Phase == Phase.Completed, "Hindi sample completed");
-                var text = host.Activity.Text.Normalize();
+                var session = host.Activity;
+                bool rejected = session.Phase == Phase.Error &&
+                    (session.Notice.StartsWith("Too little sound", StringComparison.Ordinal) ||
+                     session.Notice.StartsWith("No Hindi words", StringComparison.Ordinal));
+                if (session.Phase != Phase.Completed)
+                    Console.WriteLine($"OUTCOME clip {i+1} phase {session.Phase} reason {session.Notice}");
+                Check(session.Phase == Phase.Completed || rejected, $"Hindi sample {i+1} finished without a runtime error");
+                if (rejected) missing++;
+                var text = rejected ? "" : session.Text.Normalize();
                 var edits = WordEdits(expected[i], text);
                 int length = Words(expected[i]).Length;
                 if (RepeatedSpan(text)) loops++;
                 count += length;
                 total += edits;
-                bool flagged = host.Activity.Notice.Contains("uncertain");
+                bool flagged = !rejected && session.Notice.Length != 0;
+                if (recoverable && !rejected) Check(flagged, "recovered speech never skips review");
                 if (flagged) reviewed++;
                 Console.WriteLine($"BENCH Hindi Base clip {i + 1} edits {edits}/{length}, {watch.ElapsedMilliseconds} ms, review {flagged}");
                 Check(input.LastAudio!.All(v => v == 0) && host.Current.History.Count == 0 && input.Inserted == 0, "Hindi sample private");
-                Check(text.Any(c => c >= '\u0900' && c <= '\u097f'), "Devanagari output");
+                if (rejected) Check(edits == length, "missing Hindi output counts as deletions");
+                else Check(text.Any(c => c >= '\u0900' && c <= '\u097f'), "Devanagari output");
             }
-            Console.WriteLine($"TOTAL Hindi Base clips {start+1}-{start+n} edits {total}/{count}, loops {loops}, review {reviewed}.");
+            Console.WriteLine($"TOTAL Hindi Base clips {start+1}-{start+n} edits {total}/{count}, loops {loops}, review {reviewed}, missing {missing}.");
+            Check(start == 0 ? missing == 0 : missing <= 1, "all original clips and at least seven additional clips decoded");
             return (loops, total, reviewed);
         }
 

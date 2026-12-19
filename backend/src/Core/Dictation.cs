@@ -109,9 +109,10 @@ public sealed class Dictation : IDictationService, IDisposable
             recording.Dispose(); recording = null;
             if (samples.Length == 0)
             { Fail(Stage.NoInput, "No audio arrived. Reconnect the microphone and select it again."); return; }
-            if (samples.Length < 1600 || !SpeechSignal.Audible(samples))
+            bool faint = !SpeechSignal.Audible(samples);
+            if (samples.Length < 1600 || (faint && (config.Language != "Hindi" || !SpeechSignal.CanRecoverQuiet(samples))))
             { Fail(Stage.Error, "Too little sound. Check mute and input volume, then speak after the meter starts."); return; }
-            SpeechSignal.BoostQuiet(samples);
+            SpeechSignal.BoostQuiet(samples, faint);
             var recognition = await speech.RecognizeWithReviewAsync(samples, config.Model, config.Language, config.Performance, ct);
             string raw = recognition.Text;
             if (active != op) return;
@@ -124,13 +125,16 @@ public sealed class Dictation : IDictationService, IDisposable
                     : "No words recognized. Check the language or try Whisper Small in Settings → Models.");
                 return;
             }
+            string reviewReason = faint
+                ? "The microphone was very quiet. Check the text and input volume before copying."
+                : recognition.NeedsReview ? "Some words are uncertain. Check the text before copying or cancel and dictate again." : "";
             if (target == Destination.External)
             {
                 var item = new Result(raw, text, field?.Application ?? "Review", TimeSpan.FromSeconds(samples.Length / 16000d));
-                if (recognition.NeedsReview)
+                if (reviewReason.Length != 0)
                 {
                     Release(); pending = item;
-                    Publish(Stage.Review, "Some words are uncertain. Check the text before copying or cancel and dictate again.", text);
+                    Publish(Stage.Review, reviewReason, text);
                     return;
                 }
                 if (field != null) Publish(Stage.Inserting);
@@ -147,7 +151,7 @@ public sealed class Dictation : IDictationService, IDisposable
             else
             {
                 Release();
-                Publish(Stage.Completed, recognition.NeedsReview ? "Some words are uncertain. Check the text." : "", text);
+                Publish(Stage.Completed, reviewReason, text);
             }
         }
         catch (OperationCanceledException) { if (active == op) Cancel(); }

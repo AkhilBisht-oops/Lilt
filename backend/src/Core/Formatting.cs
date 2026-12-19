@@ -94,14 +94,48 @@ public static class SpeechSignal
         return false;
     }
 
+    // A low-level Hindi recording may never cross the live meter threshold.
+    // Require a sustained signal above its own background before attempting
+    // recovery. This is a level check only. Results always require review.
+    public static bool CanRecoverQuiet(ReadOnlySpan<float> samples)
+    {
+        const int frame = 320;
+        int frames = samples.Length / frame;
+        if (frames < 25) return false;
+        var levels = new double[frames];
+        try
+        {
+            for (int i = 0; i < frames; i++)
+            {
+                double power = 0;
+                foreach (float value in samples.Slice(i * frame, frame)) power += value * value;
+                levels[i] = Math.Sqrt(power / frame);
+                if (!double.IsFinite(levels[i])) return false;
+            }
+            var ordered = (double[])levels.Clone();
+            Array.Sort(ordered);
+            double threshold = Math.Max(Floor / 16, ordered[frames / 5] * 4);
+            Array.Clear(ordered);
+            int active = 0, consecutive = 0, longest = 0;
+            foreach (double level in levels)
+            {
+                if (level < threshold) { consecutive = 0; continue; }
+                active++;
+                longest = Math.Max(longest, ++consecutive);
+            }
+            return active >= 10 && longest >= 4;
+        }
+        finally { Array.Clear(levels); }
+    }
+
     // Only after the signal check. Apply one gain to the entire clip so that
     // quiet consonants survive and pauses don't cause gain pumping.
-    public static void BoostQuiet(Span<float> samples)
+    public static void BoostQuiet(Span<float> samples, bool recovering = false)
     {
         float peak = 0;
         foreach (float value in samples) peak = Math.Max(peak, Math.Abs(value));
         if (peak <= 0 || peak >= .35f) return;
-        float gain = Math.Min(8f, .35f / peak);
+        float gain = Math.Min(recovering ? 16f : 8f, .35f / peak);
         for (int i = 0; i < samples.Length; i++) samples[i] *= gain;
     }
 }

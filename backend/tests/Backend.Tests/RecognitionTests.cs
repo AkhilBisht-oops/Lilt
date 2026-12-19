@@ -51,6 +51,26 @@ static partial class Program
         await svc.StopAsync(default);
         Check(svc.Current.Stage == Stage.Completed && f.Recognitions == 1 && f.Peak > .06 && f.Peak < .065, "quiet audio boosted before decoding");
         Check(f.LastAudio!.All(v => v == 0), "boosted audio erased");
+
+        var faint = new float[16000];
+        for (int i = 3200; i < 9600; i++) faint[i] = (float)(.001 * Math.Sin(i * .1));
+        Check(!SpeechSignal.Audible(faint) && SpeechSignal.CanRecoverQuiet(faint), "quiet variable signal can be reviewed");
+        Check(!SpeechSignal.CanRecoverQuiet(new float[16000]), "no recovery for silence");
+        Check(!SpeechSignal.CanRecoverQuiet(Enumerable.Repeat(.0007f, 16000).ToArray()), "steady low noise is rejected");
+        var sparse = new float[16000];
+        for (int i = 0; i < sparse.Length; i += 960) sparse[i] = .02f;
+        Check(!SpeechSignal.CanRecoverQuiet(sparse), "isolated clicks cannot activate recovery");
+        f.Playback = faint;
+        await Start();
+        await svc.StopAsync(default);
+        Check(svc.Current.Stage == Stage.Error && f.Recognitions == 1, "other languages keep the normal signal floor");
+        await svc.StartAsync(Config with { Language = "Hindi" }, Destination.External, f.Capture(), default);
+        await svc.StopAsync(default);
+        Check(f.Recognitions == 2 && f.Peak > .015 && f.Peak <= .0161 && f.Inserted == 0
+            && svc.Current.Stage == Stage.Review && svc.Current.Notice.Contains("very quiet"),
+            "faint Hindi can never insert automatically");
+        Check(f.LastAudio!.All(v => v == 0), "recovered audio cleared");
+        svc.Cancel();
     }
 
     static float[] Quiet(float[] clip)

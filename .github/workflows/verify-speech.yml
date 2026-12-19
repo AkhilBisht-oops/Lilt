@@ -30,7 +30,7 @@ jobs:
         run: |
           $export = Join-Path $env:RUNNER_TEMP 'Lilt Export'
           $zip = Join-Path $env:RUNNER_TEMP 'Lilt.zip'
-          git archive --format=zip --output="$zip" 55e9ee9277da43a16322d926001512621593e7f8 backend
+          git archive --format=zip --output="$zip" 1ec8eea67a4c8293e2097c0f9961a3a4affaf3ca backend
           if ($LASTEXITCODE) { throw 'Baseline archive failed' }
           Expand-Archive -LiteralPath $zip -DestinationPath $export
           $local = Join-Path $export 'backend\src\App\Program.cs'
@@ -91,7 +91,7 @@ jobs:
         run: |
           $dir = Join-Path $env:RUNNER_TEMP 'hinglish'
           dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- --hinglish $dir
-      - name: Check Hindi retry, review and accuracy on shared and additional recordings
+      - name: Test Hindi dictation, quiet inputs and matched old and new recordings
         if: github.event_name == 'push' || inputs.suite == 'hindi' || inputs.suite == 'multilingual'
         shell: pwsh
         run: |
