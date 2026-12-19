@@ -1,0 +1,31 @@
+name: Windows speech verification
+on:
+  push:
+    branches: [team-a/backend]
+    paths:
+      - '.github/workflows/verify-speech.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build the Windows host and tests
+        run: dotnet build backend/tests/Backend.Tests -c Release
+      - name: Verify the local backend without recording audio
+        run: dotnet run --project backend/tests/Backend.Tests -c Release --no-build
+      - name: Transcribe public whisper.cpp sample with verified multilingual Tiny
+        shell: pwsh
+        run: |
+          $sample = Join-Path $env:RUNNER_TEMP 'jfk.wav'
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav' -OutFile $sample -TimeoutSec 60
+          if ((Get-Item -LiteralPath $sample).Length -gt 2000000) { throw 'Unexpected sample size' }
+          dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- $sample
