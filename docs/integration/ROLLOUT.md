@@ -15,6 +15,7 @@ Assume one complete model per PC, decimal MB and TB, no installer, no protocol o
 | Tiny, 77.7 MB | 77.7 TB | 7.2 Gbit/s | 172.7 Gbit/s |
 | 80% Tiny and 20% Small | 159.76 TB | 14.8 Gbit/s | 355.0 Gbit/s |
 | Small, 488 MB | 488 TB | 45.2 Gbit/s | 1,084.4 Gbit/s |
+| Turbo Q5, 574 MB | 574 TB | 53.1 Gbit/s | 1,275.6 Gbit/s |
 
 Multiply installs by bytes per download and by the expected number of full download equivalents per successful installation. Multiply by eight and divide by seconds to estimate bit rate. A 10% retry overhead takes the mixed example to 175.736 TB. At a hypothetical 95% byte cache hit rate the origin would supply about 8.8 TB. Users still download the full 175.736 TB from the distribution network. Add installer traffic, updates, cold caches and geographic peaks separately.
 

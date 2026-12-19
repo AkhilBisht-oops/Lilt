@@ -357,7 +357,7 @@ public sealed class Host : IPresentationHost, IDisposable
         {
             Report(new(Phase.Error, Notice: action.Kind switch
             {
-                Request.Download or Request.ImportModel => "Check the download or import the original ggml-tiny.bin or ggml-small.bin.",
+                Request.Download or Request.ImportModel => "Check your connection or import an original Tiny, Small or Turbo Q5 model from the catalog.",
                 _ => "Check the file, duplicate entries and folder permissions."
             })); throw;
         }

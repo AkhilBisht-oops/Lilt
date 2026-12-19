@@ -10,7 +10,9 @@ public sealed class Models(string directory, HttpClient http) : ISpeechModelServ
         "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21", 80_000_000, "77.7 MB");
     public static readonly ModelSpec Small = new("Whisper Small · multilingual", "ggml-small.bin",
         "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b", 490_000_000, "488 MB");
-    public static readonly ModelSpec[] Catalog = [Tiny, Small];
+    public static readonly ModelSpec Turbo = new("Whisper Turbo · multilingual Q5", "ggml-large-v3-turbo-q5_0.bin",
+        "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", 580_000_000, "574 MB");
+    public static readonly ModelSpec[] Catalog = [Tiny, Small, Turbo];
     readonly SemaphoreSlim gate = new(1);
     readonly object lifetime = new();
     readonly Dictionary<string, FileStream> verified = new(StringComparer.OrdinalIgnoreCase);

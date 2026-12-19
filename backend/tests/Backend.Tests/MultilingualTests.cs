@@ -120,37 +120,55 @@ static partial class Program
         return clips;
     }
 
-    static async Task MultilingualSamples(Host host, Fixture input, string dir)
+    static async Task MultilingualSamples(Host host, Fixture input, string dir, ModelTraffic network)
     {
         var clips = HindiClips(Path.Combine(dir, "hindi-dev.tar.gz"));
-        async Task<string> Transcribe(float[] audio, string language)
+        async Task<string> Transcribe(float[] audio, string language, string mode)
         {
-            await host.RunAsync(new(Request.Apply, host.Current.Options with { Language = language, Performance = "Accuracy" }), default);
+            await host.RunAsync(new(Request.Apply, host.Current.Options with { Language = language, Performance = mode }), default);
             input.Playback = audio;
             await host.RunAsync(new(Request.Start, CaptureTarget.SetupSample), default);
             var watch = Stopwatch.StartNew();
             await host.RunAsync(new(Request.Stop), default);
-            Console.WriteLine($"{language} / duration {audio.Length / 16000d:F1}s / stop to result {watch.ElapsedMilliseconds} ms.");
+            Console.WriteLine($"{host.Current.Options.Model} / {mode} / {language} / duration {audio.Length / 16000d:F1}s / stop to result {watch.ElapsedMilliseconds} ms.");
             Check(host.Activity.Phase == Phase.Completed, language + " completed");
             Check(input.Inserted == 0 && input.LastAudio!.All(x => x == 0) && host.Current.History.Count == 0, "private language check");
             return host.Activity.Text;
         }
-        foreach (var clip in clips)
+        async Task<int[]> HindiScores(string mode)
         {
-            string result = await Transcribe(clip, "Hindi");
-            int edits = WordEdits(HindiText.Normalize(), result.Normalize());
-            Console.WriteLine($"Hindi FLEURS word edits {edits}/{Words(HindiText).Length}.");
-            Check(result.Any(c => c >= '\u0900' && c <= '\u097F') && edits <= 6, "Hindi content recognized");
+            var scores = new List<int>();
+            foreach (var clip in clips)
+            {
+                string result = await Transcribe(clip, "Hindi", mode);
+                int edits = WordEdits(HindiText.Normalize(), result.Normalize());
+                Console.WriteLine($"Hindi FLEURS word edits {edits}/{Words(HindiText).Length}.");
+                Check(result.Any(c => c >= '\u0900' && c <= '\u097F'), "Hindi script recognized");
+                scores.Add(edits);
+            }
+            return scores.ToArray();
         }
+        // Keep the original failed Small baseline visible. Test the optional
+        // higher-capacity model against exactly the same two speakers.
+        var baseline = await HindiScores("Accuracy");
+        Check(network.Blocked == 0, "Small speech offline including Hindi");
+        network.Offline = false;
+        try { await host.RunAsync(new(Request.Download, Models.Turbo.Name), default); }
+        finally { network.Offline = true; }
+        Check(host.Current.Options.Model == Models.Turbo.Name &&
+            host.Current.Models.Single(m => m.Name == Models.Turbo.Name).Installed, "verified Turbo is active");
+        var improved = await HindiScores("Balanced");
+        Console.WriteLine($"Hindi total word edits Small {baseline.Sum()}/20, Turbo {improved.Sum()}/20.");
         byte[] bytes = await File.ReadAllBytesAsync(Path.Combine(dir, "dictation.pcm"));
         float[] english = new float[bytes.Length / 2];
         Pcm.Decode(bytes, english);
         float[] sequence = [.. clips[0], .. new float[16000], .. english];
-        string mixed = await Transcribe(sequence, "Hinglish");
+        string mixed = await Transcribe(sequence, "Hinglish", "Balanced");
         int latin = mixed.IndexOf("dictation", StringComparison.OrdinalIgnoreCase);
         int firstHindi = Array.FindIndex(mixed.ToCharArray(), c => c >= '\u0900' && c <= '\u097F');
         int errors = WordEdits((HindiText + " Please start dictation and type the next sentence").Normalize(), mixed.Normalize());
         Console.WriteLine($"Hinglish joined sample word edits {errors}/18. Hindi index {firstHindi}, English keyword index {latin}.");
+        Check(improved.All(n => n <= 6) && improved.Sum() < baseline.Sum(), "Turbo improves Hindi on the same public clips");
         Check(firstHindi >= 0 && latin > firstHindi && errors <= 8, "Hindi and English in original order");
     }
 }
