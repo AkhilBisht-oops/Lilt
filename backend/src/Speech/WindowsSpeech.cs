@@ -11,6 +11,9 @@ namespace Voice.Speech;
 // A dependency-free build is useful for headless storage and UI tests. It never synthesizes results.
 public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
 {
+    // Optional local-only language probe. The host supplies only verified paths.
+    public Func<CancellationToken, Task<string?>>? ResolveProbe { get; set; }
+    public int ProbeLoads { get; private set; }
 #if SPEECH
     public static bool Compiled => true;
     public IReadOnlyList<InputDevice> Enumerate()
@@ -149,7 +152,7 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
                 }
                 token.ThrowIfCancellationRequested();
                 string text = language == "Hinglish"
-                    ? await DecodeMixedAsync(factory, audio16k, performance, token)
+                    ? await DecodeMixedAsync(factory, path, audio16k, performance, token)
                     : await DecodeAsync(factory, audio16k, language, performance, token);
                 token.ThrowIfCancellationRequested();
                 lock (cacheLock)
@@ -171,12 +174,34 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
             }
         }, token);
 
-    static async Task<string> DecodeMixedAsync(WhisperFactory factory, float[] audio, string performance, CancellationToken token)
+    async Task<string> DecodeMixedAsync(WhisperFactory factory, string path, float[] audio, string performance, CancellationToken token)
     {
+        // Running the large encoder once just for language identification can
+        // cost more than the transcription. Prefer an already installed Tiny.
+        string? probePath = ResolveProbe is { } resolve ? await resolve(token) : null;
+        token.ThrowIfCancellationRequested();
+        using var probe = probePath != null && !string.Equals(probePath, path, StringComparison.OrdinalIgnoreCase)
+            ? WhisperFactory.FromPath(probePath) : null;
+        if (probe != null) ProbeLoads++;
+
+        async Task<string> Clause(float[] samples)
+        {
+            token.ThrowIfCancellationRequested();
+            string language;
+            await using (var detector = (probe ?? factory).CreateBuilder()
+                .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, 4)).Build())
+            {
+                var detected = detector.DetectLanguageWithProbability(samples.AsSpan(), "hi", "en");
+                language = detected.language == "en" ? "English" : "Hindi";
+            }
+            token.ThrowIfCancellationRequested();
+            return await DecodeAsync(factory, samples, language, performance, token);
+        }
+
         // An isolated language decision per clause prevents the first language
         // from controlling all subsequent phrases. Keep the entire signal.
         var cuts = Pcm.ClauseEnds(audio);
-        if (cuts.Count == 1) return await DecodeAsync(factory, audio, "Hinglish", performance, token);
+        if (cuts.Count == 1) return await Clause(audio);
         var parts = new List<string>();
         int start = 0;
         foreach (int end in cuts)
@@ -185,7 +210,7 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
             float[] part = audio[start..end];
             try
             {
-                string text = await DecodeAsync(factory, part, "Hinglish", performance, token);
+                string text = await Clause(part);
                 if (text.Length != 0) parts.Add(text);
             }
             finally { Array.Clear(part); }
@@ -199,21 +224,18 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
     {
         int max = performance switch { "Efficient" => 2, "Accuracy" => 8, _ => 4 };
         var builder = factory.CreateBuilder()
-            .WithLanguage(language switch { "English" => "en", "Hindi" => "hi", "Hinglish" => "hi", _ => throw new ArgumentException() })
+            .WithLanguage(language switch { "English" => "en", "Hindi" => "hi", _ => throw new ArgumentException() })
             .WithThreads(Math.Clamp(Environment.ProcessorCount - 1, 1, max))
             .WithTemperature(0f);
         if (performance != "Efficient")
             builder.WithBeamSearchSamplingStrategy(beam => beam.WithBeamSize(performance == "Accuracy" ? 5 : 3));
         int frames = Pcm.ContextFrames(audio16k.Length, performance);
         if (frames > 0) builder.WithAudioContextSize(frames);
+        // A short, fixed script cue for Hindi. No user history, dictionary
+        // content, expected test words or previous transcript is used.
+        if (language == "Hindi" && performance == "Balanced")
+            builder.WithPrompt("हिन्दी भाषा में बातचीत।");
         await using var processor = builder.Build();
-        if (language == "Hinglish")
-        {
-            token.ThrowIfCancellationRequested();
-            var detected = processor.DetectLanguageWithProbability(audio16k.AsSpan(), "hi", "en");
-            token.ThrowIfCancellationRequested();
-            processor.ChangeLanguage(detected.language == "en" ? "en" : "hi");
-        }
         var transcript = new StringBuilder();
         // Very short commands can be shorter than a decoder window.
         // Pad in memory, without extending capture beyond key release.

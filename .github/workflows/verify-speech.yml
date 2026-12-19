@@ -65,7 +65,7 @@ jobs:
               } finally { $stream.Dispose() }
             }
           } finally { $synth.Dispose() }
-      - name: Compare Hindi and mixed speech using verified local models
+      - name: Check Hindi spelling and time bilingual recognition with a local Tiny probe
         shell: pwsh
         run: |
           $sample = Join-Path $env:RUNNER_TEMP 'jfk.wav'

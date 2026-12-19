@@ -124,11 +124,11 @@ static partial class Program
                 await Score(clip, phrase, word, 2);
                 await host.RunAsync(new(Request.Apply, host.Current.Options with { Performance = "Accuracy" }), default);
             }
-            await MultilingualSamples(host, input, fixtures, network);
+            await MultilingualSamples(host, input, fixtures, network, engine);
             Check(network.Blocked == 0, "installed models work without model service");
             Console.WriteLine($"Offline Small and Turbo model service requests {network.Blocked}.");
             await host.RunAsync(new(Request.ClearLocal), default);
-            Check(!engine.HasIdleModel && !models.Exists(Models.Small) && !models.Exists(Models.Turbo), "reset drops both installed models and the idle factory");
+            Check(!engine.HasIdleModel && !models.Exists(Models.Small) && !models.Exists(Models.Turbo) && !models.Exists(Models.Tiny), "reset drops all installed models and the idle factory");
         }
         finally { models.RemoveInstalled(); }
     }

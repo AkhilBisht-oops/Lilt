@@ -36,6 +36,7 @@ public sealed class Host : IPresentationHost, IDisposable
     {
         this.store = store; this.models = models; this.devices = devices; this.insertion = insertion; ui = context;
         engine = speech as WindowsSpeech;
+        if (engine != null) engine.ResolveProbe = ct => models.ResolveAsync(Models.Tiny.Name, ct);
         var loaded = Profile.Read(store);
         profile = loaded.Prune(DateTime.Now);
         if (profile.History.Length != loaded.History.Length) profile.Write(store);
@@ -367,6 +368,8 @@ public sealed class Host : IPresentationHost, IDisposable
     {
         if (disposed) return;
         disposed = true; busy?.Cancel(); dictation.Changed -= Forward;
-        (dictation as IDisposable)?.Dispose(); engine?.ReleaseModel(); store.Dispose();
+        (dictation as IDisposable)?.Dispose();
+        if (engine != null) { engine.ResolveProbe = null; engine.ReleaseModel(); }
+        store.Dispose();
     }
 }

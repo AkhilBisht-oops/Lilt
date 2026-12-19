@@ -120,7 +120,7 @@ static partial class Program
         return clips;
     }
 
-    static async Task MultilingualSamples(Host host, Fixture input, string dir, ModelTraffic network)
+    static async Task MultilingualSamples(Host host, Fixture input, string dir, ModelTraffic network, WindowsSpeech engine)
     {
         var clips = HindiClips(Path.Combine(dir, "hindi-dev.tar.gz"));
         async Task<string> Transcribe(float[] audio, string language, string mode)
@@ -142,7 +142,7 @@ static partial class Program
             {
                 string result = await Transcribe(clip, "Hindi", mode);
                 int edits = WordEdits(HindiText.Normalize(), result.Normalize());
-                Console.WriteLine($"Hindi FLEURS word edits {edits}/{Words(HindiText).Length}.");
+                Console.WriteLine($"Hindi FLEURS word edits {edits}/{Words(HindiText).Length}. Public benchmark output {result}");
                 Check(result.Any(c => c >= '\u0900' && c <= '\u097F'), "Hindi script recognized");
                 scores.Add(edits);
             }
@@ -151,9 +151,15 @@ static partial class Program
         // Keep the original failed Small baseline visible. Test the optional
         // higher-capacity model against exactly the same two speakers.
         var baseline = await HindiScores("Accuracy");
+        var smallBalanced = await HindiScores("Balanced");
+        Console.WriteLine($"Small Hindi Balanced total edits {smallBalanced.Sum()}/20.");
         Check(network.Blocked == 0, "Small speech offline including Hindi");
         network.Offline = false;
-        try { await host.RunAsync(new(Request.Download, Models.Turbo.Name), default); }
+        try
+        {
+            await host.RunAsync(new(Request.Download, Models.Tiny.Name), default);
+            await host.RunAsync(new(Request.Download, Models.Turbo.Name), default);
+        }
         finally { network.Offline = true; }
         Check(host.Current.Options.Model == Models.Turbo.Name &&
             host.Current.Models.Single(m => m.Name == Models.Turbo.Name).Installed, "verified Turbo is active");
@@ -163,12 +169,23 @@ static partial class Program
         float[] english = new float[bytes.Length / 2];
         Pcm.Decode(bytes, english);
         float[] sequence = [.. clips[0], .. new float[16000], .. english];
-        string mixed = await Transcribe(sequence, "Hinglish", "Balanced");
-        int latin = mixed.IndexOf("dictation", StringComparison.OrdinalIgnoreCase);
-        int firstHindi = Array.FindIndex(mixed.ToCharArray(), c => c >= '\u0900' && c <= '\u097F');
-        int errors = WordEdits((HindiText + " Please start dictation and type the next sentence").Normalize(), mixed.Normalize());
-        Console.WriteLine($"Hinglish joined sample word edits {errors}/18. Hindi index {firstHindi}, English keyword index {latin}.");
+        async Task<bool> SwitchScore()
+        {
+            string mixed = await Transcribe(sequence, "Hinglish", "Balanced");
+            int latin = mixed.IndexOf("dictation", StringComparison.OrdinalIgnoreCase);
+            int firstHindi = Array.FindIndex(mixed.ToCharArray(), c => c >= '\u0900' && c <= '\u097F');
+            int errors = WordEdits((HindiText + " Please start dictation and type the next sentence").Normalize(), mixed.Normalize());
+            Console.WriteLine($"Hinglish joined sample word edits {errors}/18. Hindi index {firstHindi}, English keyword index {latin}.");
+            Console.WriteLine($"Public mixed benchmark output {mixed}");
+            return firstHindi >= 0 && latin > firstHindi && errors <= 8;
+        }
+        bool turboSwitch = await SwitchScore();
+        Check(engine.ProbeLoads == 1, "one Tiny language probe for both clauses");
+        await host.RunAsync(new(Request.Apply, host.Current.Options with { Model = Models.Small.Name }), default);
+        bool smallSwitch = await SwitchScore();
+        Console.WriteLine($"Small kept both languages within the edit budget {smallSwitch}.");
+        Check(engine.ProbeLoads == 2, "probe released between recordings");
         Check(improved.All(n => n <= 6) && improved.Sum() < baseline.Sum(), "Turbo improves Hindi on the same public clips");
-        Check(firstHindi >= 0 && latin > firstHindi && errors <= 8, "Hindi and English in original order");
+        Check(turboSwitch, "Hindi and English in original order");
     }
 }
