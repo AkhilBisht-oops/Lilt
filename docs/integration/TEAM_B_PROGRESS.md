@@ -1,9 +1,18 @@
 # Team B progress
 ## 19 December 2026 · Windows local time
 
-## Decision
+## Repository split · 19 December 2026
 
-**Ready for private interface review. Public beta blocked.** The initial inspection found no shared repository, production entry point, service definitions or solution. No Team A files, global dependency configuration or credentials were created or changed. The provisional name is Lilt, configured in [brand.json](../design/brand.json). This is a single development session covering the frontend part of the five-day plan. No release dates are certified.
+- The original Team B source, tests, preview, website, installer and design files now live in [frontend/](../../frontend/). The 62 moved files are byte-for-byte identical to the previous upload. Only documentation was added or edited.
+- [backend/](../../backend/) is reserved for Team A. Its README identifies the integration boundary and proposed folder layout. No backend source was present in the original commit.
+- Added the two team READMEs, updated the root README and kept the [handoff](TEAM_B_HANDOFF.md) and this report at their original shared URLs. No dependencies, contracts, permissions, application code or build settings changed.
+- The relocated desktop library built in Release mode with no warnings or errors. All 87 desktop checks passed. The installer wrapper parsed successfully and rejected the preview. All 42 relative documentation links and three project references or resources resolved.
+- The relocated Next.js site compiled with the cached dependencies. The Windows test environment needed a temporary native path resolver for Node.js. This local helper is outside the repository. The outstanding production service and release checks below still apply.
+- Team A can now branch from the updated main branch and place its host, contracts, engines and tests inside the backend folder. Team B continues implementation in the frontend folder.
+
+## Initial interface delivery
+
+**Ready for private interface review. Public beta blocked.** The initial inspection found no shared repository, production entry point, service definitions or solution. No Team A files, global dependency configuration or credentials were created or changed. The provisional name is Lilt, configured in [brand.json](../../frontend/docs/design/brand.json). This is a single development session covering the frontend part of the five-day plan. No release dates are certified.
 
 ## Completed work and screens
 
@@ -11,7 +20,7 @@
 - Built Home, nine setup stages, the floating overlay, History, Dictionary, Snippets and Settings across General, Audio, Dictation, Models, Privacy, Account, Updates and About. History is off by default. Tray menu actions are supplied as a WPF component. System tray registration belongs to Team A.
 - Prepared optional Assistant and Routines sections for sample context, prompts, response review, parameters, step sequences, permissions, progress, cancellation and activity. Production account, authentication, subscription, activation, device, update and undo actions require supported services. This review has no connected providers.
 - Built ten website routes for home, features, download status, pricing, guide, FAQ, privacy, terms, support and releases. The site includes the actual WPF preview screenshot and clearly labelled scripted English, Hindi and Hinglish examples. Pricing is provisional. Public download, sales and support contact remain unconfigured.
-- Supplied a per-user installer configuration with a staging-only wrapper. Prepared a portable website review copy and an unsigned self-contained Windows UI archive outside the source tree. The source handoff includes the [design notes](../design/DESIGN_SYSTEM.md), [screenshots](../design/REVIEW.md) and [integration guide](TEAM_B_HANDOFF.md).
+- Supplied a per-user installer configuration with a staging-only wrapper. Prepared a portable website review copy and an unsigned self-contained Windows UI archive outside the source tree. The source handoff includes the [design notes](../../frontend/docs/design/DESIGN_SYSTEM.md), [screenshots](../../frontend/docs/design/REVIEW.md) and [integration guide](TEAM_B_HANDOFF.md).
 
 ## Dependencies and tools
 
@@ -53,71 +62,71 @@ Next, map the V1 capabilities, run real first-use and interruption tests, then c
 
 ## Files created and modified
 
-The initial progress note was updated at session end. All other files in the inventory were created in this session. No pre-existing project files were modified. Build outputs, SDK, caches and node_modules are outside the source handoff.
+The following inventory lists the initial delivery at its current paths. The repository split also added frontend/README.md and backend/README.md and updated the root README.md. Build outputs, SDK, caches and node_modules are outside the source handoff.
 
 ```text
-docs/design/brand.json
-docs/design/DESIGN_SYSTEM.md
-docs/design/REVIEW.md
-docs/design/screens/dark.png
-docs/design/screens/editor.png
-docs/design/screens/overlay.png
-docs/design/screens/records.png
-docs/design/screens/setup-4.png
-docs/design/screens/web-1440.png
-docs/design/screens/web-320.png
+frontend/docs/design/brand.json
+frontend/docs/design/DESIGN_SYSTEM.md
+frontend/docs/design/REVIEW.md
+frontend/docs/design/screens/dark.png
+frontend/docs/design/screens/editor.png
+frontend/docs/design/screens/overlay.png
+frontend/docs/design/screens/records.png
+frontend/docs/design/screens/setup-4.png
+frontend/docs/design/screens/web-1440.png
+frontend/docs/design/screens/web-320.png
 docs/integration/TEAM_B_HANDOFF.md
 docs/integration/TEAM_B_PROGRESS.md
-installer/.gitignore
-installer/Build.ps1
-installer/README.md
-installer/Windows.iss
-src/DesktopUI/.gitignore
-src/DesktopUI/Assistant/AssistantView.xaml
-src/DesktopUI/Assistant/AssistantView.xaml.cs
-src/DesktopUI/Controls.cs
-src/DesktopUI/Dashboard/DashboardView.xaml
-src/DesktopUI/Dashboard/DashboardView.xaml.cs
-src/DesktopUI/DesktopUI.csproj
-src/DesktopUI/Dictionary/EntriesView.xaml
-src/DesktopUI/Dictionary/EntriesView.xaml.cs
-src/DesktopUI/History/HistoryView.xaml
-src/DesktopUI/History/HistoryView.xaml.cs
-src/DesktopUI/Onboarding/SetupView.xaml
-src/DesktopUI/Onboarding/SetupView.xaml.cs
-src/DesktopUI/Overlay/ListeningWindow.xaml
-src/DesktopUI/Overlay/ListeningWindow.xaml.cs
-src/DesktopUI/Settings/SettingsView.xaml
-src/DesktopUI/Settings/SettingsView.xaml.cs
-src/DesktopUI/Styles/System.xaml
-src/DesktopUI/ViewModels/Presentation.cs
-src/DesktopUI/ViewModels/Shell.cs
-src/DesktopUI/Views/DesktopWindow.cs
-src/DesktopUI/Views/MainView.xaml
-src/DesktopUI/Views/MainView.xaml.cs
-src/DesktopUI/Workflows/RoutinesView.xaml
-src/DesktopUI/Workflows/RoutinesView.xaml.cs
-tests/DesktopUI.Tests/.gitignore
-tests/DesktopUI.Tests/DesktopUI.Tests.csproj
-tests/DesktopUI.Tests/Program.cs
-tests/Website.Tests/check.cjs
-tools/UIPreview/.gitignore
-tools/UIPreview/DemoHost.cs
-tools/UIPreview/preview.manifest
-tools/UIPreview/Program.cs
-tools/UIPreview/UIPreview.csproj
-website/.gitignore
-website/app/[slug]/page.tsx
-website/app/content.ts
-website/app/Demo.tsx
-website/app/globals.css
-website/app/layout.tsx
-website/app/page.tsx
-website/app/Parts.tsx
-website/next.config.mjs
-website/package-lock.json
-website/package.json
-website/postcss.config.mjs
-website/public/desktop.png
-website/tsconfig.json
+frontend/installer/.gitignore
+frontend/installer/Build.ps1
+frontend/installer/README.md
+frontend/installer/Windows.iss
+frontend/src/DesktopUI/.gitignore
+frontend/src/DesktopUI/Assistant/AssistantView.xaml
+frontend/src/DesktopUI/Assistant/AssistantView.xaml.cs
+frontend/src/DesktopUI/Controls.cs
+frontend/src/DesktopUI/Dashboard/DashboardView.xaml
+frontend/src/DesktopUI/Dashboard/DashboardView.xaml.cs
+frontend/src/DesktopUI/DesktopUI.csproj
+frontend/src/DesktopUI/Dictionary/EntriesView.xaml
+frontend/src/DesktopUI/Dictionary/EntriesView.xaml.cs
+frontend/src/DesktopUI/History/HistoryView.xaml
+frontend/src/DesktopUI/History/HistoryView.xaml.cs
+frontend/src/DesktopUI/Onboarding/SetupView.xaml
+frontend/src/DesktopUI/Onboarding/SetupView.xaml.cs
+frontend/src/DesktopUI/Overlay/ListeningWindow.xaml
+frontend/src/DesktopUI/Overlay/ListeningWindow.xaml.cs
+frontend/src/DesktopUI/Settings/SettingsView.xaml
+frontend/src/DesktopUI/Settings/SettingsView.xaml.cs
+frontend/src/DesktopUI/Styles/System.xaml
+frontend/src/DesktopUI/ViewModels/Presentation.cs
+frontend/src/DesktopUI/ViewModels/Shell.cs
+frontend/src/DesktopUI/Views/DesktopWindow.cs
+frontend/src/DesktopUI/Views/MainView.xaml
+frontend/src/DesktopUI/Views/MainView.xaml.cs
+frontend/src/DesktopUI/Workflows/RoutinesView.xaml
+frontend/src/DesktopUI/Workflows/RoutinesView.xaml.cs
+frontend/tests/DesktopUI.Tests/.gitignore
+frontend/tests/DesktopUI.Tests/DesktopUI.Tests.csproj
+frontend/tests/DesktopUI.Tests/Program.cs
+frontend/tests/Website.Tests/check.cjs
+frontend/tools/UIPreview/.gitignore
+frontend/tools/UIPreview/DemoHost.cs
+frontend/tools/UIPreview/preview.manifest
+frontend/tools/UIPreview/Program.cs
+frontend/tools/UIPreview/UIPreview.csproj
+frontend/website/.gitignore
+frontend/website/app/[slug]/page.tsx
+frontend/website/app/content.ts
+frontend/website/app/Demo.tsx
+frontend/website/app/globals.css
+frontend/website/app/layout.tsx
+frontend/website/app/page.tsx
+frontend/website/app/Parts.tsx
+frontend/website/next.config.mjs
+frontend/website/package-lock.json
+frontend/website/package.json
+frontend/website/postcss.config.mjs
+frontend/website/public/desktop.png
+frontend/website/tsconfig.json
 ```
