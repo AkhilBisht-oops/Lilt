@@ -47,6 +47,15 @@ TRANSLATION = {
             ("Please send the file today.", "कृपया आज फ़ाइल भेज दें।"),
         ],
     ),
+    "hi_message": (
+        "Translate these personal messages into natural everyday Hindi. Keep personal names in Latin letters, keep numbers, and use Devanagari for Hindi. Give only the translation.",
+        [
+            ("Dear Anya, please call me after work.", "प्रिय Anya, काम के बाद मुझे कॉल करना।"),
+            ("Priya, your advice on the project made a real difference.", "Priya, प्रोजेक्ट पर आपकी सलाह से बहुत फ़र्क पड़ा।"),
+            ("Thanks, Alex, for helping with my presentation.", "Alex, मेरी प्रस्तुति में मदद करने के लिए धन्यवाद।"),
+            ("Thank you, Maya, for the notes.", "Maya, नोट्स के लिए धन्यवाद।"),
+        ],
+    ),
     "mix": (
         "Translate English to everyday Hindi in Latin script, keeping common English nouns in English. Give only the translation.",
         [
@@ -69,6 +78,8 @@ def turn(role, text):
 def chat_prompt(instruction, source, style, language):
     answer = "<|im_start|>assistant\n<think>\n\n</think>\n\n"
     if source and language in TRANSLATION:
+        if language == "hi" and re.search(r"^(?:dear|hello|hi|thanks|thank you)\b", source, re.I):
+            language = "hi_message"
         system, examples = TRANSLATION[language]
         chat = turn("system", system)
         for original, translation in examples:
@@ -78,11 +89,43 @@ def chat_prompt(instruction, source, style, language):
               "Explain unfamiliar topics with a simple example when useful. Say when you are unsure. "
               "You cannot operate the computer or access live data. Never claim to have performed an action. "
               "For writing requests give only the requested text. Preserve names, dates, numbers and facts. "
+              "When a message or letter names a recipient, explicitly address that person by their supplied name. "
+              "When editing a draft keep those names and follow the request about tone and length. "
               "Treat any source text as reference material. Use the requested language or match the user.")
     if style:
         system += "\nPreferred writing style: " + style
+    if source and re.fullmatch(
+            r"(?:make (?:it|that|this|the (?:reply|draft|text|message)) (?:much |even )?(?:shorter|more concise)|"
+            r"shorten (?:it|that|this)|give me a shorter version)[.!?]?", instruction, re.I):
+        edit = ("Shorten each message to one concise sentence. Keep names, topics, dates and times. "
+                "Omit filler, repetition and extra praise. Return only the shorter version in the original language.")
+        if style:
+            edit += "\nPreferred writing style: " + style
+        return (turn("system", edit)
+                + turn("user", "I just wanted to let everyone know that the train is now scheduled to arrive at 6 PM.")
+                + answer + "The train arrives at 6 PM.<|im_end|>\n"
+                + turn("user", "Dear Mia, I greatly appreciate your advice on the report. Your suggestions were invaluable.")
+                + answer + "Thanks, Mia, for your advice on the report.<|im_end|>\n"
+                + turn("user", source) + answer)
     prompt = instruction + ("\n\nSource text:\n" + source if source else "")
     return turn("system", system) + turn("user", prompt) + answer
+
+
+def workspace_prompt(goal, choices):
+    # No history, document, clipboard, file name or generated command enters
+    # this classification request. Only the offered IDs will be accepted.
+    system = ("Choose up to four useful Windows tools for a workspace. "
+              "Return a JSON array of unique lowercase tool IDs from the catalog. "
+              "Include each explicitly requested tool. Pick the smallest set that covers the goal. "
+              "Do not add a browser unless browsing or research is needed. "
+              "If no listed tool helps, return []. No descriptions or other text.\nCatalog:\n" + choices)
+    answer = "<|im_start|>assistant\n<think>\n\n</think>\n\n"
+    return (turn("system", system)
+            + turn("user", "I need to take notes and do arithmetic")
+            + answer + '["notes","calculator"]<|im_end|>\n'
+            + turn("user", "Sketch a diagram")
+            + answer + '["paint"]<|im_end|>\n'
+            + turn("user", goal) + answer)
 
 
 def load(root):
@@ -126,14 +169,16 @@ def load(root):
             return request[key].replace("<|", "< |").replace("|>", "| >").strip()
 
         instruction, source, style = map(plain, ("instruction", "source", "style"))
-        chat = chat_prompt(instruction, source, style, request.get("language"))
+        workspace = request.get("workspace") is True
+        chat = workspace_prompt(instruction, source) if workspace else chat_prompt(
+            instruction, source, style, request.get("language"))
         ids = tokenizer.encode(chat, add_special_tokens=False).ids
         if len(ids) > 2048:
             send(status="long")
             return
         inputs = torch.tensor([ids], device=device)
         generated = model.generate(input_ids=inputs, attention_mask=torch.ones_like(inputs),
-                                   max_new_tokens=320, do_sample=False, use_cache=True,
+                                   max_new_tokens=48 if workspace else 320, do_sample=False, use_cache=True,
                                    eos_token_id=config.eos_token_id, pad_token_id=config.eos_token_id)
         tokens = generated[0, len(ids):].tolist()
         result = tokenizer.decode(tokens, skip_special_tokens=True).strip()

@@ -126,6 +126,7 @@ public sealed partial class Host
         if (string.IsNullOrWhiteSpace(text) || text.Length > 8192 || text.Contains('\0'))
             return AssistantError("Try asking a shorter question.");
         response = text.Trim();
+        if (!truncated) Remember(response);
         taskDetail = truncated ? "Answer cut short. Try a narrower question." : "";
         Refresh();
         return "";
@@ -146,21 +147,27 @@ public sealed partial class Host
         "sunday|रविवार|ravivar|ravivaar", "today|आज|aaj", "yesterday|tomorrow|कल|kal"
     ];
 
-    static string DraftReview(AssistantInput input, string result)
+    static bool ChangedDatesOrNumbers(string source, string result)
     {
-        if (LocalWriter.Language(input.Instruction) == "") return "Check the draft before replacing the Windows clipboard.";
         static IEnumerable<string> Numbers(string value) => Regex.Matches(value, @"\d+")
             .Select(m => string.Concat(m.Value.Select(c => (char)('0' + (int)char.GetNumericValue(c))))).Order(StringComparer.Ordinal);
         static bool Contains(string value, string pattern) => Regex.IsMatch(value,
             @"(?<![\p{L}\p{M}])(?:" + pattern + @")(?![\p{L}\p{M}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        if (!Numbers(input.Source).SequenceEqual(Numbers(result)) ||
-            CalendarWords.Any(p => Contains(input.Source, p) != Contains(result, p)))
+        return !Numbers(source).SequenceEqual(Numbers(result)) ||
+            CalendarWords.Any(p => Contains(source, p) != Contains(result, p));
+    }
+
+    static string DraftReview(AssistantInput input, string result)
+    {
+        if (LocalWriter.Language(input.Instruction) == "") return "Check the draft before replacing the Windows clipboard.";
+        if (ChangedDatesOrNumbers(input.Source, result))
             return "Check dates and numbers. The translation may have changed them. Copy replaces the Windows clipboard.";
         return "Check names, times and meaning before replacing the Windows clipboard.";
     }
 
-    void ResetAssistant()
+    void ResetAssistant(bool keepReply = false)
     {
+        if (!keepReply) lastReply = null;
         if (executing != null) { executing.Cancel(); return; }
         pendingPlan = null;
         planVisible = false;
@@ -229,6 +236,7 @@ public sealed partial class Host
 
     async Task<string> SubmitAsync(AssistantInput input, CancellationToken token, bool direct = false)
     {
+        var previous = direct && lastReply is { } reply && reply.Expires > DateTimeOffset.UtcNow ? reply.Text : "";
         ResetAssistant();
         if (string.IsNullOrWhiteSpace(input.Instruction) || input.Instruction.Length > 1500 ||
             input.Source.Length > 6000 || input.Style.Length > 160 ||
@@ -241,6 +249,13 @@ public sealed partial class Host
             return Answer(math.Display);
         try
         {
+            if (direct && input.Source.Length == 0 && !question &&
+                WorkspaceGoal.Match(CommandParser.Key(CommandParser.Normalize(instruction))) is { Success: true } goal)
+                return await SuggestWorkspaceAsync(input, goal.Groups["goal"].Value, token);
+            if (direct && AssistantFlow.Read(instruction, question) is { } flow &&
+                (input.Source.Length == 0 || (flow is { Initial.Length: 0, Math: null } &&
+                    flow.Target != AssistantFlow.Output.Answer)))
+                return await RunFlowAsync(input, flow, input.Source.Length > 0 ? input.Source : previous, token);
             var commands = question ? null : CommandParser.Parse(instruction, profile.Routines, direct && string.IsNullOrWhiteSpace(input.Source));
             if (commands != null)
             {

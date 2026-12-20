@@ -117,7 +117,7 @@ public sealed partial class Host
         var launching = new HashSet<string>();
         foreach (var step in steps)
         {
-            string launch = BrowserSearch.IsSearch(step.Name) ? "Open " + step.Name[7..] : step.Name;
+            string launch = BrowserSearch.IsSearch(step.Name) ? "Open " + BrowserSearch.Handler(step.Name[7..]) : step.Name;
             if (launch == EditorProject.Step && actions is WindowsAssistantActions)
             {
                 launch = EditorProject.Launch;
@@ -244,7 +244,7 @@ public sealed partial class Host
         Calculate => "Calculator",
         Draft => "Notepad",
         EditorProject.Step => EditorProject.Editor,
-        _ when BrowserSearch.IsSearch(name) => name[7..],
+        _ when BrowserSearch.IsSearch(name) => BrowserSearch.Handler(name[7..]),
         _ when name.StartsWith("Open ", StringComparison.Ordinal) && name != Site && name != OpenNote => name[5..],
         _ => null
     };
@@ -350,6 +350,8 @@ public sealed partial class Host
                 completed++;
                 Log("Completed · " + current);
             }
+            if (plan.Steps is [{ Step.Name: Calculate } result])
+                Remember(Calculation.Parse(result.Step.Parameter).Display);
             taskDetail = plan.Steps is [{ Step.Name: Calculate } math]
                 ? "Verified in Windows Calculator · " + Calculation.Parse(math.Step.Parameter).Display
                 : $"Finished all {completed} steps.";

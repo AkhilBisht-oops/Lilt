@@ -359,6 +359,8 @@ static partial class Program
             }
             if (args is ["--editor-live"]) { await LiveEditor(folder); return; }
             if (args is ["--editor-test"]) { await EditorChecks(folder); return; }
+            if (args is ["--model-tasks", var writingRoot]) { await ModelTasks(folder, writingRoot); return; }
+            if (args is ["--flow-test"]) { await FlowChecks(folder); return; }
             if (args is ["--multi-test"]) { await MultiTaskChecks(folder); return; }
             if (args is ["--apps-voice", var appProfile, var appClips])
             {
@@ -381,6 +383,7 @@ static partial class Program
             await NotebookLaunch(folder);
             await MultiTaskChecks(folder);
             await EditorChecks(folder);
+            await FlowChecks(folder);
             if (args is ["--agent-voice", var modelProfile, var syntheticDir])
             {
                 await AgentVoiceChecks(folder, modelProfile, syntheticDir);

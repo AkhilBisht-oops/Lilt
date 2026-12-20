@@ -83,6 +83,12 @@ The first verified Qwen3 run changed the timing of a Hindi message. Translation 
 - `--editor-voice <profile> <clips>` uses the app speech harness and the five clip indices “Open Antigravity”, “Open Antigravity and open file of lead project in Antigravity”, “Open Antigravity and open file of lit project in Antigravity”, “Open the Lilt project in Antigravity” and “How do I open the Lilt project in Antigravity?”. Use one or two voices, each with mono 16 kHz signed little-endian PCM.
 - `--editor-live` is opt-in. It opens the development workspace in the installed IDE and checks for a responding Lilt window. It leaves the IDE open and never accepts trust prompts.
 
+## Follow-ups and local app suggestions
+
+- The direct Assistant path can reuse one recent reply, revise or translate it and put it in an unsaved Notepad editor. The UI separates editing the next prompt from explicitly clearing context. The host treats all returned content as text.
+- Workspace requests can use the installed Qwen model to select a small set of tool identifiers. Only the identifiers supplied by the host are valid. The entire proposed set needs review before launch. Missing or malformed selections run nothing.
+- Run `--flow-test` with the backend test executable for simulated follow-ups, review, launch selection, folders and site searches. `--model-tasks <profile>` runs fixed synthetic inputs against the local Qwen model and intercepts all actions. Run the full speech and desktop checks separately. A successful response in the target script alone does not establish translation accuracy.
+
 ## Next acceptance work
 
 1. Run two physical microphone tests with English, Hindi and mixed speech. Measure short-phrase latency, check silence in noisy rooms and confirm device disconnect recovery. Check both mixed-script and Roman settings with Tara.

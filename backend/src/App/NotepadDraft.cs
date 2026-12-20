@@ -44,7 +44,11 @@ internal static class NotepadDraft
 
     public static async Task<bool> TryOpenAsync(string text, CancellationToken token)
     {
-        if (string.IsNullOrWhiteSpace(text) || text.Length > 1000 || text.Any(char.IsControl)) return false;
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 6000 ||
+            text.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t'))) return false;
+        // RichEdit counts paragraph breaks as CR, classic Edit counts CRLF.
+        text = text.ReplaceLineEndings("\r\n");
+        int richLength = text.Length - text.Count(c => c == '\n');
         var windows = new WindowControl();
         var before = windows.Find("Notepad");
         var priorEditors = before.SelectMany(Editors).ToHashSet();
@@ -69,7 +73,8 @@ internal static class NotepadDraft
             // EM_REPLACESEL in an empty control. Set the undo flag and do not
             // retry a timed-out insertion because it might already have landed.
             return SendMessageTimeout(field, 0x00C2, 1, text, 2, 1500, out _) != 0 &&
-                SendMessageTimeout(field, 0x000E, 0, null, 2, 500, out var count) != 0 && count == (nuint)text.Length;
+                SendMessageTimeout(field, 0x000E, 0, null, 2, 500, out var count) != 0 &&
+                (count == (nuint)text.Length || count == (nuint)richLength);
         }
         return false;
     }

@@ -366,7 +366,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
         token.ThrowIfCancellationRequested();
         if (action.Kind == Request.CancelTask)
         {
-            ResetAssistant();
+            ResetAssistant(keepReply: p is "editing");
             Refresh();
             return "";
         }
@@ -407,7 +407,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
                 var options = Configuration();
                 if (target == Destination.Assistant)
                 {
-                    ResetAssistant();
+                    ResetAssistant(keepReply: true);
                     Refresh();
                     // Ordinary dictation can transform words into commands. For
                     // Assistant, keep the original transcript and always detect pauses.

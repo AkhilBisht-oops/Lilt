@@ -9,7 +9,7 @@ namespace Voice.App;
 
 // One private pipe pair per worker. Only the model directory is passed on
 // the command line. Cancel stops a running model load or generation.
-public sealed class LocalWriter(string profileRoot) : IAssistantService
+public sealed class LocalWriter(string profileRoot) : IAssistantService, IWorkspacePlanner
 {
     readonly string directory = Path.Combine(profileRoot, "Assistant", "Qwen3-1.7B");
     readonly string python = Path.Combine(profileRoot, "TaraRuntime", "Scripts", "python.exe");
@@ -85,7 +85,11 @@ public sealed class LocalWriter(string profileRoot) : IAssistantService
         return "";
     }
 
-    public Task<WritingResult> DraftAsync(WritingRequest input, CancellationToken token) => Task.Run(async () =>
+    public Task<WritingResult> DraftAsync(WritingRequest input, CancellationToken token) => GenerateAsync(input, false, token);
+    Task<WritingResult> IWorkspacePlanner.SuggestAsync(string goal, string options, CancellationToken token) =>
+        GenerateAsync(new(goal, options, ""), true, token);
+
+    Task<WritingResult> GenerateAsync(WritingRequest input, bool workspace, CancellationToken token) => Task.Run(async () =>
     {
         token.ThrowIfCancellationRequested();
         string language = Language(input.Instruction);
@@ -124,7 +128,7 @@ public sealed class LocalWriter(string profileRoot) : IAssistantService
                 using var first = await Read(process, ct);
                 if (first.RootElement.GetProperty("status").GetString() != "ready") throw new InvalidDataException();
             }
-            var line = JsonSerializer.Serialize(new { instruction = input.Instruction, source = input.Source, style = input.Style, language });
+            var line = JsonSerializer.Serialize(new { instruction = input.Instruction, source = input.Source, style = input.Style, language, workspace });
             await process.StandardInput.WriteLineAsync(line.AsMemory(), ct);
             await process.StandardInput.FlushAsync(ct);
             using var response = await Read(process, ct);

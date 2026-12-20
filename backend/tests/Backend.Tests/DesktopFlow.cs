@@ -273,9 +273,25 @@ static partial class Program
                     await Say(EditorRequest);
                     scripted.ReviewSpeech = false;
                     Check(recorder.Done.Count == 6 && !assistant.CanApprove, "uncertain voice cannot open the editor");
+                    await Say("What is five times sixty?");
+                    await Say("Put that in Notepad.");
+                    Check(recorder.Drafts.Count == 4 && recorder.Drafts.Last().Contains("300") &&
+                        recorder.Done.Count == 6, "voice follow-up uses the previous math answer");
+                    writer.Result = "A draft for Mira.";
+                    assistant.Prompt = "Draft a thank you message for Mira in Notepad";
+                    await assistant.RunAsync("Ask");
+                    Check(recorder.Drafts.Last() == writer.Result && !assistant.CanApprove, "direct typed draft");
+                    writer.Result = "Thanks, Mira!";
+                    assistant.Prompt = "Make it shorter.";
+                    await assistant.RunAsync("Ask");
+                    Check(writer.Last?.Source == "A draft for Mira." && assistant.Data.Conversation == writer.Result,
+                        "editing the prompt preserves the answer for a typed follow-up");
+                    await assistant.RunAsync("ClearAssistant");
+                    await Say("Put that in Notepad.");
+                    Check(recorder.Drafts.Count == 5 && assistant.Data.TaskInfo.Contains("no recent"), "clear erases follow-up memory");
                     recorder.BlankAvailable = false;
                     await Say("Open notebook and type a new message.");
-                    Check(assistant.CanApprove && recorder.Done.Count == 6 && recorder.Drafts.Count == 3 &&
+                    Check(assistant.CanApprove && recorder.Done.Count == 6 && recorder.Drafts.Count == 5 &&
                         assistant.Data.TaskInfo.Contains("blank Notepad"), "no unverified editor or automatic save");
                     await assistant.RunAsync("Talk");
                     assistant.Navigate("Home");

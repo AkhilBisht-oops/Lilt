@@ -74,7 +74,7 @@ internal static class CommandParser
         _ => int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n <= 1440 ? n : 0
     };
     static string? App(string value) => DesktopApps.Resolve(value);
-    static string Normalize(string text) => Regex.Replace(WithoutHesitation(text),
+    internal static string Normalize(string text) => Regex.Replace(WithoutHesitation(text),
         @"^(?:(?:(?:hey |hi )?(?:lilt|लिल्ट)|please|can you|could you|would you|will you|i want you to)[, ]+)+", "", Flags);
 
     // The body of a note is literal, even when it contains “and open ...”.
@@ -266,9 +266,9 @@ internal static class CommandParser
             }
             if (BrowserSearch.Read(part, previousApp) is StepDraft search)
             {
-                if (prior?.Name == "Open " + search.Name[7..]) steps.RemoveAt(steps.Count - 1);
+                if (prior?.Name == "Open " + BrowserSearch.Handler(search.Name[7..])) steps.RemoveAt(steps.Count - 1);
                 steps.Add(search);
-                previousApp = search.Name[7..];
+                previousApp = BrowserSearch.Handler(search.Name[7..]);
                 continue;
             }
             if (MathStep(part, prior?.Name == "Open Calculator") is Calculation calculation)

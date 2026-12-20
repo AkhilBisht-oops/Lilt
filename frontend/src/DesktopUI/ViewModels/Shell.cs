@@ -137,7 +137,9 @@ public sealed class Shell : Observable, IDisposable
     } : Generating ? Data.RunningPlan ? "Working…" : "Thinking…" : "How can I help?";
     public string AssistantHint => RecordingInstruction
         ? "Pause when you’re done. Tap again to cancel."
-        : Generating ? "Working on this PC" : Preview ? "Simulated input" : "Tap the microphone once, speak, then pause.";
+        : Generating ? "Working on this PC" : Preview ? "Simulated input"
+        : HasAnswer && !Data.IsPlan && !CanApprove ? "Try “Make it shorter” or “Put that in Notepad”. Clear forgets the reply."
+        : "Tap the microphone once, speak, then pause.";
     public string MicName => RecordingInstruction ? "Cancel listening" : "Talk to Lilt";
     bool toolsExpanded;
     public bool ToolsExpanded
@@ -155,7 +157,7 @@ public sealed class Shell : Observable, IDisposable
     public bool HasReminders => Data.Reminders.Count > 0;
     public bool HasRunLog => Data.RoutineLog != "";
     public bool HasDryRun => Data.DryRun != "";
-    public bool CanReuse => HasAnswer && !Data.IsPlan && (Preview || CanApprove);
+    public bool CanReuse => HasAnswer && !Data.IsPlan && !Generating && Data.Conversation.Length <= 6000;
     public bool HasPlanText => Data.PlanText != "";
     public bool CanUndoWindow => Data.UndoLabel != "";
     public bool HasAnswer => Data.Conversation.Length > 0;
@@ -169,7 +171,7 @@ public sealed class Shell : Observable, IDisposable
     {
         Changed(nameof(HasPrompt)); Changed(nameof(HasInput)); Changed(nameof(ToolsLabel));
         if (Data.PendingApprovalId != null || (!Preview && HasTask))
-            _ = Dispatch(Request.CancelTask);
+            _ = Dispatch(Request.CancelTask, "editing");
         CommandManager.InvalidateRequerySuggested();
     }
     void ClearAssistantFields()

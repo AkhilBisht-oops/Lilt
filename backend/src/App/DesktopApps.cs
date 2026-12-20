@@ -18,6 +18,17 @@ internal static class DesktopApps
         new("File Explorer", ["explorer", "windows explorer", "file manager", "files",
             "फाइल एक्सप्लोरर", "फ़ाइल एक्सप्लोरर", "फाइल मैनेजर"]),
         new("Settings", ["windows settings", "system settings", "pc settings", "setting", "सेटिंग", "सेटिंग्स"]),
+        new("Downloads", ["downloads folder", "download folder", "डाउनलोड्स"]),
+        new("Documents", ["documents folder", "my documents", "डॉक्यूमेंट्स"]),
+        new("Pictures", ["pictures folder", "photos folder", "photos", "पिक्चर्स"]),
+        new("Desktop", ["desktop folder", "डेस्कटॉप"]),
+        new("Music", ["music folder"]),
+        new("Videos", ["videos folder"]),
+        new("YouTube", ["you tube", "यूट्यूब"]),
+        new("GitHub", ["git hub"]),
+        new("Wikipedia", ["wiki", "विकिपीडिया"]),
+        new("Google Maps", ["maps", "गूगल मैप्स"]),
+        new("Google", ["गूगल"]),
         new("Chrome", ["google chrome", "chrome browser", "google chrome browser", "क्रोम", "गूगल क्रोम"],
             @"Google\Chrome\Application\chrome.exe", @"Google\Chrome\Application\chrome.exe"),
         new("Edge", ["microsoft edge", "edge browser", "माइक्रोसॉफ्ट एज"],
@@ -43,8 +54,15 @@ internal static class DesktopApps
     static readonly Dictionary<string, App> Extra = Catalog.Where(a => a.RelativePath != null)
         .ToDictionary(a => "Open " + a.Name, StringComparer.Ordinal);
 
-    public static IEnumerable<string> ExtraSteps => Extra.Keys.Append(EditorProject.Step);
-    public static bool IsExtra(string step) => step == EditorProject.Step || Extra.ContainsKey(step);
+    static readonly Dictionary<string, string> Folders = new(StringComparer.Ordinal)
+    {
+        ["Open Downloads"] = "shell:Downloads", ["Open Documents"] = "shell:Personal",
+        ["Open Pictures"] = "shell:My Pictures", ["Open Desktop"] = "shell:Desktop",
+        ["Open Music"] = "shell:My Music", ["Open Videos"] = "shell:My Video"
+    };
+    public static IEnumerable<string> ExtraSteps => Extra.Keys.Concat(Folders.Keys).Concat(BrowserSearch.SiteNames.Select(s => "Open " + s)).Append(EditorProject.Step);
+    public static bool IsExtra(string step) => step == EditorProject.Step || Extra.ContainsKey(step) || Folders.ContainsKey(step)
+        || step.StartsWith("Open ", StringComparison.Ordinal) && BrowserSearch.Home(step[5..]) != null;
     public static string? Resolve(string words)
     {
         var text = CommandParser.Key(words).ToLowerInvariant().Normalize();
@@ -74,8 +92,21 @@ internal static class DesktopApps
 
     internal static ProcessStartInfo StartInfo(string step, string? query = null)
     {
+        if (Folders.TryGetValue(step, out var folder))
+        {
+            if (query != null) throw new ArgumentException("A folder cannot take a query.");
+            var explorer = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"))
+                { WorkingDirectory = Environment.SystemDirectory, UseShellExecute = false };
+            explorer.ArgumentList.Add(folder);
+            return explorer;
+        }
+        if (step.StartsWith("Open ", StringComparison.Ordinal) && BrowserSearch.Home(step[5..]) is string home)
+            return new ProcessStartInfo(query == null ? home : BrowserSearch.Address(step[5..], query))
+                { UseShellExecute = true };
+        string target = query != null && step.StartsWith("Open ", StringComparison.Ordinal)
+            ? "Open " + BrowserSearch.Handler(step[5..]) : step;
         bool workspace = step == EditorProject.Step;
-        if (!Extra.TryGetValue(workspace ? EditorProject.Launch : step, out var app) || InstalledPath(app) is not string path)
+        if (!Extra.TryGetValue(workspace ? EditorProject.Launch : target, out var app) || InstalledPath(app) is not string path)
             throw new InvalidOperationException("App is unavailable.");
         var start = new ProcessStartInfo(path)
         {
@@ -92,6 +123,8 @@ internal static class DesktopApps
 
     public static void Open(string step, string? query = null)
     {
-        using var process = Process.Start(StartInfo(step, query)) ?? throw new IOException();
+        var info = StartInfo(step, query);
+        using var process = Process.Start(info);
+        if (!info.UseShellExecute && process == null) throw new IOException();
     }
 }
