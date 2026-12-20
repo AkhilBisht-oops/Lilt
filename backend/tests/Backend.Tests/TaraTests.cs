@@ -45,15 +45,17 @@ static partial class Program
         await host.InitializeAsync(default);
         Check(host.Current.Models.Any(m => m.Name == Models.Tara.Name && m.Installed) &&
             host.Current.Languages.Contains(Models.Roman), "verified Tara in UI");
-        string path = (await models.ResolveAsync(Models.Tara.Name, default))!;
+        // Route every sample through the same host. Loading the first one
+        // directly would leave the active model set to Tiny and then evict
+        // Tara on the first real settings change.
         var clock = Stopwatch.StartNew();
         if (!mixedOnly)
         {
             var english = ReadSample(Path.Combine(dir, "jfk.wav"));
             try
             {
-                var en = await engine.RecognizeWithReviewAsync(english, path, "English", "Balanced", default);
-                int errors = WordEdits(Reference, en.Text);
+                var en = await Listen(english, "English");
+                int errors = WordEdits(Reference, en);
                 Console.WriteLine($"TARA English edits {errors}/{Words(Reference).Length} device {engine.TaraDevice} cold {clock.ElapsedMilliseconds} ms");
                 Check(errors < 8, "public English phrase");
             }
@@ -145,8 +147,10 @@ static partial class Program
             finally { Array.Clear(clip); Array.Clear(live); }
         }
         Console.WriteLine($"TARA total {clips} clips {words} words mixed {edits} roman {roman} exact {exact} warm {elapsed} ms");
-        Check(edits < words && engine.ModelLoadCount == 1 && engine.ProbeLoads == 0 && network.Blocked == 0,
-            "one local Tara process across languages with no service calls");
+        Console.WriteLine($"TARA model loads {engine.ModelLoadCount} probes {engine.ProbeLoads} model requests {network.Blocked}");
+        Check(edits < words, "Tara retained words in the mixed-speech set");
+        Check(engine.ModelLoadCount == 1, "one local Tara process across languages");
+        Check(engine.ProbeLoads == 0 && network.Blocked == 0, "Tara works offline without a language probe");
         engine.ReleaseModel();
         Check(!engine.HasIdleModel, "Tara closed");
     }

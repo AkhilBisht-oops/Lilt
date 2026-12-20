@@ -10,3 +10,8 @@ artifacts/
 .env*
 *.pfx
 *.key
+*.safetensors
+*.part
+*.pcm
+TaraRuntime/
+__pycache__/

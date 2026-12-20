@@ -6,6 +6,30 @@ After a verified model is installed, microphone capture, recognition, formatting
 
 The private Windows check exercises one temporary desktop profile. It rejects calls through the model HTTP client after installation. It does not disconnect Windows, measure traffic outside that client or simulate a million independent PCs. The public release, installer delivery, update service and any future accounts still need their own tests.
 
+## Tara on public English, Hindi and Hinglish
+
+A Windows laptop with an RTX 4050 Laptop GPU (6 GB) and 16 GB of system memory passed 270 checks in the [full Tara benchmark](../../backend/tests/Backend.Tests/TaraTests.cs). One local worker served all four output choices. The app recorded one model load, no language probes and no HTTP requests through the model client after installation. The benchmark used a temporary settings profile, public recordings and simulated microphone input. It did not capture the laptop user's voice.
+
+| Public example | Word edits | Reference words |
+| --- | ---: | ---: |
+| English, whisper.cpp JFK | 0 | 22 |
+| Hindi, one Google FLEURS clip | 2 | 10 |
+
+The 16 HiACC clips below use the same added pauses and word scorer as the [previous paired comparison](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50532172315). The two earlier models ran on the Windows CI runner. Tara ran locally with CUDA on the laptop. This compares error counts for the same audio. Timings on different hardware are not directly comparable.
+
+| Balanced output | Edits in 191 words | Zero-edit sentences |
+| --- | ---: | ---: |
+| AltSlate Q5 with 100 ms margins | 44 | 3 / 16 |
+| Swift Q8 | 58 | 4 / 16 |
+| Tara, mixed script | 31 | 3 / 16 |
+| Tara, Roman rendering | 34 | 1 / 16 |
+
+Compared with AltSlate, Tara's mixed script improved eight sentences, tied six and worsened two by edit count. Its Roman rendering improved eight, tied four and worsened four. Roman scores use local transliteration of the same recognized text. Alternate spellings can incur a word edit. The results support offering Tara as a choice and checking each person's speech before switching. They do not establish verbatim accuracy or a general population error rate.
+
+The first English transcription took 27.0 seconds including worker startup on the rerun, after the weights were verified. A first-ever load on that machine took 81.2 seconds. The 16 subsequent Balanced Hinglish sessions took a median 4.26 seconds and a range of 1.91 to 7.77 seconds. The timed section includes the simulated setup session and recognition, excluding spoken duration. A separate Roman Accuracy pass ran outside these timings.
+
+The [first Windows CPU run](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50536793396) recorded 0/22 English and 2/10 Hindi edits before it reached its 12-minute job limit. The [focused CPU run](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50538157588) passed 208 checks and tested both mixed script (3/13 edits) and Roman (1/6). Those two results took 113 and 123 seconds respectively. The full local benchmark now selects Tara through the host before the English sample so that switching languages does not accidentally evict a model loaded outside the app's selection flow.
+
 ## Hinglish with automatic stopping
 
 The [initial Windows comparison](https://github.com/AkhilBisht-oops/Lilt/actions/runs/50530992182) used eight [HiACC adult test](https://huggingface.co/datasets/Trelis/hiacc-adult-test-eval) clips. Each clip had 0.8 seconds of low-level background signal added at the start and 2.8 seconds at the end. This approximates time spent waiting for the microphone and automatic stopping. It cannot reproduce Bluetooth dropouts, clipping, room noise or a particular speaker.
@@ -128,6 +152,7 @@ Assume one complete model per PC, decimal MB and TB, no installer, no protocol o
 | Tiny, 77.7 MB | 77.7 TB | 7.2 Gbit/s | 172.7 Gbit/s |
 | Hindi Base or Hinglish Swift, 81.8 MB each | 81.8 TB | 7.6 Gbit/s | 181.8 Gbit/s |
 | 80% Tiny and 20% Small | 159.76 TB | 14.8 Gbit/s | 355.0 Gbit/s |
+| Tara weights, 3,090 MB (runtime excluded) | 3,090 TB | 286.1 Gbit/s | 6,866.7 Gbit/s |
 | Roman Hinglish Q5, 175.2 MB | 175.2 TB | 16.2 Gbit/s | 389.3 Gbit/s |
 | Small, 488 MB | 488 TB | 45.2 Gbit/s | 1,084.4 Gbit/s |
 | Turbo Q5, 574 MB | 574 TB | 53.1 Gbit/s | 1,275.6 Gbit/s |
