@@ -116,7 +116,7 @@ public sealed partial class Host
     Proposal? proposal;
     // The entire plan must be local and reversible or read-only. All other
     // plans are previewed before any of their steps can start.
-    static bool DirectStep(StepDraft step) => BrowserSearch.IsSearch(step.Name) || DesktopApps.IsExtra(step.Name) || step.Name is CommandParser.Draft or
+    static bool DirectStep(StepDraft step) => BrowserSearch.IsAction(step.Name) || DesktopApps.IsExtra(step.Name) || step.Name is CommandParser.Draft or
         "Open Notepad" or "Open Calculator" or "Open Paint" or "Open Settings" or "Open File Explorer" or
         CommandParser.Calculate or CommandParser.Wait or CommandParser.Remind or
         CommandParser.Min or CommandParser.Max or CommandParser.Restore;
@@ -268,6 +268,12 @@ public sealed partial class Host
             var commands = question ? null : CommandParser.Parse(instruction, profile.Routines, direct && string.IsNullOrWhiteSpace(input.Source));
             if (commands != null)
             {
+                if (commands.Any(s => BrowserSearch.IsChoice(s.Name)))
+                {
+                    if (input.Source.Length != 0) return AssistantError("Clear the source before opening a page.");
+                    commands = await ResolvePagesAsync(commands, token);
+                    if (commands == null || token.IsCancellationRequested || disposed) return "Task cancelled.";
+                }
                 if (direct && string.IsNullOrWhiteSpace(input.Source) &&
                     commands is [{ Name: CommandParser.Note, Parameter.Length: > 0 }, { Name: CommandParser.OpenNote }] &&
                     CommandParser.TryNotepadText(instruction, out _))
@@ -282,6 +288,7 @@ public sealed partial class Host
                 return await PreparePlanAsync(input, commands, token);
             }
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return "Task cancelled."; }
         catch (BrowserSearch.NeedQuery missing) when (direct && input.Source.Length == 0)
         {
             RememberDestination(missing.Destination, clarifying: true);

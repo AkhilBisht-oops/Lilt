@@ -102,7 +102,8 @@ internal static class DesktopApps
             explorer.ArgumentList.Add(folder);
             return explorer;
         }
-        if (step.StartsWith("Open ", StringComparison.Ordinal) && BrowserSearch.Home(step[5..]) is string home)
+        if (step.StartsWith("Open ", StringComparison.Ordinal) &&
+            BrowserSearch.Home(query == null ? step[5..] : BrowserSearch.Handler(step[5..])) is string home)
             return new ProcessStartInfo(query == null ? home : BrowserSearch.Address(step[5..], query))
                 { UseShellExecute = true };
         string target = query != null && step.StartsWith("Open ", StringComparison.Ordinal)

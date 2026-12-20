@@ -244,6 +244,10 @@ static partial class Program
                     Check(recorder.Done.Count == 21 && recorder.Done.Last().Effect == AssistantEffect.Explorer, "file explorer sequence");
                     recorder.Done.Clear();
                     writer.Last = null;
+                    await Say("Open Chrome and search LinkedIn dashboard.", pause: true);
+                    Check(recorder.Done.Count == 1 && recorder.Done[0].Text == "https://www.linkedin.com/feed/" &&
+                        writer.Last == null && !assistant.CanApprove, "dashboard is navigation, never a person search");
+                    recorder.Done.Clear();
                     await Say("Open Chrome search LinkedIn profile and search आशा वर्मा।", pause: true);
                     Check(recorder.Done.Count == 1 && recorder.Done[0].Effect == AssistantEffect.WebSearch &&
                         recorder.Done[0].Text == "https://www.linkedin.com/search/results/people/?keywords=" + Uri.EscapeDataString("आशा वर्मा") &&

@@ -34,7 +34,7 @@ public sealed partial class Host
         "Open Paint" => AssistantEffect.Paint,
         "Open File Explorer" => AssistantEffect.Explorer,
         "Open Settings" => AssistantEffect.Settings,
-        _ when BrowserSearch.IsSearch(action) => AssistantEffect.WebSearch,
+        _ when BrowserSearch.IsAction(action) => AssistantEffect.WebSearch,
         _ when DesktopApps.IsExtra(action) => AssistantEffect.DesktopApp,
         _ => throw new ArgumentException("Unknown application.")
     };
@@ -42,7 +42,7 @@ public sealed partial class Host
     static string Describe(StepDraft step) => step.Name switch
     {
         Draft => "Enter in a new, unsaved Notepad draft · " + step.Parameter,
-        _ when BrowserSearch.IsSearch(step.Name) => step.Name[7..] + " · " + BrowserSearch.Address(step.Name[7..], step.Parameter),
+        _ when BrowserSearch.IsAction(step.Name) => step.Name[7..] + " · " + BrowserSearch.Address(step.Name[7..], step.Parameter),
         Calculate => "Open Calculator and enter " + Calculation.Parse(step.Parameter).Display,
         CommandParser.Wait => $"Wait {step.Parameter} seconds",
         CommandParser.Note => step.Parameter.Length == 0 ? "Save text as a new note" : "Save a new note · " + step.Parameter,
@@ -117,7 +117,7 @@ public sealed partial class Host
         var launching = new HashSet<string>();
         foreach (var step in steps)
         {
-            string launch = BrowserSearch.IsSearch(step.Name) ? "Open " + BrowserSearch.Handler(step.Name[7..]) : step.Name;
+            string launch = BrowserSearch.IsAction(step.Name) ? "Open " + BrowserSearch.Handler(step.Name[7..]) : step.Name;
             if (launch == EditorProject.Step && actions is WindowsAssistantActions)
             {
                 launch = EditorProject.Launch;
@@ -244,7 +244,7 @@ public sealed partial class Host
         Calculate => "Calculator",
         Draft => "Notepad",
         EditorProject.Step => EditorProject.Editor,
-        _ when BrowserSearch.IsSearch(name) => BrowserSearch.Handler(name[7..]),
+        _ when BrowserSearch.IsAction(name) => BrowserSearch.Handler(name[7..]),
         _ when name.StartsWith("Open ", StringComparison.Ordinal) && name != Site && name != OpenNote => name[5..],
         _ => null
     };
@@ -364,10 +364,12 @@ public sealed partial class Host
                     taskDetail = "Asked Antigravity IDE to open Lilt.code-workspace.";
                     response = "";
                 }
-                else if (BrowserSearch.IsSearch(only.Name))
+                else if (BrowserSearch.IsAction(only.Name))
                 {
-                    RememberDestination(only.Name[7..]);
-                    taskDetail = only.Name.StartsWith("Search LinkedIn", StringComparison.Ordinal)
+                    RememberDestination(BrowserSearch.Context(only.Name[7..]));
+                    taskDetail = BrowserSearch.IsPage(only.Name)
+                        ? $"Asked the browser to open {only.Name[7..]}."
+                        : only.Name.StartsWith("Search LinkedIn People", StringComparison.Ordinal)
                         ? $"Requested LinkedIn people results for “{only.Parameter}”. Choose the matching profile in your browser."
                         : $"Requested a search in {only.Name[7..]} for “{only.Parameter}”.";
                     response = "";

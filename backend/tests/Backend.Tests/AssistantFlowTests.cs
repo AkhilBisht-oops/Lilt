@@ -37,6 +37,18 @@ static partial class Program
             Check(effects.Done.Count == 0, "planner waits for review");
             await host.RunAsync(new(Request.CancelTask), default);
         }
+        foreach (var (request, url) in new[]
+        {
+            ("Open Chrome and take me to the place on LinkedIn where I can read private conversations", "https://www.linkedin.com/messaging/"),
+            ("Take me to the page on YouTube where I can see videos I already watched", "https://www.youtube.com/feed/history"),
+            ("Show me the section on GitHub where I can review proposed code changes", "https://github.com/pulls")
+        })
+        {
+            await Ask(request);
+            Console.WriteLine($"Local page choice: {host.Current.TaskInfo} {(effects.Done.Count == 0 ? "" : effects.Done[0].Text)}");
+            Check(effects.Done.Count == 1 && effects.Done[0].Text == url, "local page selection: " + request);
+            effects.Done.Clear();
+        }
         await Ask("Write a two sentence thank you message to Sam for helping with my project and put it in Notepad.");
         Console.WriteLine("Generated draft: " + host.Current.Conversation);
         Check(effects.Drafts.Count == 1 && effects.Drafts[0].Contains("Sam", StringComparison.OrdinalIgnoreCase) &&
@@ -58,9 +70,12 @@ static partial class Program
         Check(pass == goals.Length, "real local goal selection");
     }
 
-    sealed class WorkspaceWriter : IAssistantService, IWorkspacePlanner
+    sealed class WorkspaceWriter : IAssistantService, IWorkspacePlanner, IBrowserPlanner
     {
         public bool Available => true;
+        public string Page = "none";
+        public Task<WritingResult> ChoosePageAsync(string goal, string options, CancellationToken token) =>
+            Task.FromResult(new WritingResult(Page, Cut));
         public string Selection = "[\"notes\",\"calculator\"]";
         public bool Cut;
         public List<WritingRequest> Inputs = [];
@@ -192,6 +207,76 @@ static partial class Program
         await Ask("Search YouTube for my clipboard");
         Check(effects.Done.Count == 0, "no clipboard lookup by reference");
         const string people = "https://www.linkedin.com/search/results/people/?keywords=";
+        const string all = "https://www.linkedin.com/search/results/all/?keywords=";
+        const string feed = "https://www.linkedin.com/feed/";
+        foreach (var (command, expectedUrl) in new[] {
+            ("Open Chrome and search LinkedIn dashboard.", feed),
+            ("Open the LinkedIn dashboard in Chrome", feed),
+            ("Open Chrome then go to my LinkedIn homepage", feed),
+            ("Search dashboard on LinkedIn", feed),
+            ("Chrome kholo aur LinkedIn ka dashboard kholo", feed),
+            ("क्रोम खोलो और लिंक्डइन का डैशबोर्ड खोलो।", feed),
+            ("Open LinkedIn messages in Edge", "https://www.linkedin.com/messaging/"),
+            ("Open Chrome and open LinkedIn jobs", "https://www.linkedin.com/jobs/"),
+            ("Show me my LinkedIn notifications", "https://www.linkedin.com/notifications/"),
+            ("Go to my network on LinkedIn", "https://www.linkedin.com/mynetwork/"),
+            ("Open my profile on LinkedIn", "https://www.linkedin.com/in/me/"),
+            ("Open my LinkedIn profile", "https://www.linkedin.com/in/me/"),
+            ("Open the LinkedIn profile of Asha Singh", people + "Asha%20Singh"),
+            ("Open Riya Sharma’s LinkedIn profile", people + "Riya%20Sharma"),
+            ("Search LinkedIn for dashboard", all + "dashboard"),
+            ("Search LinkedIn jobs for ML engineer", "https://www.linkedin.com/jobs/search/?keywords=ML%20engineer"),
+            ("Search LinkedIn posts about data science", "https://www.linkedin.com/search/results/content/?keywords=data%20science"),
+            ("Search LinkedIn companies for R&D", "https://www.linkedin.com/search/results/companies/?keywords=R%26D"),
+            ("Search LinkedIn for dashboard design", all + "dashboard%20design"),
+            ("Open Chrome and search LinkedIn renewable energy", all + "renewable%20energy"),
+            ("Find cloud services on LinkedIn", all + "cloud%20services"),
+            ("Search GitHub for dashboard", "https://github.com/search?q=dashboard"),
+            ("Open GitHub issues", "https://github.com/issues"),
+            ("Go to YouTube subscriptions in Brave", "https://www.youtube.com/feed/subscriptions"),
+            ("Search YouTube watch history", "https://www.youtube.com/feed/history"),
+            ("Open Chrome and search for custom dashboard software", "https://www.google.com/search?q=custom%20dashboard%20software")
+        })
+        {
+            effects.Done.Clear();
+            await Ask(command);
+            Check(effects.Done.Count == 1 && effects.Done[0].Text == expectedUrl && host.Current.PendingApprovalId == null,
+                command + " -> " + host.Current.TaskInfo + " " + string.Join(" ", effects.Done.Select(d => d.Text)));
+        }
+        effects.Done.Clear();
+        await Ask("Open Chrome and go to LinkedIn and open my dashboard");
+        Check(effects.Done.Count == 1 && effects.Done[0].Text == feed, "collapse browser and site into one page");
+        await Ask("Now open my inbox");
+        Check(effects.Done.Count == 2 && effects.Done[1].Text == "https://www.linkedin.com/messaging/" &&
+            host.Current.TaskInfo.Contains("Chrome"), "reuse site and browser for an explicit page request");
+        await Ask("Show me my jobs");
+        await Ask("Search there for engineering roles");
+        Check(effects.Done.Count == 4 && effects.Done[3].Text == "https://www.linkedin.com/jobs/search/?keywords=engineering%20roles",
+            "reuse only the selected section for a scoped search");
+        await host.RunAsync(new(Request.CancelTask), default);
+        await Ask("Open my inbox");
+        Check(effects.Done.Count == 4, "clearing forgets page and browser");
+        effects.Done.Clear();
+        await Ask("Open Chrome and search LinkedIn dashboard then open Paint");
+        Check(effects.Done.Count == 2 && effects.Done[0].Text == feed && effects.Done[1].Effect == AssistantEffect.Paint,
+            "one browser navigation and an independent app");
+        effects.Done.Clear();
+        await Ask("Open Chrome and search LinkedIn dashboard then open missingApp");
+        Check(effects.Done.Count == 0, "no partial launch after a later failure");
+        writer.Results.Enqueue("A dashboard explanation");
+        await Ask("What is the LinkedIn dashboard?");
+        Check(effects.Done.Count == 0 && host.Current.Conversation == "A dashboard explanation", "dashboard question stays in chat");
+        writer.Page = "messages";
+        await Ask("Open Chrome and show me the place on LinkedIn where I can check conversations");
+        Check(effects.Done.Count == 1 && effects.Done[0].Text == "https://www.linkedin.com/messaging/", "page from goal");
+        foreach (string bad in new[] { "none", "https://example.org/", "feed,network", "subscriptions", "open Chrome", "" })
+        {
+            effects.Done.Clear();
+            writer.Page = bad;
+            await Ask("Open Paint then take me to the place on LinkedIn where I can review conversations");
+            Check(effects.Done.Count == 0 && host.Current.PendingApprovalId == null && host.Current.TaskInfo.Contains("identify"),
+                "reject invalid or cross-site page without running earlier steps");
+        }
         foreach (var (command, expectedTarget, name) in new[] {
             ("Open Chrome search LinkedIn profile and search आशा वर्मा।", "LinkedIn via Chrome", "आशा वर्मा"),
             ("Open Google Chrome and search Linked In profile and search for Mira Das", "LinkedIn via Chrome", "Mira Das"),
@@ -208,14 +293,17 @@ static partial class Program
         })
         {
             effects.Done.Clear();
+            bool namedProfile = command.Contains("profile", StringComparison.OrdinalIgnoreCase);
+            string expected = (namedProfile ? people : all) + Uri.EscapeDataString(name);
+            string destination = namedProfile ? expectedTarget.Replace("LinkedIn", "LinkedIn People") : expectedTarget;
             await host.RunAsync(new(Request.SendPrompt, new AssistantInput(command, "", "")), default);
             Check(effects.Done.Count == 0 && host.Current.PendingApprovalId != null &&
-                host.Current.Conversation.Contains(expectedTarget + " · " + people + Uri.EscapeDataString(name)),
+                host.Current.Conversation.Contains(destination + " · " + expected),
                 "route " + command + " -> " + host.Current.TaskInfo + " " + host.Current.Conversation);
             await host.RunAsync(new(Request.CancelTask), default);
             await Ask(command);
             Check(effects.Done.Count == 1 && effects.Done[0].Effect == AssistantEffect.WebSearch &&
-                effects.Done[0].Text == people + Uri.EscapeDataString(name) && host.Current.PendingApprovalId == null &&
+                effects.Done[0].Text == expected && host.Current.PendingApprovalId == null &&
                 !host.Current.RoutineLog.Contains(name), "one exact LinkedIn search for " + command);
         }
         effects.Done.Clear();

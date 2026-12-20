@@ -128,6 +128,17 @@ def workspace_prompt(goal, choices):
             + turn("user", goal) + answer)
 
 
+def page_prompt(goal, choices):
+    # The host has already selected the site. Return only an opaque option,
+    # never a URL, a query, or a command. A poor match must stay local.
+    system = ("Which one of these pages would the user visit to accomplish their goal? "
+              "Match the meaning even if the user does not know the page name. "
+              "Return just one lowercase ID from the list or none if the request is unrelated. "
+              "Do not explain. Page options:\n" + choices)
+    return (turn("system", system) + turn("user", goal)
+            + "<|im_start|>assistant\n<think>\n\n</think>\n\n")
+
+
 def load(root):
     for name, expected in FILES.items():
         with (root / name).open("rb") as source:
@@ -170,15 +181,20 @@ def load(root):
 
         instruction, source, style = map(plain, ("instruction", "source", "style"))
         workspace = request.get("workspace") is True
-        chat = workspace_prompt(instruction, source) if workspace else chat_prompt(
-            instruction, source, style, request.get("language"))
+        page = request.get("page") is True
+        if page:
+            chat = page_prompt(instruction, source)
+        elif workspace:
+            chat = workspace_prompt(instruction, source)
+        else:
+            chat = chat_prompt(instruction, source, style, request.get("language"))
         ids = tokenizer.encode(chat, add_special_tokens=False).ids
         if len(ids) > 2048:
             send(status="long")
             return
         inputs = torch.tensor([ids], device=device)
         generated = model.generate(input_ids=inputs, attention_mask=torch.ones_like(inputs),
-                                   max_new_tokens=48 if workspace else 320, do_sample=False, use_cache=True,
+                                   max_new_tokens=12 if page else 48 if workspace else 320, do_sample=False, use_cache=True,
                                    eos_token_id=config.eos_token_id, pad_token_id=config.eos_token_id)
         tokens = generated[0, len(ids):].tolist()
         result = tokenizer.decode(tokens, skip_special_tokens=True).strip()

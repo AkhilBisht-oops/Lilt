@@ -86,9 +86,10 @@ The first verified Qwen3 run changed the timing of a Hindi message. Translation 
 ## Follow-ups and local app suggestions
 
 - The direct Assistant path can reuse one recent reply, revise or translate it and put it in an unsaved Notepad editor. The UI separates editing the next prompt from explicitly clearing context. The host treats all returned content as text.
-- The assistant combines browser selection, site navigation and a search into a single URL. The LinkedIn destination opens people results. Profile selection and any sign-in stay in the browser. The short-lived follow-up context stores a destination only. The automated checks use synthetic names and intercept launches before any request leaves the machine.
+- The assistant combines browser selection, site navigation and a search into a single URL. LinkedIn requests distinguish the home feed, messaging, jobs, contacts, notifications, profiles and topic searches. Explicit profile searches use People. Unqualified topics use general results. Profile selection and any sign-in stay in the browser. The short-lived follow-up context stores a destination only. The automated checks use synthetic names and intercept launches before any request leaves the machine.
 - Follow-up questions such as “What about in winter?” can use the last answer as local context. The answer cannot supply a command or a query.
 - Workspace requests can use the installed Qwen model to select a small set of tool identifiers. Only the identifiers supplied by the host are valid. The entire proposed set needs review before launch. Missing or malformed selections run nothing.
+- Browser page selection uses a site-specific list from `BrowserPages.cs`. The host resolves and validates every page before launching any step. Model output can only select an offered identifier. Test the exact browser arguments separately from a live signed-in session.
 - Run `--flow-test` with the backend test executable for simulated follow-ups, review, launch selection, folders and site searches. `--model-tasks <profile>` runs fixed synthetic inputs against the local Qwen model and intercepts all actions. Run the full speech and desktop checks separately. A successful response in the target script alone does not establish translation accuracy.
 
 ## Next acceptance work
