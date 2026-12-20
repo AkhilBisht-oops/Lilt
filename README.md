@@ -1,6 +1,6 @@
 # Lilt
 
-Offline-first voice typing for Windows 11 x64. The interface preview runs with simulated data. Production speech recognition and Windows integration are pending.
+Offline-first voice typing for Windows 11 x64. This branch includes the desktop app, local speech recognition and voice commands. See the [Windows build guide](backend/README.md#build-and-run) or [offline workspace setup](START-HERE.md). The separate UI preview uses simulated data.
 
 ## Where to work
 

@@ -1,0 +1,27 @@
+{
+  "terminal.integrated.cwd": "${workspaceFolder}",
+  "terminal.integrated.env.windows": {
+    "DOTNET_ROOT": "${workspaceFolder}\\.local\\sdk",
+    "DOTNET_ROOT_X64": "${workspaceFolder}\\.local\\sdk",
+    "DOTNET_CLI_HOME": "${workspaceFolder}\\.local\\home",
+    "NUGET_PACKAGES": "${workspaceFolder}\\.local\\packages",
+    "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+    "DOTNET_GENERATE_ASPNET_CERTIFICATE": "false",
+    "LILT_DATA_DIR": "${workspaceFolder}\\.local\\profile",
+    "PATH": "${workspaceFolder}\\.local\\sdk;${env:PATH}"
+  },
+  "files.exclude": {
+    ".local": true,
+    "**/bin": true,
+    "**/obj": true
+  },
+  "files.watcherExclude": {
+    "**/.local/**": true,
+    "**/bin/**": true,
+    "**/obj/**": true
+  },
+  "search.exclude": {
+    "**/.local/**": true
+  },
+  "dotnet.defaultSolution": "backend/Backend.slnx"
+}

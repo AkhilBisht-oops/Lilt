@@ -21,7 +21,10 @@ public static class Program
         var ui = new DispatcherSynchronizationContext(app.Dispatcher);
         SynchronizationContext.SetSynchronizationContext(ui);
         using var quit = new CancellationTokenSource();
+        // This workspace keeps its test data on D: without changing the installed app profile.
+        string? localData = Environment.GetEnvironmentVariable("LILT_DATA_DIR");
         string folder = smoke ? Directory.CreateTempSubdirectory("VoiceHost-").FullName :
+            !string.IsNullOrWhiteSpace(localData) && Path.IsPathFullyQualified(localData) ? localData :
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Lilt", "Voice");
         try
         {

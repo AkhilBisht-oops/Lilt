@@ -1,0 +1,19 @@
+.local/
+**/bin/
+**/obj/
+.vs/
+*.user
+*.db
+*.db-*
+*.wav
+*.bin
+
+# Local development settings and private data
+/global.json
+/NuGet.Config
+.env*
+*.pfx
+*.key
+*.safetensors
+*.pcm
+*.part
