@@ -125,6 +125,8 @@ public sealed class Dictation : IDictationService, IDisposable
             string text = Formatting.Transform(raw, config);
             if (string.IsNullOrWhiteSpace(text))
             {
+                if (config.WritingMode == "Intelligent" && !string.IsNullOrWhiteSpace(raw))
+                { Fail(Stage.Cancelled, "Nothing left after speech cleanup. No text inserted."); return; }
                 if (Path.GetFileName(config.Model) == Models.Tara.File)
                 { Fail(Stage.Error, "Tara recognized no words. Check the microphone and selected language."); return; }
                 Fail(Stage.Error, config.Language switch
@@ -140,7 +142,7 @@ public sealed class Dictation : IDictationService, IDisposable
                 : recognition.NeedsReview ? "Some words are uncertain. Check the text before copying or cancel and dictate again." : "";
             if (target == Destination.External)
             {
-                var item = new Result(raw, text, field?.Application ?? "Review", TimeSpan.FromSeconds(samples.Length / 16000d));
+                var item = new Result(raw, text, field?.Application ?? "Review", TimeSpan.FromSeconds(samples.Length / 16000d), config.Language);
                 if (reviewReason.Length != 0)
                 {
                     Release(); pending = item;

@@ -154,7 +154,7 @@ public sealed class Host : IPresentationHost, IDisposable
     {
         var s = profile.Settings;
         return new(string.IsNullOrEmpty(s.Microphone) ? "" : profile.DeviceId, s.Model, s.Language, s.Punctuation, s.Format, s.VoiceDetection, s.Performance,
-            profile.Entries.Select(e => new Rule(e.Phrase, e.Result, e.Language, e.Enabled, e.Type == "Snippet")).ToArray());
+            profile.Entries.Select(e => new Rule(e.Phrase, e.Result, e.Language, e.Enabled, e.Type == "Snippet")).ToArray(), s.WritingMode);
     }
     public async Task OnShortcutAsync(bool release = false)
     {
@@ -209,7 +209,7 @@ public sealed class Host : IPresentationHost, IDisposable
     {
         s = ForLanguage(s);
         var input = inputs.FirstOrDefault(d => d.Label == s.Microphone);
-        if (!Current.Languages.Contains(s.Language) ||
+        if (s.WritingMode is not ("Standard" or "Intelligent" or "Verbatim") || !Current.Languages.Contains(s.Language) ||
             (finish && (!installed.Contains(s.Model) || input == null))) throw new InvalidDataException();
         KeyChord.Parse(s.Shortcut);
         var old = profile.Settings;

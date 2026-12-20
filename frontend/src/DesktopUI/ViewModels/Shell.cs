@@ -46,6 +46,7 @@ public sealed class Shell : Observable, IDisposable
     public string[] Positions => ["Top centre", "Bottom centre", "Bottom right"];
     public string[] Themes => ["System", "Light", "Dark"];
     public string[] Durations => ["1 day", "7 days", "30 days", "Until cleared"];
+    public string[] WritingModes => ["Standard", "Intelligent", "Verbatim"];
     public string[] Profiles => ["Efficient", "Balanced", "Accuracy"];
     public string[] Kinds => ["Word", "Phrase", "Replacement"];
     public string[] Dates => ["All dates", "Today", "Last 7 days", "Last 30 days"];
@@ -110,6 +111,30 @@ public sealed class Shell : Observable, IDisposable
     {
         id = e?.Id; Phrase = e?.Phrase ?? ""; Result = e?.Result ?? ""; Kind = IsSnippet ? "Snippet" : e?.Type ?? "Word";
         Language = e?.Language ?? Options.Language; Enabled = e?.Enabled ?? true; Editing = true; Message = ""; Changed("");
+    }
+    public void Teach(Transcript row, string selectedText)
+    {
+        if (NoHistory || !Data.History.Contains(row) || !Data.Enabled.Contains(Request.AddEntry)) return;
+        string phrase = selectedText.Trim();
+        if (phrase.Length is < 1 or > 160 || phrase.Any(char.IsControl) ||
+            !row.Original.Contains(phrase, StringComparison.Ordinal))
+        {
+            Message = "Select up to 160 characters on one line of the original speech.";
+            return;
+        }
+        string language = string.IsNullOrEmpty(row.Language) ? Data.Options.Language : row.Language;
+        if (language == "Hinglish (Roman)") language = "Hinglish";
+        if (!Data.Languages.Contains(language)) language = Data.Options.Language;
+        var existing = Data.Entries.FirstOrDefault(e => e.Language == language &&
+            e.Phrase.Equals(phrase, StringComparison.OrdinalIgnoreCase));
+        if (existing?.Type == "Snippet")
+        {
+            Message = "This phrase is already a shortcut. Edit it in Snippets.";
+            return;
+        }
+        Navigate("Dictionary");
+        EditEntry(existing ?? new Entry("", "Replacement", phrase, "", language, true));
+        Message = "Check the spoken form, enter the spelling you want and save. This change applies to future dictations.";
     }
     public void Navigate(string name)
     {

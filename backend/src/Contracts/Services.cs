@@ -6,8 +6,8 @@ public sealed record State(Stage Stage = Stage.Idle, double Level = 0, string No
     Destination Target = Destination.External, long Sequence = 0);
 public sealed record Rule(string Trigger, string Output, string Language, bool Enabled, bool Snippet);
 public sealed record Options(string Input, string Model, string Language, bool Punctuation, bool Format,
-    bool DetectSilence, string Performance, Rule[] Rules);
-public sealed record Result(string Original, string Text, string Application, TimeSpan Duration);
+    bool DetectSilence, string Performance, Rule[] Rules, string WritingMode = "Standard");
+public sealed record Result(string Original, string Text, string Application, TimeSpan Duration, string Language = "");
 public sealed record InputDevice(string Id, string Label);
 public sealed record TextTarget(nint Window, int Process, string Application, int[] Element);
 public interface IAudioDeviceService

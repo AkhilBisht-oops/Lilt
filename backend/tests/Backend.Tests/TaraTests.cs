@@ -84,14 +84,19 @@ static partial class Program
                 int errors = WordEdits(Reference, en);
                 Console.WriteLine($"TARA English edits {errors}/{Words(Reference).Length} device {engine.TaraDevice} cold {clock.ElapsedMilliseconds} ms");
                 Check(errors < 8, "public English phrase");
+                var verbatim = await Listen(english, "English", writing: "Verbatim");
+                Check(verbatim == en, "verbatim equals the unformatted model response");
+                var smart = await Listen(english, "English", writing: "Intelligent");
+                Check(smart == Formatting.Transform(verbatim, Config with { WritingMode = "Intelligent", Rules = [] }),
+                    "real Tara through intelligent host configuration");
             }
             finally { Array.Clear(english); }
         }
 
-        async Task<string> Listen(float[] samples, string language, string mode = "Balanced")
+        async Task<string> Listen(float[] samples, string language, string mode = "Balanced", string writing = "Standard")
         {
             await host.RunAsync(new(Request.Apply, host.Current.Options with { Model = Models.Tara.Name,
-                Language = language, Performance = mode, Punctuation = false, Format = false }), default);
+                Language = language, Performance = mode, Punctuation = writing != "Standard", Format = writing != "Standard", WritingMode = writing }), default);
             Check(host.Current.Options.Model == Models.Tara.Name && host.Current.Options.Language == language, "Tara stays selected");
             input.Playback = samples;
             try

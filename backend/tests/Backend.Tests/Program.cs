@@ -345,6 +345,7 @@ static partial class Program
             await RecognitionTests();
             await CheckHinglishTake();
             await TaraChecks(folder);
+            await IntelligentChecks(folder);
             if (args is ["--tara-mixed", var modelRoot, var mixedAudio])
                 await TaraBench(folder, modelRoot, mixedAudio, mixedOnly: true);
             else if (args is ["--tara", var dataDir, var audioDir])

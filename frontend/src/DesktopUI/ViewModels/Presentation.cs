@@ -22,7 +22,7 @@ public enum Request { Start, Stop, Cancel, Review, Confirm, Pause, TestInput, Ap
 public record ActionRequest(Request Kind, object? Payload = null);
 public record Entry(string Id, string Type, string Phrase, string Result, string Language, bool Enabled);
 public record ModelItem(string Name, string Size, string Status, bool Compatible, bool Installed);
-public record Transcript(string Id, DateTime Time, string App, string Original, string Text)
+public record Transcript(string Id, DateTime Time, string App, string Original, string Text, string Language = "")
 {
     public string Title => $"{App}   ·   {Time:g}";
 }
@@ -54,6 +54,7 @@ public record Preferences
     public string Performance { get; set; } = "Balanced";
     public bool History { get; set; }
     public bool Quiet { get; set; }
+    public string WritingMode { get; set; } = "Standard";
     public bool Punctuation { get; set; } = true;
     public bool Format { get; set; } = true;
     public bool VoiceDetection { get; set; } = true;

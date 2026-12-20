@@ -8,7 +8,7 @@
       <Border Style="{StaticResource Panel}">
         <StackPanel>
           <TextBlock Text="History is off" Style="{StaticResource Label}"/>
-          <TextBlock Text="Enable history in Privacy to see recent dictations here. Previously saved entries stay hidden until re-enabled or cleared." Style="{StaticResource Hint}"/>
+          <TextBlock Text="Enable history in Privacy to save future dictations. You can also teach spellings directly in Dictionary." Style="{StaticResource Hint}"/>
           <WrapPanel>
             <Button Content="Open privacy settings" Command="{Binding Go}" CommandParameter="Privacy"/>
           </WrapPanel>
@@ -33,7 +33,11 @@
                 <TextBlock Text="{Binding Title}" Style="{StaticResource Hint}"/>
                 <TextBlock Text="{Binding Text}" FontSize="16"/>
                 <Expander Header="Original speech" Foreground="{DynamicResource Ink}" Margin="0,8">
-                  <TextBlock Text="{Binding Original}"/>
+                  <StackPanel>
+                    <TextBox x:Name="SpokenText" AutomationProperties.Name="Original speech" Text="{Binding Original,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="160" VerticalScrollBarVisibility="Auto"/>
+                    <TextBlock Text="Select a word or phrase above to teach Lilt its spelling." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                    <Button Content="Teach a correction" HorizontalAlignment="Left" Tag="{Binding ElementName=SpokenText}" Click="TeachCorrection"/>
+                  </StackPanel>
                 </Expander>
                 <WrapPanel>
                   <Button Content="Copy" Command="{Binding DataContext.Copy,RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>

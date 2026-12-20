@@ -11,7 +11,7 @@ public static class Formatting
         @"(?<left>[.,;:!?।])[ \t]*(?<cue>new line|new paragraph|नई लाइन|नयी लाइन|नया पैराग्राफ|नया पैराग्राफ़|न्यू लाइन|nayi line|nai line|naya paragraph)[ \t]*[.,;:!?।][ \t]*(?=\S)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
 
-    static string LayoutAndSpacing(string text, string language, bool punctuation)
+    internal static string LayoutAndSpacing(string text, string language, bool punctuation)
     {
         text = Regex.Replace(text, @"[ \t]+", " ");
         text = Regex.Replace(text, @" +([,.!?।])", "$1");
@@ -41,7 +41,7 @@ public static class Formatting
     {
         if (options.Language == Models.Roman) options = options with { Language = "Hinglish" };
         var text = raw.Trim();
-        if (text.Length == 0) return "";
+        if (text.Length == 0 || options.WritingMode == "Verbatim") return text;
         // A dictated nukta consonant and its dictionary spelling can be
         // canonically identical but use different code points. Preserve the
         // user's replacement verbatim and never strip vowel signs or nuktas.
@@ -53,17 +53,25 @@ public static class Formatting
         var phrase = text.TrimEnd('.', '!', '?', '।').Trim();
         var snippet = rules.FirstOrDefault(r => r.Snippet && r.Trigger.Equals(phrase, StringComparison.OrdinalIgnoreCase));
         if (snippet != null) return snippet.Output;
-        if (options.Format) text = LayoutAndSpacing(text, options.Language, options.Punctuation);
         var words = rules.Where(r => !r.Snippet)
             .DistinctBy(r => r.Trigger, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(r => r.Trigger, r => r.Output, StringComparer.OrdinalIgnoreCase);
-        if (words.Count > 0)
+        string? pattern = words.Count == 0 ? null : @"(?<![\p{L}\p{M}\p{N}_])(?:"
+            + string.Join("|", words.Keys.Select(Regex.Escape)) + @")(?![\p{L}\p{M}\p{N}_])";
+        if (options.WritingMode == "Intelligent")
         {
-            string pattern = @"(?<![\p{L}\p{M}\p{N}_])(?:" + string.Join("|", words.Keys.Select(Regex.Escape))
-                + @")(?![\p{L}\p{M}\p{N}_])";
+            try { return IntelligentDictation.Apply(text, options, pattern, words); }
+            catch (RegexMatchTimeoutException) { return raw.Trim(); }
+        }
+        if (options.Format) text = LayoutAndSpacing(text, options.Language, options.Punctuation);
+        if (pattern != null)
             text = Regex.Replace(text, pattern, m => words.GetValueOrDefault(m.Value, m.Value),
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
-        }
+        return EndSentence(text, options);
+    }
+
+    internal static string EndSentence(string text, Options options)
+    {
         if (text.Length > 0 && options.Punctuation && !".!?।…:;\"”’".Contains(text[^1]))
             text += options.Language == "Hindi" ||
                 (options.Language == "Hinglish" && text[^1] is >= '\u0900' and <= '\u0963') ? "।" : ".";

@@ -77,6 +77,22 @@ class Check
         vm.Navigate("Home"); Render("dark");
         vm.Navigate("History"); Render("records"); vm.Query = "Mira"; Assert(vm.Results.Count() == 1, "find");
         vm.Query = ""; vm.Date = 1; Assert(vm.Results.Count() == 1, "today");
+        Assert(vm.Options.WritingMode == "Standard", "standard default for existing users");
+        vm.Navigate("Dictation");
+        vm.Options.WritingMode = "Intelligent"; Wait(vm.RunAsync("Apply")); Render("Intelligent");
+        Assert(vm.Data.Options.WritingMode == "Intelligent", "intelligent setting applied");
+        vm.Options.WritingMode = "Verbatim"; Wait(vm.RunAsync("Apply")); Render("Verbatim");
+        vm.Options.WritingMode = "Standard"; Wait(vm.RunAsync("Apply"));
+        vm.Navigate("History");
+        var row = vm.Results.First();
+        vm.Teach(row, "");
+        Assert(vm.Title == "History" && !vm.Editing, "require selection");
+        string selected = row.Original.Split(' ')[0];
+        int beforeTeach = vm.Data.Entries.Count;
+        vm.Teach(row, selected);
+        Assert(vm.Title == "Dictionary" && vm.Editing && vm.Kind == "Replacement" && vm.Phrase == selected &&
+            vm.Result.Length == 0 && vm.Data.Entries.Count == beforeTeach, "teach opens unsaved draft");
+        Wait(vm.RunAsync("CloseEditor"));
         vm.Navigate("Dictionary"); vm.Edit.Execute(null); vm.Phrase = "test"; vm.Result = "Test"; Render("editor");
         Wait(vm.RunAsync("AddEntry")); Assert(vm.Entries.Any(x => x.Phrase == "test"), "added");
         var test = vm.Entries.Single(x => x.Phrase == "test"); vm.Edit.Execute(test); vm.Enabled = false; Wait(vm.RunAsync("AddEntry")); Assert(!vm.Entries.Single(x => x.Phrase == "test").Enabled, "changed");

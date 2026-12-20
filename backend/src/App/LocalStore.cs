@@ -110,7 +110,7 @@ public sealed record Profile
     }
     public Profile Append(Result item, DateTime now)
     {
-        var rows = Settings.History ? History.Prepend(new Transcript(Guid.NewGuid().ToString("N"), now, item.Application, item.Original, item.Text)).ToArray() : [];
+        var rows = Settings.History ? History.Prepend(new Transcript(Guid.NewGuid().ToString("N"), now, item.Application, item.Original, item.Text, item.Language)).ToArray() : [];
         return (this with
         {
             Sessions = Sessions + 1,

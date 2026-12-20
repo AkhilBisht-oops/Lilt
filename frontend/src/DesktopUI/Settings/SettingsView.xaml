@@ -40,8 +40,33 @@
           <TextBlock Text="Output language" Style="{StaticResource Label}"/>
           <ComboBox AutomationProperties.Name="Output language" SelectedItem="{Binding Options.Language}" ItemsSource="{Binding Data.Languages}"/>
           <CheckBox Content="Hold to talk instead of toggle" IsChecked="{Binding Options.Hold}"/>
-          <CheckBox Content="Automatic punctuation" IsChecked="{Binding Options.Punctuation}"/>
-          <CheckBox Content="Format paragraphs" IsChecked="{Binding Options.Format}"/>
+          <TextBlock Text="Writing mode" Style="{StaticResource Label}"/>
+          <ComboBox x:Name="WritingMode" AutomationProperties.Name="Writing mode" SelectedItem="{Binding Options.WritingMode}" ItemsSource="{Binding WritingModes}"/>
+          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Visibility="{Binding SelectedItem,ElementName=WritingMode,Converter={StaticResource If},ConverterParameter=Standard}" Text="Keep your usual formatting, dictionary and snippets."/>
+          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Visibility="{Binding SelectedItem,ElementName=WritingMode,Converter={StaticResource If},ConverterParameter=Verbatim}" Text="Use the model’s exact transcript. Skip cleanup, extra punctuation, commands, dictionary and snippets."/>
+          <StackPanel Visibility="{Binding SelectedItem,ElementName=WritingMode,Converter={StaticResource If},ConverterParameter=Intelligent}">
+            <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Text="Clean up hesitations like “um” and “uh” on this PC. Correct a weekday or number by saying “Friday, I mean Monday”."/>
+            <Expander Header="Spoken commands" Margin="0,4,0,8" Foreground="{DynamicResource Ink}">
+              <StackPanel Margin="14,4,0,0">
+                <TextBlock TextWrapping="Wrap" Text="Say “Lilt insert comma”, “Lilt full stop” or “Lilt question mark”. If Lilt misses its name, try “voice command” instead."/>
+                <TextBlock Margin="0,6" TextWrapping="Wrap" Text="Say “Lilt new line”, “Lilt new paragraph” or “Lilt bullet point” for layout."/>
+                <TextBlock TextWrapping="Wrap" Text="“Lilt delete last word” removes one word. “Lilt start over” clears the current take so far. Neither changes previously inserted text."/>
+              </StackPanel>
+            </Expander>
+          </StackPanel>
+          <StackPanel>
+            <StackPanel.Style>
+              <Style TargetType="StackPanel">
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding SelectedItem,ElementName=WritingMode}" Value="Verbatim">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </StackPanel.Style>
+            <CheckBox Content="Automatic punctuation" IsChecked="{Binding Options.Punctuation}"/>
+            <CheckBox Content="Format paragraphs" IsChecked="{Binding Options.Format}"/>
+          </StackPanel>
         </StackPanel>
         <StackPanel Visibility="{Binding Setting,Converter={StaticResource If},ConverterParameter=Models}">
           <ItemsControl ItemsSource="{Binding Data.Models}">

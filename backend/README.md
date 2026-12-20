@@ -100,6 +100,33 @@ The check keeps the microphone take in memory for playback. Recording again or c
 
 For the two Roman models, Lilt trims sustained near-silence at the edges before decoding. It keeps all internal pauses and leaves a margin around the speech. Quiet recoveries skip trimming. For Swift, Balanced uses a single pass with full audio context. Accuracy uses a wider search. The two models can miss different words, even when the recording sounds clear.
 
+### Intelligent dictation
+
+Choose **Settings → Dictation → Writing mode** and select **Apply settings**. No extra download is needed.
+
+| Mode | What happens after recognition |
+| --- | --- |
+| Standard | Keeps the existing punctuation, paragraph, snippet and dictionary settings. Existing profiles start here. |
+| Intelligent | Recognizes commands, removes isolated hesitations such as “um” and “uh”, and handles simple weekday and number corrections. With automatic punctuation enabled it also capitalizes sentences and infers common questions. |
+| Verbatim | Uses the selected model's transcript with outer whitespace trimmed. Skips commands, cleanup, dictionary and snippets. Roman output still uses the selected transliteration. |
+
+Try these in one take each. Examples assume Intelligent mode with automatic punctuation on.
+
+| Say | Expected text |
+| --- | --- |
+| Um, call on Friday, I mean Monday | Call on Monday. |
+| Please call John, Lilt delete last word, Sam | Please call Sam. |
+| We need bread, Lilt insert comma, milk | We need bread, milk. |
+| Kal meeting kab hai | Kal meeting kab hai? |
+| कल 5, मेरा मतलब 6 बजे meeting है | कल 6 बजे meeting है। |
+| पुराना वाक्य लिल्ट फिर से शुरू करो नमस्ते | नमस्ते। |
+
+Use **Lilt** or **voice command** before a command. Try **new line**, **new paragraph**, **bullet point**, **insert comma**, **full stop**, **question mark**, **colon** or **exclamation mark**. **Delete last word** removes the preceding word in this take. **Start over** clears the take up to that point. Hindi cues include “लिल्ट नई लाइन” and “लिल्ट पिछला शब्द हटाओ”. The editor works after recording stops. It never presses keys or changes previously inserted text.
+
+The [editor](src/Core/IntelligentDictation.cs) uses local rules. A missing prefix, misheard name or unsupported correction can remain in the text. Check names and numbers before using the result. To dictate the commands themselves, switch to Verbatim. Explicit commands work independently of automatic formatting.
+
+**Teach a spelling** by opening **History → Original speech**, selecting the mistaken word or phrase and choosing **Teach a correction**. Check the language and written form, then save the dictionary entry. Saved corrections apply to future Standard and Intelligent dictations. History is optional. With history off, use **Dictionary → Add entry → Replacement** directly. Lilt never watches what you type in other apps to learn corrections.
+
 ### Mixed scripts and formatting
 
 **For mixed scripts**, select an installed multilingual model while Hinglish is active and apply. This also disables automatic Roman selection. Lilt chooses Hindi or English per section. If Tiny is installed it handles language identification. Otherwise the selected model handles both steps. Lilt omits the Hindi-only prompt during mixed dictation. A pause of about one second can help mark a language change. Lilt can split at up to three sustained quiet gaps. Use Hindi for Devanagari dictation.
