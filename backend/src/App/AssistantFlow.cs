@@ -122,15 +122,6 @@ internal sealed record AssistantFlow(string Initial, string[] Revisions, Calcula
 
 public sealed partial class Host
 {
-    sealed record Reply(string Text, DateTimeOffset Expires);
-    Reply? lastReply;
-
-    void Remember(string text)
-    {
-        lastReply = text.Length is > 0 and <= 6000
-            ? new(text, DateTimeOffset.UtcNow.AddMinutes(10)) : null;
-    }
-
     async Task<string> RunFlowAsync(AssistantInput input, AssistantFlow flow, string previous, CancellationToken token)
     {
         bool writes = flow.Initial.Length > 0 || flow.Revisions.Length > 0;
@@ -151,7 +142,12 @@ public sealed partial class Host
                 taskDetail = $"Writing on this PC · {i + 1} of {instructions.Length}";
                 Refresh();
                 string source = value;
-                var result = await writer.DraftAsync(new(instructions[i], source, input.Style), op.Token);
+                var request = new WritingRequest(instructions[i], source, input.Style);
+                var result = i == 0 && input.Source.Length == 0 && (source.Length == 0 ||
+                    CommandParser.IsQuestion(input.Instruction) && writer is IConversationWriter &&
+                    !Reference.IsMatch(input.Instruction))
+                    ? await ChatAsync(request with { Source = "" }, op.Token)
+                    : await writer.DraftAsync(request, op.Token);
                 op.Token.ThrowIfCancellationRequested();
                 value = result.Text.Trim();
                 if (value.Length == 0 || value.Contains('\0'))
@@ -177,7 +173,8 @@ public sealed partial class Host
                 await calculator.ShowAsync(flow.Math, op.Token);
                 op.Token.ThrowIfCancellationRequested();
             }
-            Remember(value);
+            string kind = flow.Math != null ? "Calculation" :
+                CommandParser.IsQuestion(input.Instruction) ? "Answer" : "Draft";
             switch (flow.Target)
             {
                 case AssistantFlow.Output.Copy: return Prepare(input, AssistantEffect.Copy, value);
@@ -191,11 +188,13 @@ public sealed partial class Host
                     catch (OperationCanceledException) when (op.IsCancellationRequested) { throw; }
                     catch { entered = false; }
                     op.Token.ThrowIfCancellationRequested();
+                    if (input.Source.Length == 0 && writes) Remember(input.Instruction, value, kind);
+                    else if (entered) RememberAction(["Write in Notepad"]);
                     taskDetail = entered ? "Entered the draft in a new Notepad document. Use Ctrl+S to save."
                         : "I couldn’t verify the new Notepad document. Check it before retrying. Your text is below.";
                     Log(entered ? "Completed · Notepad draft" : "Unconfirmed · Notepad draft");
                     return "";
-                default: return Answer(value);
+                default: return Answer(input.Instruction, value, kind: kind);
             }
         }
         catch (OperationCanceledException) when (op.IsCancellationRequested)

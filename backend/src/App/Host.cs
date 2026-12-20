@@ -99,7 +99,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
         var enabled = new HashSet<Request>{Request.Apply,Request.Finish,Request.Pause,Request.Cancel,Request.Review,Request.Confirm,
             Request.AddEntry,Request.RemoveEntry,Request.ClearHistory,Request.RemoveHistory,Request.Copy,Request.ClearLocal,
             Request.ImportEntries,Request.ExportEntries,Request.ExportHistory,Request.PermissionSettings,
-            Request.SendPrompt, Request.CancelTask, Request.Authorise, Request.SaveAssistantStyle,
+            Request.SendPrompt, Request.CancelTask, Request.RecallTurn, Request.Authorise, Request.SaveAssistantStyle,
             Request.SubmitSpeech, Request.AskAssistant,
             Request.SaveRoutine, Request.TestRoutine, Request.RemoveRoutine, Request.Undo, Request.ClearActivity, Request.DismissReminder};
         if (WindowsSpeech.Compiled) enabled.UnionWith([Request.Start, Request.Stop, Request.TestInput, Request.ImportModel, Request.Download]);
@@ -128,6 +128,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
             ReminderId = Due?.Id ?? "",
             ReminderMessage = Due?.Text ?? "",
             Conversation = response,
+            Chat = chat.AsEnumerable().Reverse().ToArray(),
             TaskInfo = taskDetail,
             TaskPercent = executing != null ? progress : drafting == null ? null : 0,
             ApprovalLabel = pendingPlan != null ? "Run plan" : proposal?.Effect switch
@@ -366,7 +367,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
         token.ThrowIfCancellationRequested();
         if (action.Kind == Request.CancelTask)
         {
-            ResetAssistant(keepReply: p is "editing");
+            ResetAssistant(keepReply: p is "editing" or "cancel");
             Refresh();
             return "";
         }
@@ -376,6 +377,10 @@ public sealed partial class Host : IPresentationHost, IDisposable
             return "Finish or cancel the active session first.";
         switch (action.Kind)
         {
+            case Request.RecallTurn:
+                if (p is not int number) return "Choose a turn from this conversation.";
+                ResetAssistant(keepReply: true);
+                return Recall(chat.FirstOrDefault(t => t.Number == number), false);
             case Request.SendPrompt:
                 return await SubmitAsync((AssistantInput)p!, token);
             case Request.AskAssistant:
@@ -397,7 +402,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
             case Request.SaveAssistantStyle:
                 if (p is not string style || style.Length > 160 || style.Any(char.IsControl))
                     throw new ArgumentException("Invalid writing style.");
-                ResetAssistant();
+                ResetAssistant(keepReply: true);
                 Save(profile with { AssistantStyle = style.Trim() });
                 return style.Trim().Length == 0 ? "Saved style cleared." : "Writing style saved on this PC.";
             case Request.Start:
@@ -418,7 +423,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
             case Request.Stop: await dictation.StopAsync(token); return Activity.Notice;
             case Request.Pause:
                 dictation.Cancel(); paused = !paused;
-                if (paused) { engine?.ReleaseModel(); writer.Release(); ResetAssistant(); Refresh(); }
+                if (paused) { engine?.ReleaseModel(); writer.Release(); ResetAssistant(keepReply: false); Refresh(); }
                 Report(new(Paused: paused)); return paused ? "Paused." : "Resumed.";
             case Request.Review: OpenWindow?.Invoke(); return "Confirm to copy this text to the clipboard.";
             case Request.Confirm:
@@ -468,7 +473,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
             case Request.ClearHistory: Save(profile with { History = [] }); return "History cleared.";
             case Request.ClearLocal:
                 if (profile.Settings.AutoStart) SetStartup(false);
-                ResetAssistant(); activityLog.Clear(); undo = null; dryRun = ""; writer.RemoveModel();
+                ResetAssistant(keepReply: false); activityLog.Clear(); undo = null; dryRun = ""; writer.RemoveModel();
                 engine?.ReleaseModel(); models.RemoveInstalled(); installed.Clear();
                 Shortcut?.Clear(); shortcutUnavailable = false; Save(new()); RefreshDevices(); Refresh();
                 return "Local profile and installed models cleared. Run Setup to start again.";
@@ -578,7 +583,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
     public void Dispose()
     {
         if (disposed) return;
-        disposed = true; ResetAssistant(); writer.Dispose(); busy?.Cancel(); dictation.Changed -= Forward;
+        disposed = true; ResetAssistant(keepReply: false); Current = Current with { Chat = [], Conversation = "", TaskInfo = "" }; writer.Dispose(); busy?.Cancel(); dictation.Changed -= Forward;
         dictation.Dispose();
         if (engine != null) { engine.ResolveProbe = null; engine.ReleaseModel(); }
         store.Dispose();

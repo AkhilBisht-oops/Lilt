@@ -121,12 +121,12 @@ public sealed partial class Host
         CommandParser.Calculate or CommandParser.Wait or CommandParser.Remind or
         CommandParser.Min or CommandParser.Max or CommandParser.Restore;
 
-    string Answer(string text, bool truncated = false)
+    string Answer(string request, string text, bool truncated = false, string? kind = null)
     {
         if (string.IsNullOrWhiteSpace(text) || text.Length > 8192 || text.Contains('\0'))
             return AssistantError("Try asking a shorter question.");
         response = text.Trim();
-        if (!truncated) Remember(response);
+        if (!truncated) Remember(request, response, kind);
         taskDetail = truncated ? "Answer cut short. Try a narrower question." : "";
         Refresh();
         return "";
@@ -166,13 +166,13 @@ public sealed partial class Host
     }
 
     // A follow-up can reuse the selected destination, never the prior search terms.
-    (string Target, DateTimeOffset Until, bool Clarifying)? searchContext;
+    (string Target, bool Clarifying)? searchContext;
     void RememberDestination(string target, bool clarifying = false) =>
-        searchContext = (target, DateTimeOffset.UtcNow.AddMinutes(5), clarifying);
+        searchContext = (target, clarifying);
 
-    void ResetAssistant(bool keepReply = false)
+    void ResetAssistant(bool keepReply = true)
     {
-        if (!keepReply) { lastReply = null; searchContext = null; }
+        if (!keepReply) ClearConversation();
         if (executing != null) { executing.Cancel(); return; }
         pendingPlan = null;
         planVisible = false;
@@ -242,7 +242,8 @@ public sealed partial class Host
     async Task<string> SubmitAsync(AssistantInput input, CancellationToken token, bool direct = false)
     {
         var destination = direct && input.Source.Length == 0 ? searchContext : null;
-        var previous = direct && lastReply is { } reply && reply.Expires > DateTimeOffset.UtcNow ? reply.Text : "";
+        var previous = direct ? selectedReply : "";
+        if (searchContext is { Clarifying: true }) searchContext = null;
         ResetAssistant();
         if (string.IsNullOrWhiteSpace(input.Instruction) || input.Instruction.Length > 1500 ||
             input.Source.Length > 6000 || input.Style.Length > 160 ||
@@ -250,12 +251,22 @@ public sealed partial class Host
             return AssistantError("Use up to 1,500 characters for the instruction, 6,000 for source text and 160 for style.");
         string instruction = input.Instruction.Trim();
         if (AssistantInput.IsRun(instruction)) return AssistantError("Say the full request, such as “Open Calculator”.");
+        if (direct && input.Source.Length == 0)
+        {
+            try
+            {
+                if (HandleMemory(input.Instruction.Trim(), ref instruction, ref previous) is { } handled)
+                    return handled;
+            }
+            catch (ArgumentException e) { return AssistantError(e.Message); }
+            catch (RegexMatchTimeoutException) { return AssistantError("Try a shorter reference to an earlier turn."); }
+        }
         bool question = CommandParser.IsQuestion(instruction);
         if (question && string.IsNullOrWhiteSpace(input.Source) && Calculation.FromQuestion(instruction) is { } math)
-            return Answer(math.Display);
+            return Answer(input.Instruction, math.Display, kind: "Calculation");
         try
         {
-            if (destination is { } current && current.Until > DateTimeOffset.UtcNow && !question &&
+            if (destination is { } current && !question &&
                 BrowserSearch.Continue(CommandParser.Key(CommandParser.Normalize(instruction)), current.Target, current.Clarifying) is StepDraft next)
                 return await PreparePlanAsync(input, CommandParser.ValidateAll([next], transient: true), token, runNow: true);
             if (direct && input.Source.Length == 0 && !question &&
@@ -320,9 +331,12 @@ public sealed partial class Host
             engine?.ReleaseModel();
             taskDetail = answerOnly ? "Thinking…" : "Writing on this PC…";
             Refresh();
-            var result = await writer.DraftAsync(new(instruction, input.Source, input.Style), op.Token);
+            var request = new WritingRequest(instruction, input.Source, input.Style);
+            var result = answerOnly && input.Source.Length == 0
+                ? await ChatAsync(request, op.Token)
+                : await writer.DraftAsync(request, op.Token);
             op.Token.ThrowIfCancellationRequested();
-            if (answerOnly) return Answer(result.Text, result.Truncated);
+            if (answerOnly) return Answer(input.Instruction, result.Text, result.Truncated);
             return Prepare(input, AssistantEffect.Copy, result.Text, result.Truncated);
         }
         catch (OperationCanceledException) when (op.IsCancellationRequested) { return "Draft cancelled."; }

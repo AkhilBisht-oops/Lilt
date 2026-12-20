@@ -49,6 +49,7 @@ static partial class Program
             Check(effects.Done.Count == 1 && effects.Done[0].Text == url, "local page selection: " + request);
             effects.Done.Clear();
         }
+        await host.RunAsync(new(Request.CancelTask), default);
         await Ask("Write a two sentence thank you message to Sam for helping with my project and put it in Notepad.");
         Console.WriteLine("Generated draft: " + host.Current.Conversation);
         Check(effects.Drafts.Count == 1 && effects.Drafts[0].Contains("Sam", StringComparison.OrdinalIgnoreCase) &&
@@ -66,6 +67,19 @@ static partial class Program
             (host.Current.Conversation.Contains("प्रोजेक्ट") || host.Current.Conversation.Contains("परियोजना")) &&
             (host.Current.Conversation.Contains("Sam") || host.Current.Conversation.Contains("सैम")),
             "translation retains the project and recipient");
+        await host.RunAsync(new(Request.CancelTask), default);
+        await Ask("Remember that my design project is called Indigo Lantern.");
+        await Ask("What is eight times five?");
+        await Ask("Open Paint");
+        await Ask("What is the name of my design project? Give only the name.");
+        Console.WriteLine("Earlier detail: " + host.Current.Conversation);
+        Check(host.Current.Conversation.Contains("Indigo Lantern", StringComparison.OrdinalIgnoreCase),
+            "local model remembers earlier details across a question and app command");
+        await Ask("The project's deadline is Friday. Please acknowledge in one word.");
+        await Ask("When is it due? Give only the day.");
+        Console.WriteLine("Inferred deadline: " + host.Current.Conversation);
+        Check(host.Current.Conversation.Contains("Friday", StringComparison.OrdinalIgnoreCase),
+            "ordinary conversation across turns reaches the local model");
         Console.WriteLine($"Verified {pass}/{goals.Length} workspace goals.");
         Check(pass == goals.Length, "real local goal selection");
     }
@@ -92,8 +106,90 @@ static partial class Program
         public void Dispose() { }
     }
 
+
+    static async Task MemoryChecks(string folder)
+    {
+        using var http = new HttpClient(new ModelTraffic { Offline = true });
+        using var models = new Models(Path.Combine(folder, "MemoryModels"), http);
+        var device = new Fixture();
+        var writer = new WorkspaceWriter();
+        var effects = new ActionRecorder();
+        string profile = Path.Combine(folder, "ChatOnly");
+        Host Start() => new(new LocalStore(profile), models, device, device, device, new Immediate(),
+            writer, effects, new FakeWindows(), new TestCalculator());
+        using (var host = Start())
+        {
+            Task<string> Ask(string words) => host.RunAsync(new(Request.AskAssistant, new AssistantInput(words, "", "")), default);
+            writer.Results.Enqueue("Original draft for Nia.");
+            await Ask("Write a short letter to Nia");
+            var original = host.Current.Chat.Single();
+            writer.Results.Enqueue("Hi Nia.");
+            await Ask("Make it shorter");
+            await Ask("What is seven times six?");
+            await Ask("Open Chrome and search for hidden-query-412");
+            Check(host.Current.Chat.Count == 4 && host.Current.Chat.All(t => !t.Question.Contains("hidden-query-412") &&
+                !t.Reply.Contains("hidden-query-412")), "action summary excludes search text");
+            await Ask("What did you just do?");
+            Check(host.Current.Conversation == "Search Chrome" && effects.Done.Count == 1, "recall a browser action without replaying it");
+            await Ask("Show me answer number one");
+            Check(host.Current.Conversation == original.Reply, "spoken turn number");
+            await Ask("Show me my first question");
+            Check(host.Current.Conversation == original.Question, "exact earlier question");
+            await Ask("Show me the first draft");
+            Check(host.Current.Conversation == original.Reply, "original draft after edits and actions");
+            await Ask("Put the second draft in Notepad");
+            Check(effects.Drafts.Single() == "Hi Nia.", "earlier draft to explicit destination");
+            writer.Results.Enqueue("प्रिय Nia");
+            await Ask("Translate the first draft to Hindi");
+            Check(writer.Inputs.Last().Source == original.Reply && host.Current.Conversation.Contains("Nia"), "target earlier draft for translation");
+            await Ask("Show my last calculation");
+            Check(host.Current.Conversation.Contains("42"), "calculation survives other turns");
+            await Ask("Put answer number 999 in Notepad");
+            Check(effects.Drafts.Count == 1 && host.Current.TaskInfo.Contains("couldn’t find"), "no fallback on missing reference");
+            await Ask("Remember that my badge is MEM-4512");
+            await Ask("Remember that open Chrome and search for something");
+            await Ask("What do you remember?");
+            Check(host.Current.Conversation.Contains("MEM-4512") && effects.Done.Count == 1, "memory is inert text");
+            await host.RunAsync(new(Request.RecallTurn, original.Number), default);
+            Check(host.Current.Conversation == original.Reply && effects.Done.Count == 1, "recall does not replay");
+            await host.RunAsync(new(Request.CancelTask, "editing"), default);
+            await Ask("Put that in Notepad");
+            Check(effects.Drafts.Last() == original.Reply && effects.Done.Count == 1, "recalled reply carries into next request");
+            await Ask("Save that as a note");
+            var approval = host.Current.PendingApprovalId;
+            Check(approval != null && effects.Done.Count == 1, "save still requires review");
+            await host.RunAsync(new(Request.CancelTask, "cancel"), default);
+            Check(host.Current.PendingApprovalId == null && host.Current.Chat.Count > 0, "cancel keeps earlier exchanges");
+            await Ask("Open Chrome and search LinkedIn dashboard then open Paint");
+            await Ask("What is seven times two?");
+            await Ask("Now open my inbox");
+            Check(effects.Done.Last().Text == "https://www.linkedin.com/messaging/" && host.Current.TaskInfo.Contains("Chrome"),
+                "a single browser destination survives other tasks");
+            for (int i = 0; i < 37; i++) await Ask("What is two times three?");
+            Check(host.Current.Chat.Count == 34 && host.Current.Chat.Count(t => t.Kind == "Memory") == 2,
+                "retain notes and bound recent turns");
+            await host.RunAsync(new(Request.CancelTask), default);
+            Check(host.Current.Chat.Count == 0 && host.Current.Conversation.Length == 0, "clear removes notes and replies");
+            await Ask("Remember that my local project is MEM-9126");
+            await host.RunAsync(new(Request.SaveAssistantStyle, "Be concise"), default);
+            Check(host.Current.Chat.Count == 1, "saving an unrelated setting does not clear chat");
+        }
+        using (var database = new LocalStore(profile))
+        {
+            string data = System.Text.Encoding.UTF8.GetString(database.Read()!);
+            Check(!data.Contains("MEM-9126") && !data.Contains("MEM-4512") && data.Contains("Be concise"),
+                "no chat text serialized into the profile");
+        }
+        using var reopened = Start();
+        Check(reopened.Current.Chat.Count == 0 && reopened.Current.Conversation.Length == 0, "restart forgets all session context");
+        await reopened.RunAsync(new(Request.AskAssistant, new AssistantInput("Put that in Notepad", "", "")), default);
+        Check(effects.Drafts.Count == 2 && reopened.Current.TaskInfo.Contains("no recent"), "restart has no reusable answer");
+        Console.WriteLine("Verified numbered recall, prior drafts, notes, actions, bounded context, clear and restart.");
+    }
+
     static async Task FlowChecks(string folder)
     {
+        await MemoryChecks(folder);
         using var http = new HttpClient(new ModelTraffic { Offline = true });
         using var models = new Models(Path.Combine(folder, "Models"), http);
         var device = new Fixture();

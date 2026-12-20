@@ -125,7 +125,8 @@ public sealed class Shell : Observable, IDisposable
         set { if (Set(ref writingStyle, value ?? "")) InputChanged(); }
     }
     public bool HasPrompt => Prompt.Length != 0;
-    public bool HasInput => HasPrompt || ContextText.Length != 0 || HasTask;
+    public bool HasChat => Data.Chat.Count != 0;
+    public bool HasInput => HasPrompt || ContextText.Length != 0 || HasTask || HasChat;
     public bool EditingRequest => RecordingInstruction || Generating;
     public string ToolsLabel => ContextText.Length > 0 && !ToolsExpanded && !Preview
         ? "Writing tools · Source attached" : "Writing tools";
@@ -138,7 +139,8 @@ public sealed class Shell : Observable, IDisposable
     public string AssistantHint => RecordingInstruction
         ? "Pause when you’re done. Tap again to cancel."
         : Generating ? "Working on this PC" : Preview ? "Simulated input"
-        : HasAnswer && !Data.IsPlan && !CanApprove ? "Try “Make it shorter” or “Put that in Notepad”. Clear forgets the reply."
+        : HasAnswer && !Data.IsPlan && !CanApprove ? "Try “Make it shorter” or “Show my first answer”."
+        : HasChat ? "Ask a follow-up or open Conversation to revisit an earlier turn."
         : "Tap the microphone once, speak, then pause.";
     public string MicName => RecordingInstruction ? "Cancel listening" : "Talk to Lilt";
     bool toolsExpanded;
@@ -319,6 +321,8 @@ public sealed class Shell : Observable, IDisposable
     bool Can(object? p)
     {
         var key = p?.ToString();
+        if (key?.StartsWith("RecallTurn:", StringComparison.Ordinal) == true)
+            return !Busy && !Live.Active && !Live.NeedsReview && !CanApprove && Data.Enabled.Contains(Request.RecallTurn);
         if (key == "Talk") return Title == "Assistant" && (RecordingInstruction || Can("Record"));
         if (key == "Ask") return HasPrompt && Can("SendPrompt");
         if (key == "Abort") return Busy || Live.Active || Live.NeedsReview;
@@ -349,6 +353,12 @@ public sealed class Shell : Observable, IDisposable
     public async Task RunAsync(string key)
     {
         if (!Can(key)) return;
+        if (key.StartsWith("RecallTurn:", StringComparison.Ordinal) && int.TryParse(key[11..], out int number))
+        {
+            ClearAssistantFields();
+            await Dispatch(Request.RecallTurn, number);
+            return;
+        }
         if (key == "Talk")
         {
             await RunAsync(RecordingInstruction && !Preview ? "Abort" : "Record");
@@ -379,7 +389,7 @@ public sealed class Shell : Observable, IDisposable
         if (key == "CancelTask")
         {
             if (Data.TaskPercent != null) operation?.Cancel();
-            await Dispatch(Request.CancelTask);
+            await Dispatch(Request.CancelTask, "cancel");
             return;
         }
         if (key == "Abort")

@@ -351,7 +351,12 @@ public sealed partial class Host
                 Log("Completed · " + current);
             }
             if (plan.Steps is [{ Step.Name: Calculate } result])
-                Remember(Calculation.Parse(result.Step.Parameter).Display);
+                Remember(plan.Input.Instruction, Calculation.Parse(result.Step.Parameter).Display, "Calculation");
+            else RememberAction(plan.Steps.Select(s => s.Step.Name));
+            var destinations = plan.Steps.Where(s => BrowserSearch.IsAction(s.Step.Name))
+                .Select(s => BrowserSearch.Context(s.Step.Name[7..])).Distinct().ToArray();
+            if (destinations.Length == 1) RememberDestination(destinations[0]);
+            else if (destinations.Length > 1) searchContext = null;
             taskDetail = plan.Steps is [{ Step.Name: Calculate } math]
                 ? "Verified in Windows Calculator · " + Calculation.Parse(math.Step.Parameter).Display
                 : $"Finished all {completed} steps.";
@@ -366,7 +371,6 @@ public sealed partial class Host
                 }
                 else if (BrowserSearch.IsAction(only.Name))
                 {
-                    RememberDestination(BrowserSearch.Context(only.Name[7..]));
                     taskDetail = BrowserSearch.IsPage(only.Name)
                         ? $"Asked the browser to open {only.Name[7..]}."
                         : only.Name.StartsWith("Search LinkedIn People", StringComparison.Ordinal)

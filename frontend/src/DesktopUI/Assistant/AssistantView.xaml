@@ -72,7 +72,7 @@
       </StackPanel>
     </Border>
     <DockPanel LastChildFill="True">
-      <Button DockPanel.Dock="Right" VerticalAlignment="Top" Content="Clear" Margin="0" Padding="10,5" Command="{Binding Run}" CommandParameter="ClearAssistant" Visibility="{Binding HasInput,Converter={StaticResource Bool}}"/>
+      <Button DockPanel.Dock="Right" VerticalAlignment="Top" Content="Clear chat" ToolTip="Forget this conversation and its remembered details" Margin="0" Padding="10,5" Command="{Binding Run}" CommandParameter="ClearAssistant" Visibility="{Binding HasInput,Converter={StaticResource Bool}}"/>
       <Expander x:Name="WritingTools" IsExpanded="{Binding ToolsExpanded}" Foreground="{DynamicResource Muted}" VerticalAlignment="Top" Margin="0,4,8,0" Header="{Binding ToolsLabel}">
         <StackPanel Margin="0,10,0,0">
           <DockPanel>
@@ -97,5 +97,31 @@
         </StackPanel>
       </Expander>
     </DockPanel>
+    <Expander Header="{Binding Data.ChatLabel}" Visibility="{Binding HasChat,Converter={StaticResource Bool}}"
+              Foreground="{DynamicResource Muted}" Margin="0,10,0,12">
+      <StackPanel Margin="0,8,0,0">
+        <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Text="On this PC for this session. Clear chat or exit Lilt to forget. Choose a reply to continue from it."/>
+        <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,6,0,0">
+          <ItemsControl ItemsSource="{Binding Data.Chat}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Style="{StaticResource Panel}" Padding="14,10" Margin="0,0,4,8">
+                  <StackPanel>
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Content="Revisit" Padding="10,4" Margin="8,0,0,0"
+                              Command="{Binding DataContext.Run,RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"
+                              CommandParameter="{Binding RecallKey}" ToolTip="Bring this reply back without repeating the action"/>
+                      <TextBlock Text="{Binding Label}" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock Text="{Binding Question}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4"/>
+                    <TextBlock Text="{Binding Reply}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </StackPanel>
+    </Expander>
   </StackPanel>
 </UserControl>

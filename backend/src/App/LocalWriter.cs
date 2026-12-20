@@ -9,7 +9,7 @@ namespace Voice.App;
 
 // One private pipe pair per worker. Only the model directory is passed on
 // the command line. Cancel stops a running model load or generation.
-public sealed class LocalWriter(string profileRoot) : IAssistantService, IWorkspacePlanner, IBrowserPlanner
+public sealed class LocalWriter(string profileRoot) : IAssistantService, IWorkspacePlanner, IBrowserPlanner, IConversationWriter
 {
     readonly string directory = Path.Combine(profileRoot, "Assistant", "Qwen3-1.7B");
     readonly string python = Path.Combine(profileRoot, "TaraRuntime", "Scripts", "python.exe");
@@ -92,7 +92,11 @@ public sealed class LocalWriter(string profileRoot) : IAssistantService, IWorksp
     Task<WritingResult> IBrowserPlanner.ChoosePageAsync(string goal, string options, CancellationToken token) =>
         GenerateAsync(new(goal, options, ""), false, token, page: true);
 
-    Task<WritingResult> GenerateAsync(WritingRequest input, bool workspace, CancellationToken token, bool page = false) => Task.Run(async () =>
+    Task<WritingResult> IConversationWriter.ReplyAsync(WritingRequest request, IReadOnlyList<ChatTurn> history, CancellationToken token) =>
+        GenerateAsync(request, false, token, history: history);
+
+    Task<WritingResult> GenerateAsync(WritingRequest input, bool workspace, CancellationToken token, bool page = false,
+        IReadOnlyList<ChatTurn>? history = null) => Task.Run(async () =>
     {
         token.ThrowIfCancellationRequested();
         string language = Language(input.Instruction);
@@ -131,7 +135,7 @@ public sealed class LocalWriter(string profileRoot) : IAssistantService, IWorksp
                 using var first = await Read(process, ct);
                 if (first.RootElement.GetProperty("status").GetString() != "ready") throw new InvalidDataException();
             }
-            var line = JsonSerializer.Serialize(new { instruction = input.Instruction, source = input.Source, style = input.Style, language, workspace, page });
+            var line = JsonSerializer.Serialize(new { instruction = input.Instruction, source = input.Source, style = input.Style, language, workspace, page, history });
             await process.StandardInput.WriteLineAsync(line.AsMemory(), ct);
             await process.StandardInput.FlushAsync(ct);
             using var response = await Read(process, ct);

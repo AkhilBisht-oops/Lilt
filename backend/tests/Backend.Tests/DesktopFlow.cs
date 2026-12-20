@@ -298,7 +298,13 @@ static partial class Program
                     await assistant.RunAsync("Ask");
                     Check(writer.Last?.Source == "A draft for Mira." && assistant.Data.Conversation == writer.Result,
                         "editing the prompt preserves the answer for a typed follow-up");
+                    var earlier = assistant.Data.Chat.Single(t => t.Reply == "A draft for Mira.");
+                    Check(assistant.HasChat && assistant.Data.Chat.Count >= 3, "voice and typed session");
+                    await assistant.RunAsync(earlier.RecallKey);
+                    Check(assistant.Data.Conversation == earlier.Reply && recorder.Drafts.Count == 5 &&
+                        recorder.Done.Count == 6, "revisit earlier draft without replay");
                     await assistant.RunAsync("ClearAssistant");
+                    Check(!assistant.HasChat && assistant.Data.Chat.Count == 0, "clear conversation list");
                     await Say("Put that in Notepad.");
                     Check(recorder.Drafts.Count == 5 && assistant.Data.TaskInfo.Contains("no recent"), "clear erases follow-up memory");
                     recorder.BlankAvailable = false;
