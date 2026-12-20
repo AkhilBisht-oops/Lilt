@@ -116,7 +116,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
             WriterAvailable = writer.Available,
             PendingApprovalId = pendingPlan?.Id ?? proposal?.Id,
             Routines = profile.Routines.Select(r => r.Trigger).ToArray(),
-            Steps = CommandParser.Steps.ToArray(),
+            Steps = CommandParser.Steps.Where(DesktopApps.Available).ToArray(),
             RoutineLog = string.Join("\n", activityLog.Reverse()),
             DryRun = dryRun,
             IsPlan = planVisible,

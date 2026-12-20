@@ -7,19 +7,23 @@ using Voice.Contracts;
 
 namespace Voice.App;
 
-public enum AssistantEffect { Copy, Note, Notepad, Calculator, Paint, Explorer, Settings, Website, OpenNote }
+public enum AssistantEffect { Copy, Note, Notepad, Calculator, Paint, Explorer, Settings, Website, OpenNote, DesktopApp }
 public interface IAssistantActions
 {
     string NotesDirectory { get; }
+    Task<bool> TryOpenDraftAsync(string text, CancellationToken token) => Task.FromResult(false);
     void Execute(AssistantEffect effect, string content, string id);
 }
 
 internal sealed class WindowsAssistantActions(string root) : IAssistantActions
 {
     public string NotesDirectory { get; } = Path.Combine(root, "Notes");
+    public Task<bool> TryOpenDraftAsync(string text, CancellationToken token) =>
+        Task.Run(() => NotepadDraft.TryOpenAsync(text, token), token);
 
     public void Execute(AssistantEffect effect, string content, string id)
     {
+        if (effect == AssistantEffect.DesktopApp) { DesktopApps.Open(content); return; }
         if (effect == AssistantEffect.Copy) { Clipboard.SetText(content); return; }
         if (effect == AssistantEffect.Note)
         {
@@ -82,7 +86,7 @@ public sealed partial class Host
     Proposal? proposal;
     // The entire plan must be local and reversible or read-only. All other
     // plans are previewed before any of their steps can start.
-    static bool DirectStep(StepDraft step) => step.Name is
+    static bool DirectStep(StepDraft step) => DesktopApps.IsExtra(step.Name) || step.Name is
         "Open Notepad" or "Open Calculator" or "Open Paint" or "Open Settings" or "Open File Explorer" or
         CommandParser.Calculate or CommandParser.Wait or CommandParser.Remind or
         CommandParser.Min or CommandParser.Max or CommandParser.Restore;
@@ -163,6 +167,36 @@ public sealed partial class Host
         return message;
     }
 
+    async Task<string> OpenDraftAsync(AssistantInput input, StepDraft[] commands, CancellationToken token)
+    {
+        using var op = CancellationTokenSource.CreateLinkedTokenSource(token);
+        executing = busy = op;
+        progress = 0;
+        taskDetail = "Opening a blank Notepad document…";
+        Refresh();
+        try
+        {
+            if (await actions.TryOpenDraftAsync(commands[0].Parameter, op.Token))
+            {
+                taskDetail = "Entered the text in a new Notepad document. Use Ctrl+S to save it.";
+                Log("Completed · Notepad draft");
+                return "";
+            }
+        }
+        catch (OperationCanceledException) when (op.IsCancellationRequested) { taskDetail = "Draft cancelled."; return ""; }
+        catch (Exception) { /* Offer a reviewed copy below, without retrying the insertion. */ }
+        finally { executing = busy = null; if (!disposed) Refresh(); }
+        op.Token.ThrowIfCancellationRequested();
+        if (disposed) return "";
+        var result = await PreparePlanAsync(input, commands, token);
+        if (pendingPlan != null)
+        {
+            taskDetail = "I couldn’t verify a blank Notepad editor. Check Notepad first. You can save a separate note below.";
+            Refresh();
+        }
+        return result;
+    }
+
     async Task<string> SubmitAsync(AssistantInput input, CancellationToken token, bool direct = false)
     {
         ResetAssistant();
@@ -180,6 +214,10 @@ public sealed partial class Host
             var commands = question ? null : CommandParser.Parse(instruction, profile.Routines);
             if (commands != null)
             {
+                if (direct && string.IsNullOrWhiteSpace(input.Source) &&
+                    commands is [{ Name: CommandParser.Note, Parameter.Length: > 0 }, { Name: CommandParser.OpenNote }] &&
+                    CommandParser.TryNotepadText(instruction, out _))
+                    return await OpenDraftAsync(input, commands, token);
                 if (direct && string.IsNullOrWhiteSpace(input.Source) && commands.All(DirectStep))
                     return await PreparePlanAsync(input, commands, token, runNow: true);
                 if (commands is [{ Name: "Open Notepad" or "Open Calculator" or "Open Paint" } one])

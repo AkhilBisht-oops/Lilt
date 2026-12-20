@@ -31,6 +31,14 @@ static partial class Program
     sealed class ActionRecorder : IAssistantActions
     {
         public string NotesDirectory => "Test notes";
+        public bool BlankAvailable = true;
+        public List<string> Drafts { get; } = [];
+        public Task<bool> TryOpenDraftAsync(string text, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (BlankAvailable) Drafts.Add(text);
+            return Task.FromResult(BlankAvailable);
+        }
         public List<(AssistantEffect Effect, string Text, string Id)> Done { get; } = [];
         public bool Fail;
         public void Execute(AssistantEffect effect, string text, string id)

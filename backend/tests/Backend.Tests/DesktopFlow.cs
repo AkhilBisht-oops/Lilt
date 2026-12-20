@@ -203,9 +203,52 @@ static partial class Program
                     Check(recorder.Done.Last().Effect == AssistantEffect.Settings && !assistant.CanApprove, "typed command matches voice");
                     await Say("Calculator kholo.");
                     Check(recorder.Done.Count == 5 && recorder.Done.Last().Effect == AssistantEffect.Calculator, "Hinglish launch");
+                    writer.Last = null;
+                    await Say("Uh, please open the notebook.", pause: true);
+                    Check(recorder.Done.Count == 6 && recorder.Done.Last().Effect == AssistantEffect.Notepad &&
+                        writer.Last == null && !assistant.CanApprove, "everyday notebook launch");
+                    await Say("नोट बुक खोलो और फिर पेंट खोलो।");
+                    Check(recorder.Done.Count == 8 && recorder.Done[^2].Effect == AssistantEffect.Notepad &&
+                        recorder.Done.Last().Effect == AssistantEffect.Paint, "Hindi app list");
+                    await Say("Open notebook and Visual Studio Code then open Chrome.");
+                    Check(recorder.Done.Count == 11 && recorder.Done[^3].Effect == AssistantEffect.Notepad &&
+                        recorder.Done[^2].Text == "Open VS Code" && recorder.Done.Last().Text == "Open Chrome",
+                        "desktop apps launch in order");
+                    await Say("Open a new note book and write Buy milk then open Paint.", pause: true);
+                    Check(recorder.Drafts.Single() == "Buy milk then open Paint." && recorder.Done.Count == 11 &&
+                        writer.Last == null && !assistant.CanApprove, "a literal draft cannot trigger another app");
+                    await Say("Notebook kholo aur likho chai aur paani.");
+                    Check(recorder.Drafts.Last() == "chai aur paani.", "Hinglish literal note");
+                    await Say("Open notebook, paint and settings.");
+                    Check(recorder.Done.Count == 14 && recorder.Done.Last().Effect == AssistantEffect.Settings,
+                        "comma-separated apps");
+                    await Say("Open notebook then open unknown thing.");
+                    Check(recorder.Done.Count == 14 && assistant.Data.TaskInfo.Contains("unknown thing") &&
+                        !assistant.CanApprove && writer.Last == null, "unsupported app names are explained without partial execution");
+                    await Say("Open notebook then open cmd.exe.");
+                    Check(recorder.Done.Count == 14 && !assistant.CanApprove, "no executable target from speech");
+                    await Say("How do I open notebook and write a message?");
+                    Check(writer.Last != null && recorder.Done.Count == 14 && recorder.Drafts.Count == 2,
+                        "notebook question never launches, saves or types");
+                    await Say("Do not open notebook.");
+                    Check(recorder.Done.Count == 14, "negative request cannot open an app");
+                    await Say("Write in the notebook: testing a new draft.");
+                    Check(recorder.Drafts.Last() == "testing a new draft.", "write in notebook with article");
+                    await Say("Notebook aur paint kholo.");
+                    Check(recorder.Done.Count == 16 && recorder.Done[^2].Effect == AssistantEffect.Notepad &&
+                        recorder.Done.Last().Effect == AssistantEffect.Paint, "one Hinglish launch verb applies to the list");
+                    await Say("Open MS Word and Excel and Power Point.");
+                    Check(recorder.Done.Count == 19 && recorder.Done[^3].Text == "Open Word" &&
+                        recorder.Done[^2].Text == "Open Excel" && recorder.Done[^1].Text == "Open PowerPoint", "Office application names");
+                    await Say("Open notebook and then open file explorer.");
+                    Check(recorder.Done.Count == 21 && recorder.Done.Last().Effect == AssistantEffect.Explorer, "file explorer sequence");
+                    recorder.BlankAvailable = false;
+                    await Say("Open notebook and type a new message.");
+                    Check(assistant.CanApprove && recorder.Done.Count == 21 && recorder.Drafts.Count == 3 &&
+                        assistant.Data.TaskInfo.Contains("blank Notepad"), "no unverified editor or automatic save");
                     await assistant.RunAsync("Talk");
                     assistant.Navigate("Home");
-                    Check(!assistant.Live.Active && recorder.Done.Count == 5, "leaving Assistant cancels capture");
+                    Check(!assistant.Live.Active && recorder.Done.Count == 21, "leaving Assistant cancels capture");
                 }
                 catch (Exception ex) { error = ex; }
                 finally { window.Close(); }

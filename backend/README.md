@@ -82,14 +82,14 @@ Open **Writing tools** for a source passage, translation or your preferred style
 | Paste a paragraph into **Source text**. Select a smaller part and click **Use highlight** if needed. Choose **Shorten** and press **Enter**. | Review the draft, then **Copy result** to replace the Windows clipboard or **Use as source** for a follow-up. Clipboard history or sync may retain a copy. |
 | Paste an invitation, choose **Reply** and specify which time works. | Check the draft before copying. Lilt cannot send messages. |
 | Choose **Explain**, **To Hindi**, **To English** or **To Hinglish**. | Review names, script, numbers and meaning. The model can make mistakes, particularly in mixed languages. |
-| With an empty source, type “Open Calculator”, “Notepad kholo” or “पेंट खोलो”. | Lilt requests the app launch immediately. The supported list includes Calculator, Notepad, Paint, File Explorer and Windows Settings. |
+| With an empty source, type “Open Calculator”, “Notepad kholo” or “पेंट खोलो”. | Lilt requests the app launch immediately. Lilt supports Calculator, Notepad, Paint, File Explorer and Windows Settings plus selected installed applications listed below. |
 | Use “Save note” with a source or dictate “Save note call Mira at six” without one. | Confirm a new UTF-8 text file in the profile's `Notes` directory. The preview shows the exact destination. Existing files are never overwritten. |
 
 App and note commands work without a writing model. Model output is always text. It cannot initiate commands, even when a source asks for one. Changing the instruction, source or style invalidates the action. **Cancel** stops generation. **Clear** removes the prompt, source and result. Hidden windows can retain the current draft in memory. A new request has no automatic conversation history. Lilt only uses text supplied to the Assistant and the optional style. **Save style** remembers up to 160 characters in the Windows user-protected profile. Save an empty style to reset it. The three translation shortcuts use a fixed translation format independent of the saved writing style. With Hindi script already present, **To Hinglish** uses Lilt’s offline Roman spelling rules to preserve word order. For other text it requests a model translation. A basic check flags possible changes to digits and common weekday or relative day words. It cannot detect every error.
 
 ### Voice commands and personal routines
 
-Leave **Source text** empty for standalone commands. A complete, recognized local command runs as soon as you pause or submit it. Lilt supports built-in app launches, simple calculations, window changes, waits and local reminders. A plan that writes files, replaces the clipboard, opens a website or uses generated text needs on-screen review before any step runs. A model response can never authorize an action.
+Leave **Source text** empty for standalone commands. A complete, recognized local command runs as soon as you pause or submit it. Lilt supports app launches, simple calculations, window changes, waits and local reminders. A plan that writes files, replaces the clipboard, opens a website or uses generated text needs on-screen review before any step runs. A model response can never authorize an action.
 
 The microphone is active for one request at a time. Lilt cancels after ten seconds without detected speech or 45 seconds without a clear ending. Assistant uses its own pause detection even if regular dictation has automatic stopping disabled. It uses the original recognition result so a dictionary entry or snippet cannot trigger a command. Low-confidence speech needs review. If the transcription is wrong, correct the text and press **Enter**. You can cancel active recording by leaving the Assistant screen.
 
@@ -97,11 +97,16 @@ The microphone is active for one request at a time. Lilt cancels after ten secon
 | --- | --- |
 | Open the calculator and display the thirty thousand | Enter 30,000 directly into a new Calculator window and verify the value. |
 | Calculate five times one hundred times sixty | Open a fresh Calculator, enter the expression and verify the display against the local answer. |
+| Open notebook | Launch Windows Notepad. “Note book”, “note pad” and “नोटबुक” refer to the same editor. |
+| Open notebook, Paint and Calculator | Launch the three apps in order. |
+| Open Google Chrome and Visual Studio Code | Start both applications if installed in supported locations. |
 | Open Notepad then open Calculator | Launch the two apps in sequence. |
-| Notepad kholo phir Calculator kholo | Plan the same two launches using Hinglish. |
+| Notebook aur Calculator kholo | Launch the same two apps using Hinglish. |
 | नोटपैड खोलो और फिर पेंट खोलो | Launch Notepad and Paint. |
 | Maximize Notepad then wait 5 seconds then restore it | Change the state of one verified window, wait and restore it. |
-| Open Notepad and type Buy milk after work | Create a **new plain text file** under the local profile’s `Notes` folder, then open that file in Notepad. Everything after “type” is note content. This command never types into an existing document. |
+| Open notebook and write Buy milk after work | Enter the recognized words into a verified new blank Notepad editor. Check the transcription and use Ctrl+S to save. |
+| Notebook kholo aur likho chai aur paani | Enter “chai aur paani” as literal text. |
+| How do I open notebook? | Answer the question in Lilt. No app opens. |
 | Remind me in 15 minutes to stand up | Save a local reminder. Lilt must be running to alert you. Overdue reminders appear after reopening Lilt. |
 | Draft an email then save as a note then open it in Notepad | Paste the source first. Review the local draft and file path together. This never sends mail. |
 
@@ -116,6 +121,8 @@ The microphone is active for one request at a time. Lilt cancels after ten secon
 
 - Parsing is local and uses supported phrases. A generated draft, source passage or note body cannot add commands. No arbitrary executable, command line, keystroke injection, app closing, file deletion or automatic sending is supported.
 - **Calculate** supports a chain of up to ten nonnegative numbers with addition and subtraction, or multiplication and division. Use digits for decimals. English groups with hundred, thousand, million and billion are supported, as are Devanagari digits. To enter a single value, name Calculator and say “display”, “show” or “enter” with the number. A question such as “How do I display thirty thousand in Calculator?” stays in the Assistant. Parentheses and mixed operator precedence are outside this grammar. Lilt invokes only recognized Calculator buttons in a fresh window and leaves other windows alone. It can stop if a window changes, a control is missing or the display cannot be verified.
+- Extra launch names include Chrome, Edge, Brave, Firefox, VS Code, Word, Excel and PowerPoint. Lilt checks fixed installation paths and only passes the app name internally. Installations outside the supported folders may be unavailable. A browser or other app can use its own network connection or restore a previous session. If Lilt cannot match an app or locate a required installation during preparation, it runs none of the steps.
+- “Open notebook and write …” and “Write in Notepad …” treat the remainder as literal text, including words such as “open Paint”. Direct writing requires an empty source and a newly detected, blank, untitled English-language Windows Notepad editor. Lilt never sends global keys for this request. If the editor cannot be verified, check Notepad before choosing the fallback to create a separate file. Notepad can retain unsaved tabs according to its own settings. Commands that explicitly **save** a note still require review.
 - Window control supports minimize, maximize and restore for a single recognized Notepad, Calculator or Paint window. If opening an app and resizing it in one plan, start with the app closed. If a window is missing, duplicated, replaced or hosted by an unrecognized process, the action stops. A successful launch request only means Windows accepted it.
 - **Open website** takes an HTTPS destination entered in the routine builder. No credentials, queries, fragments or custom ports are accepted. Review the address before approval. This step opens the default browser and can use the network. Lilt does not read the page or control forms.
 - Up to 30 named routines and 30 reminders live in the protected profile. Saved step parameters can include note text and URLs. Each wait accepts 1–30 seconds. Reminder parameters use a number of minutes from 1–1,440 followed by the message. Alerts are checked about every 10 seconds while idle. Use **Done** or remove a scheduled reminder from **Routines**.

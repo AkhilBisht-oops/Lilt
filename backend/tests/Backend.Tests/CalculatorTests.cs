@@ -90,6 +90,9 @@ static partial class Program
     // Exercise the same single tap and pause path as the production shell.
     // The synthetic matrix intercepts all effects, including Calculator.
     static Task VerifyCalculatorSpeech(string folder, string root, string clips, bool live = false)
+        => RunSpeechOnUI(context => CalculatorSpeechOnUI(folder, root, clips, context, live));
+
+    static Task RunSpeechOnUI(Func<SynchronizationContext, Task> check)
     {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
@@ -99,7 +102,7 @@ static partial class Program
             SynchronizationContext.SetSynchronizationContext(context);
             context.Post(async _ =>
             {
-                try { await CalculatorSpeechOnUI(folder, root, clips, context, live); done.SetResult(); }
+                try { await check(context); done.SetResult(); }
                 catch (Exception error) { done.SetException(error); }
                 finally { dispatcher.InvokeShutdown(); }
             }, null);

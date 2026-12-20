@@ -34,6 +34,7 @@ public sealed partial class Host
         "Open Paint" => AssistantEffect.Paint,
         "Open File Explorer" => AssistantEffect.Explorer,
         "Open Settings" => AssistantEffect.Settings,
+        _ when DesktopApps.IsExtra(action) => AssistantEffect.DesktopApp,
         _ => throw new ArgumentException("Unknown application.")
     };
 
@@ -113,6 +114,8 @@ public sealed partial class Host
         var launching = new HashSet<string>();
         foreach (var step in steps)
         {
+            if (actions is WindowsAssistantActions && !DesktopApps.Available(step.Name))
+                return AssistantError($"I couldn’t find {step.Name[5..]} in its standard install folder. No steps ran.");
             AppWindow? bound = null;
             if (step.Name.StartsWith("Open ", StringComparison.Ordinal) && step.Name is not (Site or OpenNote))
                 launching.Add(step.Name[5..]);
@@ -273,7 +276,7 @@ public sealed partial class Host
                     string app = current[5..];
                     if (plan.Steps.Any(s => IsControl(s.Step.Name) && s.Step.Parameter == app && s.Bound == null)
                         && windows.Find(app).Length != 0) throw new InvalidOperationException("Unexpected window.");
-                    actions.Execute(LaunchEffect(current), "", op.Id);
+                    actions.Execute(LaunchEffect(current), DesktopApps.IsExtra(current) ? current : "", op.Id);
                 }
                 completed++;
                 Log("Completed · " + current);

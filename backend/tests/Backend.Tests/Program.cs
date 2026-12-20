@@ -350,6 +350,13 @@ static partial class Program
                 await VerifyCalculatorSpeech(folder, assistantProfile, assistantClips, live: true);
                 return;
             }
+            if (args is ["--apps-voice", var appProfile, var appClips])
+            {
+                await RunSpeechOnUI(ui => AppSpeech(folder, appProfile, appClips, ui));
+                return;
+            }
+            if (args is ["--notebook-draft-live"]) { await NotebookDraftLive(folder); return; }
+            if (args is ["--notebook-live"]) { await NotebookLaunch(folder, live: true); return; }
             if (args is ["--calculator-examples-live"]) { await CalculatorExamples(folder, true); return; }
             if (args is ["--calculator-live"]) { await VerifyLiveCalculator(folder); return; }
             Simple(); await Lifecycle(); await Integrity(folder); await Persistence(folder);
@@ -361,6 +368,7 @@ static partial class Program
             await AssistantChecks(folder);
             await AutomationChecks(folder);
             await CalculatorExamples(folder, false);
+            await NotebookLaunch(folder);
             if (args is ["--agent-voice", var modelProfile, var syntheticDir])
             {
                 await AgentVoiceChecks(folder, modelProfile, syntheticDir);

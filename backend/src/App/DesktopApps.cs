@@ -1,0 +1,79 @@
+using System.Diagnostics;
+using System.Text.RegularExpressions;
+
+namespace Voice.App;
+
+// Each alias maps to a fixed operation. No spoken string is resolved as a
+// filename, shell command, shortcut, URL or process argument.
+internal static class DesktopApps
+{
+    sealed record App(string Name, string[] Aliases, string? RelativePath = null, string? PerUserPath = null);
+
+    static readonly App[] Catalog =
+    [
+        new("Notepad", ["note pad", "notebook", "note book", "windows notepad",
+            "text editor", "नोटपैड", "नोट पैड", "नोटपेड", "नोट पेड", "नोटबुक", "नोट बुक"]),
+        new("Calculator", ["calc", "कैलकुलेटर", "कैल्कुलेटर"]),
+        new("Paint", ["ms paint", "m s paint", "microsoft paint", "पेंट", "एम एस पेंट"]),
+        new("File Explorer", ["explorer", "windows explorer", "file manager", "files",
+            "फाइल एक्सप्लोरर", "फ़ाइल एक्सप्लोरर", "फाइल मैनेजर"]),
+        new("Settings", ["windows settings", "system settings", "pc settings", "setting", "सेटिंग", "सेटिंग्स"]),
+        new("Chrome", ["google chrome", "chrome browser", "google chrome browser", "क्रोम", "गूगल क्रोम"],
+            @"Google\Chrome\Application\chrome.exe", @"Google\Chrome\Application\chrome.exe"),
+        new("Edge", ["microsoft edge", "edge browser", "माइक्रोसॉफ्ट एज"],
+            @"Microsoft\Edge\Application\msedge.exe"),
+        new("Brave", ["brave browser", "ब्रेव", "ब्रेव ब्राउजर"],
+            @"BraveSoftware\Brave-Browser\Application\brave.exe", @"BraveSoftware\Brave-Browser\Application\brave.exe"),
+        new("Firefox", ["mozilla firefox", "fire fox", "फायरफॉक्स"], @"Mozilla Firefox\firefox.exe"),
+        new("VS Code", ["vscode", "v s code", "visual studio code", "वी एस कोड", "वीएस कोड"],
+            @"Microsoft VS Code\Code.exe", @"Programs\Microsoft VS Code\Code.exe"),
+        new("Word", ["ms word", "m s word", "microsoft word", "एम एस वर्ड", "माइक्रोसॉफ्ट वर्ड"],
+            @"Microsoft Office\root\Office16\WINWORD.EXE"),
+        new("Excel", ["ms excel", "m s excel", "microsoft excel", "एक्सेल", "एम एस एक्सेल"],
+            @"Microsoft Office\root\Office16\EXCEL.EXE"),
+        new("PowerPoint", ["power point", "microsoft powerpoint", "ms powerpoint", "ppt", "पावर पॉइंट", "पावरपॉइंट"],
+            @"Microsoft Office\root\Office16\POWERPNT.EXE")
+    ];
+
+    static readonly Dictionary<string, string> Names = Catalog
+        .SelectMany(app => app.Aliases.Append(app.Name).Select(alias => (alias, app.Name)))
+        .ToDictionary(pair => pair.alias.Normalize(), pair => pair.Name, StringComparer.OrdinalIgnoreCase);
+    static readonly Dictionary<string, App> Extra = Catalog.Where(a => a.RelativePath != null)
+        .ToDictionary(a => "Open " + a.Name, StringComparer.Ordinal);
+
+    public static IEnumerable<string> ExtraSteps => Extra.Keys;
+    public static bool IsExtra(string step) => Extra.ContainsKey(step);
+    public static string? Resolve(string words)
+    {
+        var text = CommandParser.Key(words).ToLowerInvariant().Normalize();
+        text = Regex.Replace(text, @"^(?:the |my |a |an )?(?:new |blank )?", "");
+        text = Regex.Replace(text, @"(?: app| application)?(?: for me)?(?:,? please)?$", "");
+        return Names.GetValueOrDefault(text.Trim());
+    }
+
+    static string? InstalledPath(App app)
+    {
+        foreach (var folder in new[] { Environment.SpecialFolder.ProgramFiles,
+            Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.LocalApplicationData })
+        {
+            string? relative = folder == Environment.SpecialFolder.LocalApplicationData ? app.PerUserPath : app.RelativePath;
+            string root = Environment.GetFolderPath(folder);
+            if (relative == null || !Path.IsPathFullyQualified(root)) continue;
+            string path = Path.Combine(root, relative);
+            if (File.Exists(path)) return path;
+        }
+        return null;
+    }
+
+    public static bool Available(string step) => !Extra.TryGetValue(step, out var app) || InstalledPath(app) != null;
+
+    public static void Open(string step)
+    {
+        if (!Extra.TryGetValue(step, out var app) || InstalledPath(app) is not string path)
+            throw new InvalidOperationException("App is unavailable.");
+        using var process = Process.Start(new ProcessStartInfo(path)
+        {
+            WorkingDirectory = Path.GetDirectoryName(path)!, UseShellExecute = false
+        }) ?? throw new IOException();
+    }
+}
