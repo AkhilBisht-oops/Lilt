@@ -25,6 +25,31 @@ static partial class Program
             Rules = [new("test word", "TestWord", "Hinglish", true, false)] }) == "TestWord", "shared Roman dictionary");
         Check(new Profile().Put(new Entry("", "Word", "foo", "Foo", Models.Roman, true)).Entries.Single().Language == "Hinglish",
             "Roman and mixed-script entries use the same dictionary");
+        var input = new Fixture { ResolvedPath = Models.Tara.File, Model = false };
+        using (var take = new Dictation(input, input, input, input, _ => { }, new Immediate()))
+        {
+            var options = Config with { Model = Models.Tara.Name, Language = "Hinglish" };
+            Task Begin() => take.StartAsync(options, Voice.Contracts.Destination.Setup, null, default);
+            await Begin();
+            Check(input.Prepared == null && input.Meter == null, "missing model never starts capture or preparation");
+            input.Model = true;
+            await Begin();
+            Check(input.Prepared == Models.Tara.File && input.Recognitions == 0 &&
+                !input.PreparationToken.IsCancellationRequested, "Tara prepares after opening input without decoding");
+            take.Cancel();
+            Check(input.PreparationToken.IsCancellationRequested, "cancel unused Tara preparation");
+            input.Silent = true;
+            await Begin();
+            await take.StopAsync(default);
+            Check(input.PreparationToken.IsCancellationRequested && input.Recognitions == 0,
+                "silence releases preparation without recognition");
+            input.ResolvedPath = Models.Hinglish.File;
+            input.Prepared = null;
+            await Begin();
+            Check(input.Prepared == null && take.Current.Stage == Voice.Contracts.Stage.Listening,
+                "other models keep their own startup path");
+            take.Cancel();
+        }
         using var http = new HttpClient(new ModelTraffic { Offline = true });
         using var models = new Models(Path.Combine(folder, "MissingTara", "Models"), http);
         Check(!models.TaraReady && await models.ResolveAsync(Models.Tara.Name, default) == null, "runtime absent");
@@ -48,6 +73,7 @@ static partial class Program
         // Route every sample through the same host. Loading the first one
         // directly would leave the active model set to Tiny and then evict
         // Tara on the first real settings change.
+        int graphUses = 0;
         var clock = Stopwatch.StartNew();
         if (!mixedOnly)
         {
@@ -74,6 +100,9 @@ static partial class Program
                 await host.RunAsync(new(Request.Stop), default);
                 Check(host.Activity.Phase == Phase.Completed && host.Activity.Text.Length > 0, "Tara produced setup text for " + language);
                 Check(input.LastAudio!.All(v => v == 0) && input.Inserted == 0 && host.Current.History.Count == 0, "Tara sample discarded");
+                if (mode == "Accuracy" || engine.TaraDevice == "cpu")
+                    Check(!engine.TaraGraph, "original decoder on CPU or Accuracy");
+                if (engine.TaraGraph) graphUses++;
                 return host.Activity.Text;
             }
             finally { input.Playback = null; }
@@ -148,10 +177,21 @@ static partial class Program
         }
         Console.WriteLine($"TARA total {clips} clips {words} words mixed {edits} roman {roman} exact {exact} warm {elapsed} ms");
         Console.WriteLine($"TARA model loads {engine.ModelLoadCount} probes {engine.ProbeLoads} model requests {network.Blocked}");
+        Console.WriteLine($"TARA accelerated requests {graphUses}");
         Check(edits < words, "Tara retained words in the mixed-speech set");
         Check(engine.ModelLoadCount == 1, "one local Tara process across languages");
         Check(engine.ProbeLoads == 0 && network.Blocked == 0, "Tara works offline without a language probe");
         engine.ReleaseModel();
         Check(!engine.HasIdleModel, "Tara closed");
+
+        // A new take starts the worker before Stop. Cancel while it is still
+        // loading to exercise the unused-worker path without sending audio.
+        await host.RunAsync(new(Request.Start, CaptureTarget.SetupSample), default);
+        var wait = Stopwatch.StartNew();
+        while (!engine.HasIdleModel && wait.Elapsed < TimeSpan.FromSeconds(5)) await Task.Delay(20);
+        Check(engine.HasIdleModel, "worker starts during capture");
+        await host.RunAsync(new(Request.Cancel), default);
+        while (engine.HasIdleModel && wait.Elapsed < TimeSpan.FromSeconds(6)) await Task.Delay(20);
+        Check(!engine.HasIdleModel, "cancelling capture stops unused worker");
     }
 }

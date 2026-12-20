@@ -128,6 +128,7 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
     WhisperFactory? idle;
     Tara? tara;
     public string TaraDevice { get; private set; } = "";
+    public bool TaraGraph { get; private set; }
     string? idlePath;
     Timer? eviction;
     long generation;
@@ -154,6 +155,54 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
             if (generation == lease) ClearIdle();
         }
     }, null, TimeSpan.FromMinutes(2), Timeout.InfiniteTimeSpan);
+
+    public void Prepare(string verifiedPath, CancellationToken session)
+    {
+        if (!TaraOutput.IsModel(verifiedPath) || session.IsCancellationRequested || !decoding.Wait(0)) return;
+        long lease;
+        lock (cacheLock)
+        {
+            if (tara != null || idle != null) { decoding.Release(); return; }
+            lease = ++generation;
+        }
+
+        // Startup only creates the process. The worker loads weights before
+        // reading its pipe while the user speaks. Stop waits for the process
+        // handle via the existing decoder gate, never for a second load.
+        _ = Task.Run(() =>
+        {
+            Tara? pending = null;
+            try
+            {
+                if (session.IsCancellationRequested) return;
+                pending = new Tara(verifiedPath);
+                lock (cacheLock)
+                {
+                    if (generation != lease || session.IsCancellationRequested) return;
+                    eviction = StartEviction(lease);
+                    tara = pending;
+                    pending = null;
+                    ModelLoadCount++;
+                }
+                // Cancellation or silence releases an unused worker. A real
+                // decode advances generation before taking ownership of it.
+                session.Register(() =>
+                {
+                    lock (cacheLock)
+                        if (generation == lease) { generation++; ClearIdle(); }
+                });
+            }
+            catch (Exception)
+            {
+                // Preparation is optional. Retry at Stop for normal reporting.
+            }
+            finally
+            {
+                try { pending?.Dispose(); }
+                finally { decoding.Release(); }
+            }
+        });
+    }
 
     public void ReleaseModel()
     {
@@ -207,6 +256,7 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
                     lock (cacheLock)
                     {
                         TaraDevice = worker.Device;
+                        TaraGraph = worker.Graph;
                         if (generation == lease)
                         {
                             eviction = StartEviction(lease);
@@ -446,6 +496,7 @@ public sealed class WindowsSpeech : IAudioDeviceService, ISpeechService
 #else
     public static bool Compiled => false;
     public string TaraDevice => "";
+    public bool TaraGraph => false;
     public int ModelLoadCount => 0;
     public bool HasIdleModel => false;
     public void ReleaseModel() { }

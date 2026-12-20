@@ -50,6 +50,14 @@ static partial class Program
     sealed class Fixture : IAudioDeviceService, ISpeechService, ISpeechModelService, ITextInsertion
     {
         public bool Model = true, SameFocus = true, Silent, ReviewSpeech;
+        public string ResolvedPath = "fixture";
+        public string? Prepared;
+        public CancellationToken PreparationToken;
+        public void Prepare(string verifiedPath, CancellationToken session)
+        {
+            Prepared = Meter == null ? null : verifiedPath;
+            PreparationToken = session;
+        }
         public Action<double>? Meter;
         public Action? Disconnect;
         public int Inserted, Disposed, Recognitions;
@@ -73,7 +81,7 @@ static partial class Program
         }
         public async Task<SpeechResult> RecognizeWithReviewAsync(float[] a, string p, string l, string mode, CancellationToken token)
             => new SpeechResult(await RecognizeAsync(a, p, l, mode, token), ReviewSpeech);
-        public Task<string?> ResolveAsync(string name, CancellationToken token) => Task.FromResult<string?>(Model ? "fixture" : null);
+        public Task<string?> ResolveAsync(string name, CancellationToken token) => Task.FromResult<string?>(Model ? ResolvedPath : null);
         public Task InstallAsync(string n, string? path, IProgress<int> progress, CancellationToken token) => throw new NotSupportedException();
         public TextTarget Capture() => new(123, 42, "Editor", [7]);
         public bool TryInsert(TextTarget field, string text) { if (!SameFocus) return false; Inserted++; return true; }

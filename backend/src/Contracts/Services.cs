@@ -23,6 +23,9 @@ public interface IRecording : IDisposable
 public readonly record struct SpeechResult(string Text, bool NeedsReview = false);
 public interface ISpeechService
 {
+    // Optional local preparation after the input is open. No samples are passed.
+    void Prepare(string verifiedPath, CancellationToken session) { }
+
     Task<string> RecognizeAsync(float[] audio16k, string path, string language, string performance, CancellationToken token);
 
     // Return the decision alongside this particular utterance so concurrent

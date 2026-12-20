@@ -6,6 +6,25 @@ After a verified model is installed, microphone capture, recognition, formatting
 
 The private Windows check exercises one temporary desktop profile. It rejects calls through the model HTTP client after installation. It does not disconnect Windows, measure traffic outside that client or simulate a million independent PCs. The public release, installer delivery, update service and any future accounts still need their own tests.
 
+## Tara latency and GPU memory
+
+The Windows app ran the [same test](../../backend/tests/Backend.Tests/TaraTests.cs) before and after enabling CUDA graphs on one RTX 4050 laptop. The app passed 278 checks on the new run. One worker served every timed sample, with 18 accelerated requests, no language probes and no model HTTP requests. Three-beam Accuracy used its usual decoder. A separate test cancelled a new worker during capture.
+
+| Measurement | Original | With CUDA graphs |
+| --- | ---: | ---: |
+| First English session, including startup | 27.03 s | 21.05 s |
+| Median of 16 warm Balanced Hinglish sessions | 4.26 s | 0.83 s |
+| Range of warm sessions | 1.91–7.77 s | 0.55–1.26 s |
+| Sum of warm sessions | 69.55 s | 13.76 s |
+| Mixed-script edits in 191 reference words | 31 | 31 |
+| Roman edits in the same set | 34 | 34 |
+
+The fixture plays immediately, so these times include app work and exclude speaking time. In real use, Tara can load while the person speaks. First-use time varies with disk cache and device load. The English sample still had zero edits in 22 words and the Hindi sample had two in ten. These examples cannot predict accuracy on a new person's voice.
+
+A [separate paired run](../../backend/tests/fixtures/verify_tara_cuda.py) loaded the model once and timed the two decoders directly on the same 16 public HiACC inputs. All 16 text results and review flags matched. Median time fell from 3.55 s to 0.87 s. Peak PyTorch GPU allocation rose from 3,209 to 3,361 MiB. After each of three idle periods it settled at 2,962 MiB allocated and 3,282 MiB reserved, including the weights and CUDA workspaces. These numbers exclude driver overhead and other applications. The check used a five-second buffer timeout for the test. The app uses 20 seconds and ends an idle worker after two minutes. Two more clips matched when the test forced graph capture to fail.
+
+The Windows audio pipe now uses a maximum 64,000-byte scratch copy, down from 7,680,000 bytes for a two-minute take. The recording and the worker's input buffer are separate from that copy.
+
 ## Tara on public English, Hindi and Hinglish
 
 A Windows laptop with an RTX 4050 Laptop GPU (6 GB) and 16 GB of system memory passed 270 checks in the [full Tara benchmark](../../backend/tests/Backend.Tests/TaraTests.cs). One local worker served all four output choices. The app recorded one model load, no language probes and no HTTP requests through the model client after installation. The benchmark used a temporary settings profile, public recordings and simulated microphone input. It did not capture the laptop user's voice.

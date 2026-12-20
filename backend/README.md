@@ -53,9 +53,18 @@ For a D drive development export, run the following from a fresh checkout of `te
 .\backend\tools\UpdateLocal.ps1 -Root D:\Lilt -TaraDevice cu128
 ```
 
-The embedded [worker](src/Speech/tara_worker.py) uses [PyTorch](https://pytorch.org/), [Transformers](https://github.com/huggingface/transformers), Tokenizers and Safetensors locally. Each recording is sent as 16 kHz mono audio through an anonymous pipe. The app does not write recordings to disk or send them to a remote transcription service. A local process can keep weights warm for two minutes. Cancelling a running decode stops the process. Audio longer than 30 seconds is split at a low-energy point near the end of each window. Check names, numbers and sentence boundaries before using the text.
+The embedded [worker](src/Speech/tara_worker.py) uses [PyTorch](https://pytorch.org/), [Transformers](https://github.com/huggingface/transformers), Tokenizers and Safetensors locally. Each recording is sent as 16 kHz mono audio through an anonymous pipe. The app does not write recordings to disk or send them to a remote transcription service. Tara starts loading when Lilt opens the microphone for dictation, so part of the initial wait can overlap speaking. Cancellation or an empty take releases an unused startup process. After a successful decode the process keeps the weights for up to two minutes. Audio longer than 30 seconds is split at a low-energy point near the end of each window. Check names, numbers and sentence boundaries before using the text.
+
+On a compatible NVIDIA GPU, **Balanced** and **Efficient** reuse a CUDA graph for the repeated token step. Each phrase still computes its own audio features and language prefix. The worker clears its attention caches between windows, drops graph buffers after 20 seconds of inactivity, and frees them before **Accuracy**. The first phrase after a pause can take longer. CPU, three-beam Accuracy and unsupported graph configurations use the ordinary generator. If you hit a memory limit while loading the model itself, use a smaller model or install the CPU runtime.
 
 The test executable accepts `--tara <profile directory> <public fixture directory>`. It uses the installed weights and a separate temporary settings profile. The fixture directory needs the pinned whisper.cpp JFK sample and output of [hinglish.py](tests/fixtures/hinglish.py). It also runs the Hindi check if the pinned FLEURS Hindi development archive is present. See [verification results](../docs/integration/ROLLOUT.md).
+
+To compare both GPU decoders locally, run the [paired check](tests/fixtures/verify_tara_cuda.py) from the development export after generating the public HiACC fixtures. It compares text and review flags, measures memory across three idle cycles with a shorter five-second timeout, and simulates an unsupported GPU graph. It reads no microphone input.
+
+```powershell
+Set-Location D:\Lilt
+.\.local\profile\TaraRuntime\Scripts\python.exe -I -B .\backend\tests\fixtures\verify_tara_cuda.py .\.local\profile\Models\trelis-tara-v1.safetensors .\.local\tara-check
+```
 
 ### Short phrases, Hindi and Hinglish
 
@@ -119,7 +128,7 @@ In the earlier test, the first twelve speakers were used for decoder comparison.
 
 ### Repeated dictation
 
-The first phrase loads the verified model. For up to two minutes after each successful decode, Lilt keeps one model in memory for the next phrase. Each phrase uses its own decoder and current settings. Pausing, changing models, reinstalling, clearing data or exiting releases the idle model. An active decoder owns its model until processing ends. A cancelled decode cannot insert a late result.
+The first phrase loads the verified model. For up to two minutes after each successful decode, Lilt keeps one model in memory for the next phrase. Each phrase starts with fresh recognition state and the current settings. Pausing, changing models, reinstalling, clearing data or exiting releases the idle model. An active decoder owns its model until processing ends. A cancelled decode cannot insert a late result.
 
 This trades some idle memory for fewer model loads. Compute time still depends on the model and CPU. To compare on a particular PC, use `run.cmd test` in the D drive export and compare the setup, review and repeat timings for the same public sample. The private Windows check also times quiet Small-model samples. Report the first and repeat timings separately, alongside word edits.
 

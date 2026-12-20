@@ -14,6 +14,7 @@ internal sealed class Tara : IDisposable
     readonly Process process;
     public string PathName { get; }
     public string Device { get; private set; } = "";
+    public bool Graph { get; private set; }
 
     public Tara(string weights)
     {
@@ -48,13 +49,20 @@ internal sealed class Tara : IDisposable
         BinaryPrimitives.WriteInt32LittleEndian(header, samples.Length);
         header[4] = language switch { "English" => 0, "Hindi" => 1, "Hinglish" or "Hinglish (Roman)" => 2, _ => throw new ArgumentException() };
         header[5] = performance == "Accuracy" ? (byte)3 : (byte)1;
-        byte[] audio = MemoryMarshal.AsBytes(samples.AsSpan()).ToArray();
+        // One cleared chunk bounds the bridge copy even for two-minute takes.
+        byte[] audio = new byte[Math.Min(samples.Length, 16000) * sizeof(float)];
         try
         {
             token.ThrowIfCancellationRequested();
             var stream = process.StandardInput.BaseStream;
             await stream.WriteAsync(header, token);
-            await stream.WriteAsync(audio, token);
+            for (int offset = 0; offset < samples.Length; offset += 16000)
+            {
+                token.ThrowIfCancellationRequested();
+                int count = Math.Min(16000, samples.Length - offset);
+                MemoryMarshal.AsBytes(samples.AsSpan(offset, count)).CopyTo(audio);
+                await stream.WriteAsync(audio.AsMemory(0, count * sizeof(float)), token);
+            }
             await stream.FlushAsync(token);
             Array.Clear(audio);
             string line = await process.StandardOutput.ReadLineAsync(token)
@@ -65,6 +73,7 @@ internal sealed class Tara : IDisposable
             var root = response.RootElement;
             var text = root.GetProperty("text").GetString()?.Trim() ?? "";
             Device = root.GetProperty("device").GetString() ?? "";
+            Graph = root.TryGetProperty("graph", out var graph) && graph.GetBoolean();
             bool review = root.GetProperty("review").GetBoolean();
             if (language == "Hinglish (Roman)") text = TaraOutput.Latin(text);
             return new SpeechResult(text, review || TaraOutput.Suspect(text, samples.Length));

@@ -84,6 +84,11 @@ public sealed class Dictation : IDictationService, IDisposable
                 if (op == active && Current.Stage is Stage.Listening or Stage.Speech)
                     Fail(Stage.NoInput, "The microphone disconnected. Choose an input and retry.");
             }, null));
+            // Start the heavyweight worker in parallel with capture. A failed
+            // preparation still leaves the ordinary recognition path available.
+            if (active != op) return;
+            if (Path.GetFileName(path).Equals(Models.Tara.File, StringComparison.OrdinalIgnoreCase))
+                speech.Prepare(path, op.Token);
             Publish(Stage.Listening);
         }
         catch (OperationCanceledException) { if (active == op) Cancel(); }
