@@ -345,6 +345,11 @@ static partial class Program
                 await VerifyCalculatorSpeech(folder, profile, clips);
                 return;
             }
+            if (args is ["--assistant-live", var assistantProfile, var assistantClips])
+            {
+                await VerifyCalculatorSpeech(folder, assistantProfile, assistantClips, live: true);
+                return;
+            }
             if (args is ["--calculator-live"]) { await VerifyLiveCalculator(folder); return; }
             Simple(); await Lifecycle(); await Integrity(folder); await Persistence(folder);
             await MicrophoneTests(folder);

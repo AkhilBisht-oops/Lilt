@@ -68,30 +68,32 @@ Set-Location D:\Lilt
 
 ### Offline Assistant
 
-**Assistant** accepts an instruction you type or dictate. Click **Speak**, say one instruction, then **Stop**. Supported spoken app commands appear as a preview. For writing, check the transcript and select **Prepare response**. The global dictation shortcut still targets the active text field. Assistant recordings bypass dictation history, usage counts and external insertion.
+Open **Assistant**, tap the microphone once, speak and pause for about a second and a half. The assistant submits the request automatically. Tap again during recording to cancel. You can also type a request and press **Enter**. The global dictation shortcut still types into the focused field.
+
+- **“What is photosynthesis?”** The local model gives a text answer. It has no live web access and can make mistakes.
+- **“How do I open Calculator?”** Lilt explains without opening an app.
+- **“Open Calculator and calculate 5 multiply by 100 multiply by 60.”** Lilt opens a fresh Calculator, enters the expression and checks the result.
+- **“What is five times one hundred times sixty?”** Lilt answers **30,000** directly in the Assistant.
+
+Open **Writing tools** for a source passage, translation or your preferred style. Choose a shortcut and press **Enter** or use the arrow to send it. **Clear** removes the request, source and response. Assistant recordings bypass dictation history, usage counts and external insertion.
 
 | Try this | What happens |
 | --- | --- |
-| Paste a paragraph into **Source text**. Select a smaller part and click **Use highlight** if needed. Choose **Shorten** and prepare the response. | Review the draft, then **Copy result** to replace the Windows clipboard or **Use as source** for a follow-up. Clipboard history or sync may retain a copy. |
-| Paste an invitation, choose **Write a reply** and specify which time works. | Check the draft before copying. Lilt cannot send messages. |
+| Paste a paragraph into **Source text**. Select a smaller part and click **Use highlight** if needed. Choose **Shorten** and press **Enter**. | Review the draft, then **Copy result** to replace the Windows clipboard or **Use as source** for a follow-up. Clipboard history or sync may retain a copy. |
+| Paste an invitation, choose **Reply** and specify which time works. | Check the draft before copying. Lilt cannot send messages. |
 | Choose **Explain**, **To Hindi**, **To English** or **To Hinglish**. | Review names, script, numbers and meaning. The model can make mistakes, particularly in mixed languages. |
-| With an empty source, type “Open Calculator”, “Notepad kholo” or “पेंट खोलो”. | Review the proposed app and confirm. The approved launch list includes Calculator, Notepad, Paint, File Explorer and Windows Settings. |
+| With an empty source, type “Open Calculator”, “Notepad kholo” or “पेंट खोलो”. | Lilt requests the app launch immediately. The supported list includes Calculator, Notepad, Paint, File Explorer and Windows Settings. |
 | Use “Save note” with a source or dictate “Save note call Mira at six” without one. | Confirm a new UTF-8 text file in the profile's `Notes` directory. The preview shows the exact destination. Existing files are never overwritten. |
 
-App and note commands work without a writing model. Model output is always text. It cannot initiate commands, even when a source asks for one. Changing the instruction, source or style invalidates the action. **Cancel** stops generation, **Dismiss** clears the result and **Clear** also clears the prompt and source. Hidden windows can retain the current draft in memory. A new request has no automatic conversation history. Lilt only uses text supplied to the Assistant and the optional style. **Save style** remembers up to 160 characters in the Windows user-protected profile. Save an empty style to reset it. The three translation shortcuts use a fixed translation format independent of the saved writing style. With Hindi script already present, **To Hinglish** uses Lilt’s offline Roman spelling rules to preserve word order. For other text it requests a model translation. A basic check flags possible changes to digits and common weekday or relative day words. It cannot detect every error.
+App and note commands work without a writing model. Model output is always text. It cannot initiate commands, even when a source asks for one. Changing the instruction, source or style invalidates the action. **Cancel** stops generation. **Clear** removes the prompt, source and result. Hidden windows can retain the current draft in memory. A new request has no automatic conversation history. Lilt only uses text supplied to the Assistant and the optional style. **Save style** remembers up to 160 characters in the Windows user-protected profile. Save an empty style to reset it. The three translation shortcuts use a fixed translation format independent of the saved writing style. With Hindi script already present, **To Hinglish** uses Lilt’s offline Roman spelling rules to preserve word order. For other text it requests a model translation. A basic check flags possible changes to digits and common weekday or relative day words. It cannot detect every error.
 
 ### Voice commands and personal routines
 
-1. In **Assistant**, leave **Source text** empty for app commands. Press **Speak**, say “Open the calculator and calculate 5 multiply by 100 multiply by 60”, then press **Stop**. To type the command instead, choose **Prepare response** after typing.
-2. Check the preview. It should say **5 × 100 × 60 = 30,000**. If the transcript is wrong, edit it and prepare it again.
-3. When **Ready to run** appears, press **Speak** again, say “Run” or “Run the command”, then press **Stop**. Finish this second recording within 90 seconds of the preview. You can also select **Run plan** and confirm.
-4. Wait for **Verified in Windows Calculator**. Lilt checks the new window’s display. If verification fails, switch Calculator to Standard mode and try again.
+Leave **Source text** empty for standalone commands. A complete, recognized local command runs as soon as you pause or submit it. Lilt supports built-in app launches, simple calculations, window changes, waits and local reminders. A plan that writes files, replaces the clipboard, opens a website or uses generated text needs on-screen review before any step runs. A model response can never authorize an action.
 
-Each recording is a separate instruction. Lilt only listens during recording. The global dictation shortcut still targets the selected text field. Editing the instruction, source or writing style cancels a pending approval. A new spoken instruction replaces the previous one.
+The microphone is active for one request at a time. Lilt cancels after ten seconds without detected speech or 45 seconds without a clear ending. Assistant uses its own pause detection even if regular dictation has automatic stopping disabled. It uses the original recognition result so a dictionary entry or snippet cannot trigger a command. Low-confidence speech needs review. If the transcription is wrong, correct the text and press **Enter**. You can cancel active recording by leaving the Assistant screen.
 
-A spoken approval works once for up to three steps limited to calculations and opening Calculator, Paint or Notepad. It requires a fresh Assistant recording of a recognized approval phrase. Quiet or uncertain recordings and phrases changed by cleanup or dictionary substitutions cannot approve these actions. Other plans, including those that save files, change windows, open websites or set reminders, require on-screen confirmation. For writing, choose **Prepare response** and review the draft.
-
-| Command | Result after approval |
+| Command | Result |
 | --- | --- |
 | Calculate five times one hundred times sixty | Open a fresh Calculator, enter the expression and verify the display against the local answer. |
 | Open Notepad then open Calculator | Launch the two apps in sequence. |
@@ -106,7 +108,7 @@ A spoken approval works once for up to three steps limited to calculations and o
 
 1. Go to **Routines**. Select **Use Work mode example** or name your own routine and add up to eight steps. A writing step can appear first. A blank **Save note** step uses the reviewed source or generated draft. **Open new note in Notepad** must immediately follow **Save note**.
 2. **Test draft** or **Test selected** validates the structure and shows a summary. Testing does not launch apps, change windows, write files, replace the clipboard, call a model or schedule a reminder. Availability of apps and the specific target window is checked separately when preparing and running.
-3. Choose **Save routine**. In Assistant say “Run work mode”, or use **Review in Assistant**. If source text is needed, supply it and prepare the plan. Even a previously approved routine requires a new confirmation on every run.
+3. Choose **Save routine**. In Assistant say “Run work mode” to start a supported local routine. **Review in Assistant** always offers a preview first. If the routine needs a source passage, supply it in **Writing tools**. File, website and clipboard actions require confirmation.
 4. Use **Cancel** in Assistant, **Stop plan** in Routines or Escape while Lilt has focus. A cancelled or failed run stops before later steps. Completed actions remain in effect. Under **Routines**, you can undo the most recent supported window change if the original window and expected state still match.
 
 **Limits and permissions**

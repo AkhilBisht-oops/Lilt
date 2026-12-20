@@ -1,5 +1,10 @@
 # Team B progress
 
+## One-tap Assistant · 20 December 2026
+
+- Replaced the approval instructions and multiple button rows with a microphone and one request field in `AssistantView.xaml`. Writing and translation controls remain in the collapsed **Writing tools** section. Enter submits a typed request. A second tap cancels listening.
+- Updated `Shell.cs`, `Presentation.cs` and `DesktopUI.Tests` for direct requests, pause detection and cancellation. The Windows UI suite passed 120 checks, including compact and full-size layouts. The earlier two-recording approval flow described below is superseded.
+
 ## Assistant command previews · 20 December 2026
 
 - Updated `AssistantView.xaml`, `Presentation.cs` and `Shell.cs`. A recognized spoken command now shows a preview and approval instructions. A separate recording of “Run” can approve the displayed command. Editing the input clears approval. A new instruction replaces the previous recording.

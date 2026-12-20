@@ -122,6 +122,12 @@ class Check
             return null;
         }
         var assistant = FindAssistant(view) ?? throw new Exception("missing Assistant view");
+        var tools = (Expander)assistant.FindName("WritingTools");
+        var talk = (Button)assistant.FindName("TalkButton");
+        Assert(!tools.IsExpanded && (string)talk.CommandParameter == "Talk" && talk.IsEnabled, "simple one-tap Assistant");
+        Assert(((TextBox)assistant.FindName("RequestText")).InputBindings.Count == 1, "Enter sends the request");
+        tools.IsExpanded = true;
+        Render("assistant-tools", 760, 560);
         var source = (TextBox)assistant.FindName("SourceText");
         var highlight = (Button)assistant.FindName("UseHighlight");
         Assert(source.Text == vm.ContextText, "rendered source text matches the draft");

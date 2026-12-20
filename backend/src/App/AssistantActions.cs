@@ -80,26 +80,23 @@ public sealed partial class Host
     readonly IAssistantService writer;
     readonly IAssistantActions actions;
     Proposal? proposal;
-    string? heardFor;
-    readonly TimeProvider clock;
-    long preparedAt;
-    bool VoiceRunnable => (proposal?.Effect is AssistantEffect.Notepad or AssistantEffect.Calculator or AssistantEffect.Paint
-        || pendingPlan is { Steps.Length: <= 3 } plan && plan.Steps.All(op => op.Step.Name is
-            CommandParser.Calculate or "Open Calculator" or "Open Notepad" or "Open Paint"))
-        && clock.GetElapsedTime(preparedAt) <= TimeSpan.FromSeconds(90);
+    // The entire plan must be local and reversible or read-only. All other
+    // plans are previewed before any of their steps can start.
+    static bool DirectStep(StepDraft step) => step.Name is
+        "Open Notepad" or "Open Calculator" or "Open Paint" or "Open Settings" or "Open File Explorer" or
+        CommandParser.Calculate or CommandParser.Wait or CommandParser.Remind or
+        CommandParser.Min or CommandParser.Max or CommandParser.Restore;
 
-    async Task<string> RunSpokenAsync(AssistantApproval approval, CancellationToken token)
+    string Answer(string text, bool truncated = false)
     {
-        var armed = heardFor;
-        heardFor = null;
-        if (armed == null || armed != approval.Id || Current.PendingApprovalId != approval.Id ||
-            !VoiceRunnable ||
-            Activity is not { Target: CaptureTarget.AssistantPrompt, Phase: Phase.Completed } ||
-            !dictation.UneditedAssistantSpeech || !AssistantInput.IsRun(Activity.Text))
-            return "Voice approval did not match a recent preview. Review it and use the on-screen button.";
-        dictation.ForgetAssistantInput();
-        return pendingPlan != null ? await RunPlanAsync(approval, token) : Approve(approval, token);
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 8192 || text.Contains('\0'))
+            return AssistantError("Try asking a shorter question.");
+        response = text.Trim();
+        taskDetail = truncated ? "Answer cut short. Try a narrower question." : "";
+        Refresh();
+        return "";
     }
+
     string response = "", taskDetail = "";
     CancellationTokenSource? drafting;
     static readonly Regex Note = new(
@@ -131,7 +128,6 @@ public sealed partial class Host
     void ResetAssistant()
     {
         if (executing != null) { executing.Cancel(); return; }
-        heardFor = null;
         pendingPlan = null;
         planVisible = false;
         planText = "";
@@ -145,7 +141,6 @@ public sealed partial class Host
     {
         if (string.IsNullOrWhiteSpace(text) || text.Length > 8192 || text.Contains('\0'))
             return AssistantError("No usable result. Try a shorter instruction.");
-        preparedAt = clock.GetTimestamp();
         proposal = new(Guid.NewGuid().ToString("N"), input, effect, text);
         response = text;
         taskDetail = effect switch
@@ -168,7 +163,7 @@ public sealed partial class Host
         return message;
     }
 
-    async Task<string> SubmitAsync(AssistantInput input, CancellationToken token, bool spoken = false)
+    async Task<string> SubmitAsync(AssistantInput input, CancellationToken token, bool direct = false)
     {
         ResetAssistant();
         if (string.IsNullOrWhiteSpace(input.Instruction) || input.Instruction.Length > 1500 ||
@@ -176,28 +171,31 @@ public sealed partial class Host
             input.Instruction.Contains('\0') || input.Source.Contains('\0') || input.Style.Contains('\0'))
             return AssistantError("Use up to 1,500 characters for the instruction, 6,000 for source text and 160 for style.");
         string instruction = input.Instruction.Trim();
-        if (AssistantInput.IsRun(instruction)) return AssistantError("No pending action. Speak or type the command first.");
+        if (AssistantInput.IsRun(instruction)) return AssistantError("Say the full request, such as “Open Calculator”.");
+        bool question = CommandParser.IsQuestion(instruction);
+        if (question && string.IsNullOrWhiteSpace(input.Source) && Calculation.FromQuestion(instruction) is { } math)
+            return Answer(math.Display);
         try
         {
-            var commands = CommandParser.Parse(instruction, profile.Routines);
+            var commands = question ? null : CommandParser.Parse(instruction, profile.Routines);
             if (commands != null)
             {
+                if (direct && string.IsNullOrWhiteSpace(input.Source) && commands.All(DirectStep))
+                    return await PreparePlanAsync(input, commands, token, runNow: true);
                 if (commands is [{ Name: "Open Notepad" or "Open Calculator" or "Open Paint" } one])
                 {
                     if (!string.IsNullOrWhiteSpace(input.Source)) return AssistantError("Clear the source text before requesting an app launch.");
                     return Prepare(input, LaunchEffect(one.Name), one.Name);
                 }
-                if (spoken && CommandParser.IsWriting(commands[0].Name))
-                    return "Instruction ready. Select Prepare response to generate your draft.";
                 return await PreparePlanAsync(input, commands, token);
             }
         }
         catch (ArgumentException ex) { return AssistantError(ex.Message); }
-        if (string.IsNullOrWhiteSpace(input.Source) && Regex.IsMatch(instruction,
+        if (!question && string.IsNullOrWhiteSpace(input.Source) && Regex.IsMatch(instruction,
             @"^(?:(?:lilt|please) )?(open|launch|start(?! writing\b)|send|delete|run)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
             return AssistantError("Use the actions listed in Routines. For messages, ask for a draft.");
         var match = Note.Match(instruction);
-        if (match.Success)
+        if (!question && match.Success)
         {
             var body = match.Groups["body"].Value.Trim();
             if (body.Length > 0 && !string.IsNullOrWhiteSpace(input.Source))
@@ -208,8 +206,7 @@ public sealed partial class Host
         }
         if (string.IsNullOrWhiteSpace(input.Source) && LocalWriter.Language(instruction) != "")
             return AssistantError("Paste or type the text you want to translate in Source text.");
-        if (spoken)
-            return "No app action recognized. Edit the command or choose Prepare response for a written draft.";
+        bool answerOnly = direct && (question || string.IsNullOrWhiteSpace(input.Source));
         if (!writer.Available)
             return AssistantError("Install the local writing model with InstallAssistant.ps1. App and note commands still work.");
         using var op = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -217,10 +214,11 @@ public sealed partial class Host
         try
         {
             engine?.ReleaseModel();
-            taskDetail = "Writing on this PC. The first response can take longer while the model loads.";
+            taskDetail = answerOnly ? "Thinking…" : "Writing on this PC…";
             Refresh();
             var result = await writer.DraftAsync(new(instruction, input.Source, input.Style), op.Token);
             op.Token.ThrowIfCancellationRequested();
+            if (answerOnly) return Answer(result.Text, result.Truncated);
             return Prepare(input, AssistantEffect.Copy, result.Text, result.Truncated);
         }
         catch (OperationCanceledException) when (op.IsCancellationRequested) { return "Draft cancelled."; }

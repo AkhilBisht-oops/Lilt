@@ -77,7 +77,9 @@ public sealed class Dictation : IDictationService, IDisposable
                 context.Post(_ =>
                 {
                     if (op != active || Current.Stage is not (Stage.Listening or Stage.Speech)) return;
-                    var stop = gate.Observe(level, stamp, settings.DetectSilence);
+                    bool stop = destination == Destination.Assistant
+                        ? gate.EndOfRequest(level, stamp)
+                        : gate.Observe(level, stamp, settings.DetectSilence);
                     Publish(level >= SpeechSignal.Floor ? Stage.Speech : Stage.Listening, level: SpeechSignal.Meter(level));
                     if (stop) _ = StopAsync(CancellationToken.None);
                 }, null);
@@ -92,6 +94,7 @@ public sealed class Dictation : IDictationService, IDisposable
             if (Path.GetFileName(path).Equals(Models.Tara.File, StringComparison.OrdinalIgnoreCase))
                 speech.Prepare(path, op.Token);
             Publish(Stage.Listening);
+            if (destination == Destination.Assistant) _ = LimitAssistantAsync(op, gate);
         }
         catch (OperationCanceledException) { if (active == op) Cancel(); }
         catch (Exception)
@@ -100,6 +103,29 @@ public sealed class Dictation : IDictationService, IDisposable
             options == null ? "Cannot open this model. Reinstall it." : "Check the input device and Windows microphone permissions.");
         }
     }
+    async Task LimitAssistantAsync(CancellationTokenSource op, SilenceGate gate)
+    {
+        // A stalled device or continuous noise must not leave the mic on or
+        // submit a partial command. Only a normal pause finishes a request.
+        var token = op.Token;
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(10), token).ConfigureAwait(false);
+            CheckLimit(false);
+            await Task.Delay(TimeSpan.FromSeconds(35), token).ConfigureAwait(false);
+            CheckLimit(true);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+
+        void CheckLimit(bool final) => context.Post(_ =>
+        {
+            if (op != active || Current.Stage is not (Stage.Listening or Stage.Speech)) return;
+            if (final || !gate.HeardSpeech)
+                Fail(Stage.NoInput, final ? "No clear pause. Try a shorter request in a quieter place."
+                    : "I didn’t hear a request. Check your microphone and try again.");
+        }, null);
+    }
+
     public async Task StopAsync(CancellationToken token)
     {
         if (Current.Stage is not (Stage.Listening or Stage.Speech) || recording == null || active == null) return;
@@ -165,7 +191,7 @@ public sealed class Dictation : IDictationService, IDisposable
             else
             {
                 Release();
-                // Never turn a dictionary substitution or a cleaned-up negative into consent.
+                // Never treat a changed or low-confidence transcript as an instruction.
                 static string Spoken(string s) => s.Trim().TrimEnd('.', '!', '।').TrimEnd();
                 UneditedAssistantSpeech = target == Destination.Assistant && reviewReason.Length == 0 &&
                     Spoken(raw).Equals(Spoken(text), StringComparison.OrdinalIgnoreCase);

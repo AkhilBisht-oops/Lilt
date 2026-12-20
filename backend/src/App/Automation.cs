@@ -99,7 +99,7 @@ public sealed partial class Host
         catch (ArgumentException e) { return e.Message; }
     }
 
-    async Task<string> PreparePlanAsync(AssistantInput input, StepDraft[] steps, CancellationToken token)
+    async Task<string> PreparePlanAsync(AssistantInput input, StepDraft[] steps, CancellationToken token, bool runNow = false)
     {
         bool needsSource = steps.Any(UsesSource);
         if (needsSource && string.IsNullOrWhiteSpace(input.Source))
@@ -177,8 +177,8 @@ public sealed partial class Host
         taskDetail = steps is [{ Name: Calculate }]
             ? "Check the numbers below. Lilt will open a new Calculator window and verify the result."
             : "Review every step before running. Stopping leaves completed actions in place.";
-        preparedAt = clock.GetTimestamp();
         pendingPlan = new(Guid.NewGuid().ToString("N"), input, planned.ToArray(), text, response);
+        if (runNow) return await RunPlanAsync(new(pendingPlan.Id, input), token);
         Refresh();
         return "";
     }
@@ -281,6 +281,16 @@ public sealed partial class Host
             taskDetail = plan.Steps is [{ Step.Name: Calculate } math]
                 ? "Verified in Windows Calculator · " + Calculation.Parse(math.Step.Parameter).Display
                 : $"Finished all {completed} steps.";
+            if (plan.Steps is [{ Step: var only }] && DirectStep(only))
+            {
+                if (only.Name == Calculate) response = "";
+                else if (only.Name.StartsWith("Open ", StringComparison.Ordinal))
+                {
+                    taskDetail = "Asked Windows to open " + only.Name[5..] + ".";
+                    response = "";
+                }
+                else { taskDetail = "Done"; response = Describe(only); }
+            }
         }
         catch (CalculatorFailure error)
         {

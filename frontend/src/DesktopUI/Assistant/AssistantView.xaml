@@ -2,23 +2,64 @@
   <UserControl.Resources>
     <ResourceDictionary Source="/DesktopUI;component/Styles/System.xaml"/>
   </UserControl.Resources>
-  <StackPanel>
-    <DockPanel>
-      <Border DockPanel.Dock="Right" VerticalAlignment="Center" Background="{DynamicResource Tint}" CornerRadius="12" Padding="12,5">
-        <StackPanel Orientation="Horizontal">
-          <Ellipse Width="6" Height="6" Margin="0,0,7,0" Fill="{DynamicResource Accent}"/>
-          <TextBlock Text="{Binding WriterLabel}" FontSize="12" FontWeight="SemiBold"/>
-        </StackPanel>
-      </Border>
-      <TextBlock Text="Assistant" Style="{StaticResource Heading}"/>
-    </DockPanel>
-    <TextBlock Text="Speak a command and stop to preview it. For a saved routine, say “Run” followed by its name." Style="{StaticResource Hint}" Margin="0,0,0,16"/>
-    <Border x:Name="PreviewCard" IsVisibleChanged="ShowPreview" Style="{StaticResource Panel}" Visibility="{Binding HasTask,Converter={StaticResource Bool}}" BorderBrush="{DynamicResource Accent}">
+  <StackPanel MaxWidth="640" Margin="0,12,0,0">
+    <TextBlock Text="{Binding AssistantTitle}" Style="{StaticResource Heading}" HorizontalAlignment="Center" FontSize="28" AutomationProperties.LiveSetting="Polite" Margin="0,8,0,20"/>
+    <Button x:Name="TalkButton" Command="{Binding Run}" CommandParameter="Talk" Focusable="True" Width="104" Height="104" HorizontalAlignment="Center" Margin="0" AutomationProperties.Name="{Binding MicName}" ToolTip="{Binding MicName}">
+      <Button.Template>
+        <ControlTemplate TargetType="Button">
+          <Grid>
+            <Ellipse Fill="{DynamicResource Tint}" x:Name="Ring" StrokeThickness="2"/>
+            <Ellipse Fill="{DynamicResource Strong}" Margin="9" x:Name="Disc"/>
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" x:Name="Mic">
+              <Path Data="M 12,3 A 5,5 0 0 1 22,3 L 22,15 A 5,5 0 0 1 12,15 Z M 7,13 L 7,15 A 10,10 0 0 0 27,15 L 27,13 M 17,25 L 17,31 M 12,31 L 22,31" Stroke="{DynamicResource Inverse}" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Stretch="Uniform" Width="30" Height="36"/>
+            </StackPanel>
+            <Path x:Name="Cancel" Visibility="Collapsed" Data="M 1,1 L 21,21 M 1,21 L 21,1" Stroke="{DynamicResource Inverse}" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Disc" Property="Opacity" Value=".84"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Accent}"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Disc" Property="Margin" Value="12"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Disc" Property="Opacity" Value=".48"/></Trigger>
+            <DataTrigger Binding="{Binding RecordingInstruction}" Value="True">
+              <Setter TargetName="Mic" Property="Visibility" Value="Collapsed"/>
+              <Setter TargetName="Cancel" Property="Visibility" Value="Visible"/>
+              <Setter TargetName="Disc" Property="Fill" Value="{DynamicResource Emphasis}"/>
+            </DataTrigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Button.Template>
+    </Button>
+    <ProgressBar Value="{Binding Level,Mode=OneWay}" Visibility="{Binding RecordingInstruction,Converter={StaticResource Bool}}" Width="142" Height="4" Margin="0,14,0,0" Foreground="{DynamicResource Emphasis}" AutomationProperties.Name="Microphone level"/>
+    <TextBlock Text="{Binding AssistantHint}" Style="{StaticResource Hint}" TextAlignment="Center" Margin="0,14,0,22"/>
+    <TextBlock Text="{Binding Live.Notice}" Visibility="{Binding InAssistantSession,Converter={StaticResource Bool}}" TextAlignment="Center" Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite"/>
+    <Border Style="{StaticResource Panel}" Padding="12,6" Margin="0,0,0,10">
+      <DockPanel>
+        <Button Command="{Binding Run}" CommandParameter="Ask" DockPanel.Dock="Right" AutomationProperties.Name="Send request" ToolTip="Send request (Enter)" Style="{StaticResource Primary}" Margin="6,2,0,2" Padding="9" VerticalAlignment="Center">
+          <Path Data="M 2,9 L 9,2 L 16,9 M 9,2 L 9,17" Stroke="{DynamicResource Inverse}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+        </Button>
+        <Grid>
+          <TextBlock Text="Ask a question or give a command" Foreground="{DynamicResource Muted}" Margin="5,0" VerticalAlignment="Center" Visibility="{Binding HasPrompt,Converter={StaticResource If},ConverterParameter=False}" IsHitTestVisible="False"/>
+          <TextBox x:Name="RequestText" Text="{Binding Prompt,UpdateSourceTrigger=PropertyChanged}" Background="Transparent" BorderThickness="0" Margin="0" Padding="3,6" TextWrapping="Wrap" MinHeight="42" MaxHeight="104" VerticalScrollBarVisibility="Auto" MaxLength="1500" FontSize="16" IsReadOnly="{Binding EditingRequest}" AutomationProperties.Name="Your request">
+            <TextBox.InputBindings>
+              <KeyBinding Key="Enter" Command="{Binding Run}" CommandParameter="Ask"/>
+            </TextBox.InputBindings>
+          </TextBox>
+        </Grid>
+      </DockPanel>
+    </Border>
+    <Border x:Name="PreviewCard" IsVisibleChanged="ShowPreview" Style="{StaticResource Panel}" Visibility="{Binding HasTask,Converter={StaticResource Bool}}" Padding="18,13" Margin="0,2,0,8">
       <StackPanel>
-        <TextBlock Text="{Binding Data.TaskInfo}" AutomationProperties.LiveSetting="Polite" Style="{StaticResource Hint}"/>
-        <TextBlock Text="Ready to run · Press Speak again, say “Run” and stop within 90 seconds. You can also use the button below." Style="{StaticResource Hint}" FontWeight="SemiBold" Visibility="{Binding IsListeningForCommand,Converter={StaticResource Bool}}"/>
+        <TextBlock Text="{Binding Data.TaskInfo}" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding Data.TaskInfo}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
         <ProgressBar Visibility="{Binding Generating,Converter={StaticResource Bool}}" IsIndeterminate="{Binding WritingOnly}" Value="{Binding Data.TaskPercent,Mode=OneWay,TargetNullValue=0}" Height="4" Foreground="{DynamicResource Emphasis}" Margin="0,8" AutomationProperties.Name="Task progress"/>
-        <TextBox Text="{Binding Data.Conversation,Mode=OneWay}" Visibility="{Binding HasAnswer,Converter={StaticResource Bool}}" AutomationProperties.Name="Result" TextWrapping="Wrap" IsReadOnly="True" FontSize="16" MinHeight="50" MaxHeight="210" VerticalScrollBarVisibility="Auto" BorderThickness="0" Padding="0,6"/>
+        <TextBox Text="{Binding Data.Conversation,Mode=OneWay}" Visibility="{Binding HasAnswer,Converter={StaticResource Bool}}" AutomationProperties.LiveSetting="Polite" AutomationProperties.Name="Response" TextWrapping="Wrap" IsReadOnly="True" FontSize="16" MaxHeight="285" VerticalScrollBarVisibility="Auto" BorderThickness="0" Padding="0,6" Margin="0"/>
         <StackPanel Visibility="{Binding HasPlanText,Converter={StaticResource Bool}}" Margin="0,6">
           <TextBlock Text="Text for this plan" Style="{StaticResource Label}"/>
           <TextBox Text="{Binding Data.PlanText,Mode=OneWay}" IsReadOnly="True" AutomationProperties.Name="Text for this plan" TextWrapping="Wrap" MaxHeight="140" VerticalScrollBarVisibility="Auto"/>
@@ -27,62 +68,34 @@
           <Button Content="{Binding Data.ApprovalLabel}" Command="{Binding Run}" CommandParameter="Authorise" Visibility="{Binding CanApprove,Converter={StaticResource Bool}}" Style="{StaticResource Primary}"/>
           <Button Content="Use as source" Command="{Binding Run}" CommandParameter="UseResult" Visibility="{Binding CanReuse,Converter={StaticResource Bool}}"/>
           <Button Content="Cancel" Command="{Binding Run}" CommandParameter="CancelTask" Visibility="{Binding Generating,Converter={StaticResource Bool}}"/>
-          <Button Content="Dismiss" Command="{Binding Run}" CommandParameter="CancelTask" Visibility="{Binding CanDismiss,Converter={StaticResource Bool}}"/>
         </WrapPanel>
       </StackPanel>
     </Border>
-    <Border Style="{StaticResource Panel}">
-      <StackPanel>
-        <DockPanel>
-          <Button Content="{Binding VoiceLabel}" Command="{Binding Run}" CommandParameter="Record" DockPanel.Dock="Right" AutomationProperties.Name="Dictate instruction"/>
-          <TextBlock Text="What would you like to do?" VerticalAlignment="Center" Style="{StaticResource Label}"/>
-        </DockPanel>
-        <TextBlock Text="{Binding AssistantNotice}" Visibility="{Binding InAssistantSession,Converter={StaticResource Bool}}" Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite"/>
-        <TextBox AutomationProperties.Name="Your instruction" Text="{Binding Prompt,UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="66" MaxHeight="130" MaxLength="1500" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" FontSize="16" IsReadOnly="{Binding Generating}"/>
-        <WrapPanel Visibility="{Binding Preview,Converter={StaticResource If},ConverterParameter=False}">
-          <Button Content="Calculate" Command="{Binding Run}" CommandParameter="CalcExample"/>
-          <Button Content="Try two apps" Command="{Binding Run}" CommandParameter="PlanExample"/>
-          <Button Content="Set a reminder" Command="{Binding Run}" CommandParameter="ReminderExample"/>
-          <Button Content="My routines" Command="{Binding Go}" CommandParameter="Routines"/>
-        </WrapPanel>
-        <WrapPanel Visibility="{Binding CanWrite,Converter={StaticResource Bool}}">
-          <Button Content="Shorten" Command="{Binding Run}" CommandParameter="Suggest"/>
-          <Button Content="Write a reply" Command="{Binding Run}" CommandParameter="Reply"/>
-          <Button Content="Explain" Command="{Binding Run}" CommandParameter="Explain"/>
-          <Button Content="To English" Command="{Binding Run}" CommandParameter="English"/>
-          <Button Content="To Hindi" Command="{Binding Run}" CommandParameter="Hindi"/>
-          <Button Content="To Hinglish" Command="{Binding Run}" CommandParameter="Hinglish"/>
-        </WrapPanel>
-        <DockPanel Margin="0,10,0,0">
-          <Button Content="Use highlight" x:Name="UseHighlight" DockPanel.Dock="Right" IsEnabled="False" Click="KeepHighlight"/>
-          <Button Content="Paste" Command="ApplicationCommands.Paste" CommandTarget="{Binding ElementName=SourceText}" DockPanel.Dock="Right"/>
-          <TextBlock Text="Source text (optional)" VerticalAlignment="Center" Style="{StaticResource Label}"/>
-        </DockPanel>
-        <TextBox x:Name="SourceText" SelectionChanged="HighlightChanged" IsInactiveSelectionHighlightEnabled="True" AutomationProperties.Name="Source text" Text="{Binding ContextText,UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MaxLength="0" MinHeight="78" MaxHeight="155" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" IsReadOnly="{Binding Generating}" AllowDrop="True"/>
-        <Expander Header="Writing style" Margin="0,4,0,10" Foreground="{DynamicResource Ink}" Visibility="{Binding CanWrite,Converter={StaticResource Bool}}">
-          <StackPanel Margin="0,6,0,0">
-            <TextBlock Style="{StaticResource Hint}" Text="Try “Warm, concise, no emojis”. Save it to use it next time, or save an empty style to reset."/>
-            <DockPanel>
-              <Button Content="Save style" DockPanel.Dock="Right" Command="{Binding Run}" CommandParameter="SaveAssistantStyle"/>
-              <TextBox Text="{Binding WritingStyle,UpdateSourceTrigger=PropertyChanged}" IsReadOnly="{Binding Generating}" MaxLength="160" AutomationProperties.Name="Preferred writing style"/>
-            </DockPanel>
-          </StackPanel>
-        </Expander>
-        <WrapPanel>
-          <Button Content="{Binding PrepareLabel}" Command="{Binding Run}" CommandParameter="SendPrompt" Style="{StaticResource Primary}"/>
-          <Button Content="Clear" Command="{Binding Run}" CommandParameter="ClearAssistant"/>
-          <Button Content="Cancel recording" Command="{Binding Run}" CommandParameter="Abort" Visibility="{Binding RecordingInstruction,Converter={StaticResource Bool}}"/>
-        </WrapPanel>
-      </StackPanel>
-    </Border>
-    <StackPanel Visibility="{Binding Preview,Converter={StaticResource If},ConverterParameter=False}">
-      <TextBlock Text="Local commands" Style="{StaticResource Label}"/>
-      <TextBlock Text="Try “Open the calculator and calculate 5 times 100 times 60”, “Notepad kholo phir Calculator kholo” or “Maximize Notepad”. Review each plan before it runs." Style="{StaticResource Hint}"/>
-      <WrapPanel>
-        <Button Content="Open Notepad" Command="{Binding Run}" CommandParameter="OpenExample"/>
-        <Button Content="Save note" Command="{Binding Run}" CommandParameter="NoteExample"/>
-      </WrapPanel>
-      <TextBlock Text="For drafting and translation, install the writing model with backend\tools\InstallAssistant.ps1." Visibility="{Binding CanWrite,Converter={StaticResource If},ConverterParameter=False}" Style="{StaticResource Hint}"/>
-    </StackPanel>
+    <DockPanel LastChildFill="True">
+      <Button DockPanel.Dock="Right" VerticalAlignment="Top" Content="Clear" Margin="0" Padding="10,5" Command="{Binding Run}" CommandParameter="ClearAssistant" Visibility="{Binding HasInput,Converter={StaticResource Bool}}"/>
+      <Expander x:Name="WritingTools" IsExpanded="{Binding ToolsExpanded}" Foreground="{DynamicResource Muted}" VerticalAlignment="Top" Margin="0,4,8,0" Header="{Binding ToolsLabel}">
+        <StackPanel Margin="0,10,0,0">
+          <DockPanel>
+            <Button Content="Use highlight" x:Name="UseHighlight" DockPanel.Dock="Right" IsEnabled="False" Click="KeepHighlight"/>
+            <Button Content="Paste" Command="ApplicationCommands.Paste" CommandTarget="{Binding ElementName=SourceText}" DockPanel.Dock="Right"/>
+            <TextBlock Text="Source text" Style="{StaticResource Label}"/>
+          </DockPanel>
+          <TextBox x:Name="SourceText" Text="{Binding ContextText,UpdateSourceTrigger=PropertyChanged}" SelectionChanged="HighlightChanged" AutomationProperties.Name="Source text" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="74" MaxHeight="155" MaxLength="6000" VerticalScrollBarVisibility="Auto" IsReadOnly="{Binding EditingRequest}"/>
+          <WrapPanel Visibility="{Binding CanWrite,Converter={StaticResource Bool}}">
+            <Button Content="Shorten" Command="{Binding Run}" CommandParameter="Suggest"/>
+            <Button Content="Reply" Command="{Binding Run}" CommandParameter="Reply"/>
+            <Button Content="Explain" Command="{Binding Run}" CommandParameter="Explain"/>
+            <Button Content="To English" Command="{Binding Run}" CommandParameter="English"/>
+            <Button Content="To Hindi" Command="{Binding Run}" CommandParameter="Hindi"/>
+            <Button Content="To Hinglish" Command="{Binding Run}" CommandParameter="Hinglish"/>
+          </WrapPanel>
+          <DockPanel Visibility="{Binding CanWrite,Converter={StaticResource Bool}}">
+            <Button Content="Save style" DockPanel.Dock="Right" Command="{Binding Run}" CommandParameter="SaveAssistantStyle"/>
+            <TextBox Text="{Binding WritingStyle,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Writing style" ToolTip="Preferred writing style" MaxLength="160" IsReadOnly="{Binding EditingRequest}"/>
+          </DockPanel>
+          <TextBlock Text="{Binding WriterLabel}" Style="{StaticResource Hint}"/>
+        </StackPanel>
+      </Expander>
+    </DockPanel>
   </StackPanel>
 </UserControl>

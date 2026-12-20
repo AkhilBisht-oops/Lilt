@@ -12,13 +12,24 @@ public sealed record Calculation(string Keys, decimal Answer)
         + " = " + Answer.ToString("#,0.############################", Invariant);
     const string Hint = "Try “Open Calculator and calculate 5 times 100 times 60”. Use numbers and simple arithmetic only.";
     static readonly Regex Command = new(
-        @"^(?:(?:open|launch|start|run|ओपन) (?:the |my )?(?:calculator|कैलकुलेटर)(?: app)?[.।,:]?\s+(?:(?:and then|and|then|aur|phir|और|फिर)\s+)?|(?:calculator|कैलकुलेटर) (?:kholo|खोलो|open karo)[.।,:]?\s+(?:(?:and|aur|phir|और|फिर)\s+)?)?(?:calculate|compute|work out|solve|कैलकुलेट|गणना करो)(?:\s+|[,:]\s*)(?<body>.+)$",
+        @"^(?:(?:open|launch|start|run|ओपन) (?:the |my )?(?:calculator|कैलकुलेटर)(?: app)?[.।,:]?\s+(?:(?:and then|and|then|aur|phir|और|फिर)\s+)?|(?:calculator|कैलकुलेटर) (?:kholo|खोलो|open karo)[.।,:]?\s+(?:(?:and|aur|phir|और|फिर)\s+)?)?(?:calculate|compute|work out|solve|कैलकुलेट|गणना करो)(?:\s+|[,:]\s*)(?:what is |the result of )?(?<body>.+)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(150));
 
     public static Calculation? FromCommand(string instruction)
     {
         var m = Command.Match(instruction);
         return m.Success ? Parse(m.Groups["body"].Value) : null;
+    }
+
+    // A math question returns the local answer without opening an app.
+    public static Calculation? FromQuestion(string instruction)
+    {
+        var match = Regex.Match(instruction.Trim(),
+            @"^(?:what is|what['’]s|how much is|what does)\s+(.+?)(?:\s+equal)?[?.!।]*$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (!match.Success) return null;
+        try { return Parse(match.Groups[1].Value); }
+        catch (ArgumentException) { return null; }
     }
 
     static string ReadNumber(string word)

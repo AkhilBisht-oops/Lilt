@@ -33,6 +33,18 @@ internal static class CommandParser
     static readonly Regex Reminder = new(@"^(?:remind me in|set a reminder in) (\w+) (minutes?|mins?|hours?)(?: to| for)?[,:]? (.+)$", Flags);
     static readonly Regex Run = new(@"^(?:run routine|start routine|run|चलाओ)\s+(.+)$", Flags);
 
+    // Questions mentioning actions are text only, including quoted commands.
+    // A polite imperative such as “Could you open Calculator?” is still a
+    // request when the complete sentence matches the command grammar.
+    public static bool IsQuestion(string text)
+    {
+        string words = Key(text);
+        return Regex.IsMatch(words,
+            @"^(?:(?:(?:hey |hi )?(?:lilt|लिल्ट)|please|can you|could you|will you|would you)[, ]+)*(?:what|which|when|where|who|whose|why|how|tell me|show me how|describe|explain|define|is|are|was|were|does|do|did|can i|can we|could i|should|would it|kya|kaise|kyu|kyun|kaun|kab|क्या|कैसे|क्यों|कब|कौन)(?:\b|[’'])",
+            Flags, TimeSpan.FromMilliseconds(150)) ||
+            Regex.IsMatch(words, @"(?:^| )(?:kya hai|kaise (?:khole|kholu|kare|karen)|क्या है|कैसे खोलें|कैसे करें)(?: |$)", Flags);
+    }
+
     public static string Key(string text) => Regex.Replace(text.Trim().TrimEnd('!', '.', '।', '?').Trim(), @"\s+", " ");
     static int Amount(string number) => number.ToLowerInvariant() switch
     {

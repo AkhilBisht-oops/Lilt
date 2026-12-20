@@ -99,11 +99,11 @@ static partial class Program
             await host.InitializeAsync(default);
             Check(host.Current.Steps.Contains("Open Paint") && host.Current.Enabled.Contains(Request.Undo), "agent actions visible");
             var arithmetic = await Prepare(CalculatorPrompt);
-            Check(host.Current.VoiceRunnable && host.Current.Conversation.Contains("5 × 100 × 60 = 30,000") &&
+            Check(host.Current.Conversation.Contains("5 × 100 × 60 = 30,000") &&
                 writer.Last == null, "spoken arithmetic routes to Calculator without the writer");
-            var refused = await Run(Request.RunSpoken, arithmetic);
-            Check(refused.Contains("did not match") && host.Current.PendingApprovalId == arithmetic.Id,
-                "no confirmation from a fabricated or missing second take");
+            var refused = await Run(Request.SubmitSpeech, arithmetic.Input);
+            Check(refused.Contains("Check what I heard") && host.Current.PendingApprovalId == arithmetic.Id,
+                "no action from a fabricated recording");
             await Run(Request.CancelTask);
             foreach (var command in new[] { "Calculate five multiplied by one hundred times sixty.",
                 "Could you please open the calculator and calculate 5 x 100 x 60?",
@@ -123,9 +123,14 @@ static partial class Program
             await Block("Calculate 5 * 100 arbitrary text");
             await Block("Run the command.");
             await Prepare("Can you open the calculator?");
-            Check(host.Current.ApprovalLabel == "Open app" && host.Current.VoiceRunnable, "polite command with article");
+            Check(host.Current.ApprovalLabel == "Open app", "polite command with article");
             await Prepare("Open the file explorer.");
-            Check(!host.Current.VoiceRunnable, "other plans still require visible confirmation");
+            Check(host.Current.PendingApprovalId != null, "explicit review leaves the plan pending");
+            var pauses = new SilenceGate();
+            Check(!pauses.EndOfRequest(0, TimeSpan.FromSeconds(3)), "initial silence is never a request");
+            for (int i = 0; i < 4; i++) pauses.EndOfRequest(.1, TimeSpan.FromMilliseconds(3050 + i * 50));
+            Check(!pauses.EndOfRequest(.005, TimeSpan.FromSeconds(4.4)), "short pause preserves the sentence");
+            Check(pauses.EndOfRequest(.005, TimeSpan.FromSeconds(4.6)), "end of request above a low background hum");
             await Run(Request.CancelTask);
             var plan = await Prepare("Please open Notepad, then open Calculator.");
             Check(host.Current.IsPlan && host.Current.Conversation.Contains("2.  Open Calculator") && actions.Done.Count == 0, "review before launch");

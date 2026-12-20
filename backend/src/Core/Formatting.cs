@@ -206,6 +206,22 @@ public sealed class SilenceGate
     private TimeSpan last;
     public bool HeardSpeech => voiceFrames >= 3;
 
+    double peak;
+    // Assistant uses a shorter pause and adapts to a steady background below
+    // the speaker's level. Leave ordinary dictation timing alone.
+    public bool EndOfRequest(double level, TimeSpan elapsed)
+    {
+        peak = Math.Max(level, peak);
+        double threshold = Math.Max(SpeechSignal.Floor, Math.Min(.025, peak * .10));
+        if (level >= threshold)
+        {
+            if (!HeardSpeech && elapsed - last > TimeSpan.FromMilliseconds(350)) voiceFrames = 0;
+            voiceFrames++;
+            last = elapsed;
+        }
+        return HeardSpeech && elapsed - last >= TimeSpan.FromMilliseconds(1350);
+    }
+
     public bool Observe(double level, TimeSpan elapsed, bool detect)
     {
         if (level >= SpeechSignal.Floor)

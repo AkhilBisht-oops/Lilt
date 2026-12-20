@@ -11,13 +11,6 @@ namespace Backend.Tests;
 
 static partial class Program
 {
-    sealed class ApprovalClock : TimeProvider
-    {
-        public long Now;
-        public override long GetTimestamp() => Now;
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-    }
-
     sealed class LocalImport(string path) : IDialogs
     {
         public bool Approve { get; set; }
@@ -143,57 +136,64 @@ static partial class Program
                     // recognition output and the action adapters. No live apps are opened.
                     var scripted = new Fixture();
                     var mockCalculator = new TestCalculator();
-                    var clock = new ApprovalClock();
                     var recorder = new ActionRecorder();
                     var writer = new TestWriter();
                     using var second = new Host(new LocalStore(folder), models, scripted, scripted, scripted, ui,
-                        writer, recorder, new FakeWindows(), mockCalculator, clock);
+                        writer, recorder, new FakeWindows(), mockCalculator);
                     await second.InitializeAsync(default);
                     using var assistant = new Shell(second, new LocalImport(model));
                     assistant.Navigate("Assistant");
-                    async Task Say(string words)
+                    async Task Say(string words, bool pause = false)
                     {
                         scripted.Pending = new();
                         scripted.Pending.SetResult(words);
-                        await assistant.RunAsync("Record");
-                        await assistant.RunAsync("Record");
+                        if (pause) await SpeakOnce(assistant, scripted);
+                        else { await assistant.RunAsync("Talk"); await assistant.RunAsync("Record"); }
                     }
-                    await Say(CalculatorPrompt);
-                    Check(assistant.IsListeningForCommand && mockCalculator.Completed.Count == 0 &&
-                        assistant.Data.Conversation.Contains("30,000"), "spoken preview without an action");
-                    string original = assistant.Prompt;
-                    await Say("Run the command.");
-                    Check(assistant.Prompt == original && mockCalculator.Completed.Single().Answer == 30000 &&
-                        !assistant.CanApprove && writer.Last == null, "separate follow-up runs the reviewed math once");
-                    await Say("Run.");
-                    Check(mockCalculator.Completed.Count == 1 && !assistant.CanApprove, "duplicate follow-up does nothing");
-                    await Say(CalculatorPrompt);
-                    clock.Now += TimeSpan.FromSeconds(91).Ticks;
-                    await Say("Run.");
-                    Check(mockCalculator.Completed.Count == 1 && assistant.CanApprove, "expired voice approval requires manual review");
-                    second.RefreshAvailability();
-                    Check(!assistant.IsListeningForCommand, "expired voice prompt is removed");
+                    await Say(CalculatorPrompt, pause: true);
+                    Check(mockCalculator.Completed.Single().Answer == 30000 && writer.Last == null &&
+                        !assistant.CanApprove && assistant.Data.TaskInfo.Contains("30,000"), "one tap runs a calculation");
+                    var replay = await second.RunAsync(new(Request.SubmitSpeech, assistant.AssistantDraft), default);
+                    Check(replay.Contains("Check what I heard") && mockCalculator.Completed.Count == 1, "recordings cannot be replayed");
+                    await Say("What is five times one hundred times sixty?");
+                    Check(assistant.Data.Conversation.Contains("30,000") && mockCalculator.Completed.Count == 1 &&
+                        writer.Last == null && !assistant.CanApprove, "math question uses no applications");
+                    foreach (var question in new[] { "What is photosynthesis?", "How do I open Calculator?",
+                        "Explain what open Notepad means.", "What happens if I say open Paint?",
+                        "कैलकुलेटर कैसे खोलें?", "Calculator kya hai?", "Do not open Calculator." })
+                    {
+                        await Say(question);
+                        Check(writer.Last?.Instruction == question && assistant.Data.Conversation == writer.Result &&
+                            !assistant.CanApprove && recorder.Done.Count == 0 && mockCalculator.Completed.Count == 1,
+                            "question, negation or model reply cannot execute " + question);
+                    }
                     await Say("Open the calculator.");
-                    Check(assistant.Prompt.StartsWith("Open") && assistant.CanApprove, "fresh command replaces old text");
-                    await Say("Do not run.");
-                    Check(!assistant.CanApprove && recorder.Done.Count == 0, "negative speech is not approval");
-                    await Say("Open Notepad.");
+                    Check(recorder.Done.Single().Effect == AssistantEffect.Calculator && !assistant.CanApprove, "direct app launch");
+                    await Say("Run.");
+                    Check(recorder.Done.Count == 1 && mockCalculator.Completed.Count == 1, "no follow-up or stale command");
+                    await Say("Open Notepad then open Paint.");
+                    Check(recorder.Done.Count == 3 && recorder.Done.Last().Effect == AssistantEffect.Paint, "direct multi-app command");
                     scripted.ReviewSpeech = true;
-                    await Say("Run.");
+                    await Say("Open Notepad.");
                     scripted.ReviewSpeech = false;
-                    Check(recorder.Done.Count == 0, "uncertain result cannot approve");
-                    await Say("Open the Calculator.");
-                    await Say("Run.");
-                    Check(recorder.Done.Single().Effect == AssistantEffect.Calculator, "spoken launch works");
+                    Check(recorder.Done.Count == 3 && !assistant.CanApprove, "uncertain result cannot act");
                     await Say("Save note call Mira.");
-                    await Say("Run.");
-                    Check(recorder.Done.Count == 1 && assistant.CanApprove, "writing a file still requires explicit dialog consent");
-                    await assistant.RunAsync("ClearAssistant");
-                    await Say("Write a greeting.");
-                    Check(!assistant.CanApprove && writer.Last == null, "free speech remains a draft until submitted");
-                    await assistant.RunAsync("SendPrompt");
-                    await Say("Run.");
-                    Check(recorder.Done.Count == 1 && assistant.Data.ApprovalLabel == "Copy result", "a writing response never becomes a command");
+                    Check(recorder.Done.Count == 3 && assistant.CanApprove, "file writing still requires review");
+                    await Say("Open Paint and then save a note.");
+                    Check(recorder.Done.Count == 3, "never execute part of an incomplete plan");
+                    await Say("Open Calculator then delete everything.");
+                    Check(recorder.Done.Count == 3, "unsupported command cannot execute a prefix");
+                    await assistant.RunAsync("Talk");
+                    await assistant.RunAsync("Talk");
+                    Check(!assistant.RecordingInstruction && recorder.Done.Count == 3, "second tap cancels capture");
+                    assistant.Prompt = "Open Settings";
+                    await assistant.RunAsync("Ask");
+                    Check(recorder.Done.Last().Effect == AssistantEffect.Settings && !assistant.CanApprove, "typed command matches voice");
+                    await Say("Calculator kholo.");
+                    Check(recorder.Done.Count == 5 && recorder.Done.Last().Effect == AssistantEffect.Calculator, "Hinglish launch");
+                    await assistant.RunAsync("Talk");
+                    assistant.Navigate("Home");
+                    Check(!assistant.Live.Active && recorder.Done.Count == 5, "leaving Assistant cancels capture");
                 }
                 catch (Exception ex) { error = ex; }
                 finally { window.Close(); }

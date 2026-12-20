@@ -2,11 +2,11 @@
 
 **Status on 19 December 2026** · Team B's preview is in [frontend/](../../frontend/). Team A should add the production host, contracts and services in [backend/](../../backend/). No production services are connected yet. Shared handoff documents stay in `docs/integration/` at the repository root.
 
-## Spoken commands and approvals · 20 December 2026
+## Single-request Assistant · 20 December 2026
 
-The production shell captures the current input and approval ID at **Speak**. On completion it uses `PrepareSpoken(AssistantInput)` to preview a supported command. A separate “Run” take uses `RunSpoken(AssistantApproval)` only when `PendingCommand` and `VoiceRunnable` are both true and the preview has stayed the same. The host checks the recording, phrase, proposal, age and permitted steps again. Keep the on-screen approval available for manual review. The simulated preview retains its previous behavior.
+The production shell sends one microphone request through `SubmitSpeech(AssistantInput)` after a pause. The Windows host checks the current recording, transcript, destination and review status. Typed requests use `AskAssistant(AssistantInput)`. Questions produce an answer without an approval ID. An allowlisted local plan runs only if every step qualifies and the source field is empty. Plans requiring a file, site or clipboard operation still use the existing review dialog. The explicit routine review entry point retains `SendPrompt`. The standalone preview simulates interactions.
 
-`Calculate` accepts a bounded arithmetic expression as its parameter. Display the normalized expression and expected result in the preview. Show verification or failure from `TaskInfo` after execution. A local answer in a preview does not mean Calculator has run.
+The primary controls in `AssistantView.xaml` are one microphone and a request field with an Enter shortcut. The second tap cancels. Source text, writing shortcuts and style controls are in **Writing tools**. Show a new Calculator result as verified only when the display check succeeds.
 
 ## Integrated routines · 20 December 2026
 
@@ -14,7 +14,7 @@ The integrated Windows host accepts `SaveRoutine(Routine)`, `TestRoutine(Routine
 
 ## Integrated Assistant · 20 December 2026
 
-On `team-a/backend`, the Windows host supports `SendPrompt(AssistantInput)`, `SaveAssistantStyle(string)`, `CancelTask` and `Authorise(AssistantApproval)`. The approval includes the proposal ID and the exact instruction, user-supplied text and style. The host checks both and consumes the proposal once. `WriterAvailable` enables model shortcuts. Local app and note requests are available independently. In the production shell, a completed `AssistantPrompt` take can prepare a command automatically. Drafting still requires a separate submission. The preview remains simulated and accepts the original string payloads. The subsequent routines integration is described above. See [installation and limits](../../backend/README.md#offline-assistant).
+On `team-a/backend`, the Windows host supports `SendPrompt(AssistantInput)`, `SaveAssistantStyle(string)`, `CancelTask` and `Authorise(AssistantApproval)`. The approval includes the proposal ID and the exact instruction, user-supplied text and style. The host checks both and consumes the proposal once. `WriterAvailable` enables model shortcuts. Local app and note requests are available independently. In the production shell, a completed `AssistantPrompt` take submits the command or question automatically. The preview remains simulated and accepts the original string payloads. The subsequent routines integration is described above. See [installation and limits](../../backend/README.md#offline-assistant).
 
 ## Quick review
 
