@@ -98,6 +98,35 @@ static partial class Program
             }
             await host.InitializeAsync(default);
             Check(host.Current.Steps.Contains("Open Paint") && host.Current.Enabled.Contains(Request.Undo), "agent actions visible");
+            var arithmetic = await Prepare(CalculatorPrompt);
+            Check(host.Current.VoiceRunnable && host.Current.Conversation.Contains("5 × 100 × 60 = 30,000") &&
+                writer.Last == null, "spoken arithmetic routes to Calculator without the writer");
+            var refused = await Run(Request.RunSpoken, arithmetic);
+            Check(refused.Contains("did not match") && host.Current.PendingApprovalId == arithmetic.Id,
+                "no confirmation from a fabricated or missing second take");
+            await Run(Request.CancelTask);
+            foreach (var command in new[] { "Calculate five multiplied by one hundred times sixty.",
+                "Could you please open the calculator and calculate 5 x 100 x 60?",
+                "Calculate ५ गुना १०० गुना ६०।", "Open Calculator then calculate 5*100*60" })
+            {
+                await Prepare(command);
+                Check(host.Current.Conversation.Contains("5 × 100 × 60 = 30,000"), "equivalent calculator phrase");
+            }
+            await Prepare("Calculate 1.25 plus 7 minus 3.");
+            Check(host.Current.Conversation.Contains("= 5.25"), "decimal arithmetic");
+            await Prepare("Calculate 100 divided by 2.");
+            Check(host.Current.Conversation.Contains("= 50"), "division");
+            await Block("Calculate 1 / 0");
+            await Block("Calculate 1+2 and delete files");
+            await Block("Calculate 2 plus 3 times 5");
+            await Block("Calculate 999999999999999 times 999999999999999");
+            await Block("Calculate 5 * 100 arbitrary text");
+            await Block("Run the command.");
+            await Prepare("Can you open the calculator?");
+            Check(host.Current.ApprovalLabel == "Open app" && host.Current.VoiceRunnable, "polite command with article");
+            await Prepare("Open the file explorer.");
+            Check(!host.Current.VoiceRunnable, "other plans still require visible confirmation");
+            await Run(Request.CancelTask);
             var plan = await Prepare("Please open Notepad, then open Calculator.");
             Check(host.Current.IsPlan && host.Current.Conversation.Contains("2.  Open Calculator") && actions.Done.Count == 0, "review before launch");
             await Reject<InvalidOperationException>(() => Run(Request.Authorise, plan with { Input = plan.Input with { Source = "changed" } }),

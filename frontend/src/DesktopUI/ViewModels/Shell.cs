@@ -79,7 +79,7 @@ public sealed class Shell : Observable, IDisposable
     {
         get => selected; set
         {
-            if (value != null && Set(ref selected, value)) { Query = ""; App = "All apps"; Date = 0; Message = ""; Editing = false; Changed(""); }
+            if (value != null && Set(ref selected, value)) { voiceTurn = null; Query = ""; App = "All apps"; Date = 0; Message = ""; Editing = false; Changed(""); }
         }
     }
     public string Title => Selected.Title;
@@ -112,6 +112,7 @@ public sealed class Shell : Observable, IDisposable
         get => writingStyle;
         set { if (Set(ref writingStyle, value ?? "")) InputChanged(); }
     }
+    public bool IsListeningForCommand => Data.VoiceRunnable && CanApprove;
     public bool InAssistantSession => Live.Target == CaptureTarget.AssistantPrompt && (Live.Active || Live.Notice.Length != 0);
     public bool RecordingInstruction => Live.Target == CaptureTarget.AssistantPrompt && Live.Active;
     public string AssistantNotice => Live.Active ? Live.Label : Live.Notice;
@@ -128,6 +129,7 @@ public sealed class Shell : Observable, IDisposable
     public bool HasAnswer => Data.Conversation.Length > 0;
     public bool CanDismiss => HasTask && !Generating;
     public bool CanApprove => Data.PendingApprovalId != null && !Generating;
+    public string PrepareLabel => CanApprove && Data.PendingCommand ? Data.ApprovalLabel : "Prepare response";
     public bool WritingOnly => !Data.RunningPlan;
     public bool Generating => Data.TaskPercent != null && (!Preview || Title == "Assistant");
     public string WriterLabel => Preview ? "Simulated response" : Data.WriterAvailable ? "Qwen3  ·  On this PC" : "Local commands only";
@@ -166,9 +168,10 @@ public sealed class Shell : Observable, IDisposable
         get => routineChoice;
         set { if (Set(ref routineChoice, value)) CommandManager.InvalidateRequerySuggested(); }
     }
-    public bool HasParameter => Preview || ActionChoice is "Wait" or "Save note" or "Set reminder" or "Maximize" or "Minimize" or "Restore" or "Open website";
+    public bool HasParameter => Preview || ActionChoice is "Calculate" or "Wait" or "Save note" or "Set reminder" or "Maximize" or "Minimize" or "Restore" or "Open website";
     public string ParameterHint => ActionChoice switch
     {
+        "Calculate" => "Enter a calculation such as 5 × 100 × 60. Lilt uses a new Calculator window.",
         "Wait" => "Enter a delay in seconds, from 1 to 30.",
         "Set reminder" => "Enter minutes and a message, such as “15 Take a break”. Keep Lilt running for alerts.",
         "Maximize" or "Minimize" or "Restore" => "Type Notepad, Paint or Calculator. Only one matching window can be controlled.",
@@ -235,14 +238,58 @@ public sealed class Shell : Observable, IDisposable
         if (NoHistory && Title == "History") Query = "";
         Changed(""); CommandManager.InvalidateRequerySuggested();
     });
+    // A new recording is a separate turn. Only an exact follow-up can
+    // operate on the action that was on screen when Speak was pressed.
+    sealed record VoiceTurn(AssistantInput Input, string? Approval);
+    VoiceTurn? voiceTurn;
+    Session? spokenResult;
+
+    async Task FinishTurnAsync()
+    {
+        if (Busy || spokenResult == null) return;
+        var spoken = spokenResult;
+        var turn = voiceTurn;
+        spokenResult = null;
+        voiceTurn = null;
+        if (disposed || turn == null || Title != "Assistant" || Live != spoken ||
+            turn.Input != AssistantDraft || turn.Approval != Data.PendingApprovalId) return;
+        if (AssistantInput.IsRun(spoken.Text))
+        {
+            if (!Data.PendingCommand || turn.Approval == null)
+            {
+                Message = "There is no pending app action. Say the full command first.";
+                return;
+            }
+            if (Data.VoiceRunnable)
+                await Dispatch(Request.RunSpoken, new AssistantApproval(turn.Approval, turn.Input));
+            else if (spoken.Notice.Length == 0)
+                await RunAsync("Authorise");
+            else Message = "Check the action and use the on-screen approval button.";
+            return;
+        }
+        Prompt = spoken.Text.Trim();
+        if (spoken.Notice.Length != 0)
+        {
+            Message = "Check the transcript before preparing the action.";
+            return;
+        }
+        await Dispatch(Request.PrepareSpoken, AssistantDraft);
+    }
+
     void Receive(Session value) => Post(() =>
     {
         var previous = Live; Live = value; Changed(nameof(Live)); Changed(nameof(Level));
         if (value.Target != previous.Target || value.Text != previous.Text) Changed(nameof(SampleText));
         if (value.Target == CaptureTarget.AssistantPrompt && value.Phase == Phase.Completed && previous.Phase != Phase.Completed)
         {
-            Prompt = (Prompt + " " + value.Text).Trim();
-            Changed(nameof(Prompt));
+            if (Preview || !Data.Enabled.Contains(Request.PrepareSpoken))
+                Prompt = (Prompt + " " + value.Text).Trim();
+            else if (voiceTurn != null)
+            {
+                spokenResult = value;
+                // Silence detection can finish a take without a Stop button click.
+                if (!Busy) ui.InvokeAsync(FinishTurnAsync);
+            }
         }
         if (previous.Phase != Live.Phase || previous.Paused != Live.Paused)
         {
@@ -304,14 +351,24 @@ public sealed class Shell : Observable, IDisposable
         if (key == "Abort") { operation?.Cancel(); if (Live.Active || Live.NeedsReview) await Dispatch(Request.Cancel); return; }
         if (key == "Record")
         {
-            if (Live.Recording) await Dispatch(Request.Stop);
-            else if (Live.NeedsReview) await Dispatch(Request.Review);
-            else await Dispatch(Request.Start, Title switch
+            if (Live.Recording)
             {
-                "Setup" => CaptureTarget.SetupSample,
-                "Assistant" => CaptureTarget.AssistantPrompt,
-                _ => CaptureTarget.External
-            });
+                await Dispatch(Request.Stop);
+                await FinishTurnAsync();
+            }
+            else if (Live.NeedsReview) await Dispatch(Request.Review);
+            else
+            {
+                spokenResult = null;
+                voiceTurn = Title == "Assistant" && !Preview ? new(AssistantDraft, Data.PendingApprovalId) : null;
+                await Dispatch(Request.Start, Title switch
+                {
+                    "Setup" => CaptureTarget.SetupSample,
+                    "Assistant" => CaptureTarget.AssistantPrompt,
+                    _ => CaptureTarget.External
+                });
+                await FinishTurnAsync();
+            }
             return;
         }
         if (key is "Back" or "Next")
@@ -337,6 +394,7 @@ public sealed class Shell : Observable, IDisposable
             "Hindi" => AssistantInput.ToHindi,
             "English" => AssistantInput.ToEnglish,
             "Hinglish" => AssistantInput.ToHinglish,
+            "CalcExample" => "Open the calculator and calculate 5 times 100 times 60",
             "PlanExample" => "Open Notepad then open Calculator",
             "ReminderExample" => "Remind me in 15 minutes to take a break",
             "OpenExample" => "Open Notepad",
@@ -401,6 +459,7 @@ public sealed class Shell : Observable, IDisposable
                 payload = Options.Model; break;
             case Request.TestInput: payload = Options.Microphone; break;
             case Request.SendPrompt:
+                if (CanApprove && Data.PendingCommand) { await RunAsync("Authorise"); return; }
                 if (string.IsNullOrWhiteSpace(Prompt)) { Message = "Enter a value first."; return; }
                 payload = Preview ? Prompt : AssistantDraft;
                 break;

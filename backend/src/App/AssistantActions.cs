@@ -80,6 +80,26 @@ public sealed partial class Host
     readonly IAssistantService writer;
     readonly IAssistantActions actions;
     Proposal? proposal;
+    string? heardFor;
+    readonly TimeProvider clock;
+    long preparedAt;
+    bool VoiceRunnable => (proposal?.Effect is AssistantEffect.Notepad or AssistantEffect.Calculator or AssistantEffect.Paint
+        || pendingPlan is { Steps.Length: <= 3 } plan && plan.Steps.All(op => op.Step.Name is
+            CommandParser.Calculate or "Open Calculator" or "Open Notepad" or "Open Paint"))
+        && clock.GetElapsedTime(preparedAt) <= TimeSpan.FromSeconds(90);
+
+    async Task<string> RunSpokenAsync(AssistantApproval approval, CancellationToken token)
+    {
+        var armed = heardFor;
+        heardFor = null;
+        if (armed == null || armed != approval.Id || Current.PendingApprovalId != approval.Id ||
+            !VoiceRunnable ||
+            Activity is not { Target: CaptureTarget.AssistantPrompt, Phase: Phase.Completed } ||
+            !dictation.UneditedAssistantSpeech || !AssistantInput.IsRun(Activity.Text))
+            return "Voice approval did not match a recent preview. Review it and use the on-screen button.";
+        dictation.ForgetAssistantInput();
+        return pendingPlan != null ? await RunPlanAsync(approval, token) : Approve(approval, token);
+    }
     string response = "", taskDetail = "";
     CancellationTokenSource? drafting;
     static readonly Regex Note = new(
@@ -111,6 +131,7 @@ public sealed partial class Host
     void ResetAssistant()
     {
         if (executing != null) { executing.Cancel(); return; }
+        heardFor = null;
         pendingPlan = null;
         planVisible = false;
         planText = "";
@@ -124,6 +145,7 @@ public sealed partial class Host
     {
         if (string.IsNullOrWhiteSpace(text) || text.Length > 8192 || text.Contains('\0'))
             return AssistantError("No usable result. Try a shorter instruction.");
+        preparedAt = clock.GetTimestamp();
         proposal = new(Guid.NewGuid().ToString("N"), input, effect, text);
         response = text;
         taskDetail = effect switch
@@ -146,7 +168,7 @@ public sealed partial class Host
         return message;
     }
 
-    async Task<string> SubmitAsync(AssistantInput input, CancellationToken token)
+    async Task<string> SubmitAsync(AssistantInput input, CancellationToken token, bool spoken = false)
     {
         ResetAssistant();
         if (string.IsNullOrWhiteSpace(input.Instruction) || input.Instruction.Length > 1500 ||
@@ -154,6 +176,7 @@ public sealed partial class Host
             input.Instruction.Contains('\0') || input.Source.Contains('\0') || input.Style.Contains('\0'))
             return AssistantError("Use up to 1,500 characters for the instruction, 6,000 for source text and 160 for style.");
         string instruction = input.Instruction.Trim();
+        if (AssistantInput.IsRun(instruction)) return AssistantError("No pending action. Speak or type the command first.");
         try
         {
             var commands = CommandParser.Parse(instruction, profile.Routines);
@@ -164,6 +187,8 @@ public sealed partial class Host
                     if (!string.IsNullOrWhiteSpace(input.Source)) return AssistantError("Clear the source text before requesting an app launch.");
                     return Prepare(input, LaunchEffect(one.Name), one.Name);
                 }
+                if (spoken && CommandParser.IsWriting(commands[0].Name))
+                    return "Instruction ready. Select Prepare response to generate your draft.";
                 return await PreparePlanAsync(input, commands, token);
             }
         }
@@ -183,6 +208,8 @@ public sealed partial class Host
         }
         if (string.IsNullOrWhiteSpace(input.Source) && LocalWriter.Language(instruction) != "")
             return AssistantError("Paste or type the text you want to translate in Source text.");
+        if (spoken)
+            return "No app action recognized. Edit the command or choose Prepare response for a written draft.";
         if (!writer.Available)
             return AssistantError("Install the local writing model with InstallAssistant.ps1. App and note commands still work.");
         using var op = CancellationTokenSource.CreateLinkedTokenSource(token);

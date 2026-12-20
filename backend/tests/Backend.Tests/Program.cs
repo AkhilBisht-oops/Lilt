@@ -340,6 +340,12 @@ static partial class Program
         var folder = Directory.CreateTempSubdirectory("LiltTest-").FullName;
         try
         {
+            if (args is ["--calculator-voice", var profile, var clips])
+            {
+                await VerifyCalculatorSpeech(folder, profile, clips);
+                return;
+            }
+            if (args is ["--calculator-live"]) { await VerifyLiveCalculator(folder); return; }
             Simple(); await Lifecycle(); await Integrity(folder); await Persistence(folder);
             await MicrophoneTests(folder);
             await RecognitionTests();

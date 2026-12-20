@@ -33,9 +33,12 @@ public sealed partial class Host : IPresentationHost, IDisposable
 
     public Host(ILocalStore store, Models models, IAudioDeviceService devices, ISpeechService speech,
         ITextInsertion insertion, SynchronizationContext context, IAssistantService? assistant = null,
-        IAssistantActions? assistantActions = null, IWindowControl? windowControl = null)
+        IAssistantActions? assistantActions = null, IWindowControl? windowControl = null, ICalculator? calculatorService = null,
+        TimeProvider? timeProvider = null)
     {
         windows = windowControl ?? new WindowControl();
+        calculator = calculatorService ?? new WindowsCalculator(windows);
+        clock = timeProvider ?? TimeProvider.System;
         writer = assistant ?? new LocalWriter(models.ProfileRoot);
         actions = assistantActions ?? new WindowsAssistantActions(models.ProfileRoot);
         this.store = store; this.models = models; this.devices = devices; this.insertion = insertion; ui = context;
@@ -79,7 +82,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
         var trimmed = profile.Prune(DateTime.Now);
         if (trimmed.History.Length != profile.History.Length) Save(trimmed);
         var old = inputs; RefreshDevices();
-        if (!old.SequenceEqual(inputs) || Current.WriterAvailable != writer.Available) Refresh();
+        if (!old.SequenceEqual(inputs) || Current.WriterAvailable != writer.Available || Current.VoiceRunnable != VoiceRunnable) Refresh();
     }
     Snapshot Snapshot()
     {
@@ -99,6 +102,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
             Request.AddEntry,Request.RemoveEntry,Request.ClearHistory,Request.RemoveHistory,Request.Copy,Request.ClearLocal,
             Request.ImportEntries,Request.ExportEntries,Request.ExportHistory,Request.PermissionSettings,
             Request.SendPrompt, Request.CancelTask, Request.Authorise, Request.SaveAssistantStyle,
+            Request.PrepareSpoken, Request.RunSpoken,
             Request.SaveRoutine, Request.TestRoutine, Request.RemoveRoutine, Request.Undo, Request.ClearActivity, Request.DismissReminder};
         if (WindowsSpeech.Compiled) enabled.UnionWith([Request.Start, Request.Stop, Request.TestInput, Request.ImportModel, Request.Download]);
         if (WindowsSpeech.Compiled && engine != null && (s.Language is "Hinglish" or Models.Roman) && installed.Contains(s.Model))
@@ -113,6 +117,8 @@ public sealed partial class Host : IPresentationHost, IDisposable
             AssistantStyle = profile.AssistantStyle,
             WriterAvailable = writer.Available,
             PendingApprovalId = pendingPlan?.Id ?? proposal?.Id,
+            VoiceRunnable = VoiceRunnable,
+            PendingCommand = pendingPlan != null || proposal != null && proposal.Effect != AssistantEffect.Copy,
             Routines = profile.Routines.Select(r => r.Trigger).ToArray(),
             Steps = CommandParser.Steps.ToArray(),
             RoutineLog = string.Join("\n", activityLog.Reverse()),
@@ -376,6 +382,10 @@ public sealed partial class Host : IPresentationHost, IDisposable
         {
             case Request.SendPrompt:
                 return await SubmitAsync((AssistantInput)p!, token);
+            case Request.PrepareSpoken:
+                return await SubmitAsync((AssistantInput)p!, token, spoken: true);
+            case Request.RunSpoken:
+                return await RunSpokenAsync((AssistantApproval)p!, token);
             case Request.Authorise:
                 return pendingPlan != null ? await RunPlanAsync((AssistantApproval)p!, token) : Approve((AssistantApproval)p!, token);
             case Request.TestRoutine or Request.SaveRoutine or Request.RemoveRoutine or Request.DismissReminder or Request.ClearActivity:
@@ -392,6 +402,9 @@ public sealed partial class Host : IPresentationHost, IDisposable
                 if (paused) return "Resume dictation first.";
                 writer.Release();
                 var target = p switch { CaptureTarget.SetupSample => Destination.Setup, CaptureTarget.AssistantPrompt => Destination.Assistant, _ => Destination.External };
+                // Only a separate Assistant take, started while this proposal exists,
+                // may approve it. Regular dictation and model outputs cannot approve.
+                heardFor = target == Destination.Assistant && VoiceRunnable ? Current.PendingApprovalId : null;
                 // A start button in our own window has no external target. Use review and explicit copy.
                 await dictation.StartAsync(Configuration(), target, null, token);
                 return Activity.Notice;

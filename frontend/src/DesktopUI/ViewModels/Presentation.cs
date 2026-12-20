@@ -18,10 +18,13 @@ public record Product(string Name, string Platform)
 }
 public enum Phase { Idle, Initialising, Listening, SpeechDetected, Processing, Inserting, Completed, Cancelled, Error, MicrophoneUnavailable, ModelUnavailable, AwaitingConfirmation }
 public enum CaptureTarget { External, SetupSample, AssistantPrompt }
-public enum Request { Start, Stop, Cancel, Review, Confirm, Pause, TestInput, Apply, Download, ImportModel, AddEntry, RemoveEntry, ClearHistory, RemoveHistory, ImportEntries, ExportEntries, ExportHistory, ClearLocal, Copy, Finish, OpenGuide, Update, SignIn, Register, Subscription, SignOut, Activate, Devices, SendPrompt, Authorise, CancelTask, SaveRoutine, TestRoutine, Undo, PermissionSettings, SaveAssistantStyle, RemoveRoutine, ClearActivity, DismissReminder }
+public enum Request { Start, Stop, Cancel, Review, Confirm, Pause, TestInput, Apply, Download, ImportModel, AddEntry, RemoveEntry, ClearHistory, RemoveHistory, ImportEntries, ExportEntries, ExportHistory, ClearLocal, Copy, Finish, OpenGuide, Update, SignIn, Register, Subscription, SignOut, Activate, Devices, SendPrompt, Authorise, CancelTask, SaveRoutine, TestRoutine, Undo, PermissionSettings, SaveAssistantStyle, RemoveRoutine, ClearActivity, DismissReminder, PrepareSpoken, RunSpoken }
 public record ActionRequest(Request Kind, object? Payload = null);
 public sealed record AssistantInput(string Instruction, string Source, string Style)
 {
+    public static bool IsRun(string text) => text.Trim().TrimEnd('.', '!', '।').Trim().ToLowerInvariant() is
+        "run" or "run it" or "run this" or "run the command" or "run this command" or "run the plan" or "run the calculation"
+        or "run command" or "run karo" or "रन" or "रन करो" or "चलाओ" or "chalao";
     public const string ToHindi = "Translate the source text into Hindi in Devanagari. Return only the translation.";
     public const string ToEnglish = "Translate the source text into English. Return only the translation.";
     public const string ToHinglish = "Rewrite this in natural conversational Hinglish using Latin letters only.";
@@ -82,6 +85,8 @@ public record Snapshot(Preferences Options, string User, string Version, string 
     public string Permissions { get; init; } = "";
     public bool WriterAvailable { get; init; }
     public string AssistantStyle { get; init; } = "";
+    public bool VoiceRunnable { get; init; }
+    public bool PendingCommand { get; init; }
     public string ApprovalLabel { get; init; } = "Approve action";
     public string? PendingApprovalId { get; init; }
     public int? TaskPercent { get; init; }

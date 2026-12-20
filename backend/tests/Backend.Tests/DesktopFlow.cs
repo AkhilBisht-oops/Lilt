@@ -11,6 +11,13 @@ namespace Backend.Tests;
 
 static partial class Program
 {
+    sealed class ApprovalClock : TimeProvider
+    {
+        public long Now;
+        public override long GetTimestamp() => Now;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+    }
+
     sealed class LocalImport(string path) : IDialogs
     {
         public bool Approve { get; set; }
@@ -131,6 +138,62 @@ static partial class Program
                     Check(vm.CanUndoWindow, "undo available in routines");
                     await vm.RunAsync("Undo");
                     Check(!vm.CanUndoWindow && vm.Data.History.Count == 0, "undo clears token and keeps history private");
+
+                    // Use the real Windows host and verified fixture model, substituting only
+                    // recognition output and the action adapters. No live apps are opened.
+                    var scripted = new Fixture();
+                    var mockCalculator = new TestCalculator();
+                    var clock = new ApprovalClock();
+                    var recorder = new ActionRecorder();
+                    var writer = new TestWriter();
+                    using var second = new Host(new LocalStore(folder), models, scripted, scripted, scripted, ui,
+                        writer, recorder, new FakeWindows(), mockCalculator, clock);
+                    await second.InitializeAsync(default);
+                    using var assistant = new Shell(second, new LocalImport(model));
+                    assistant.Navigate("Assistant");
+                    async Task Say(string words)
+                    {
+                        scripted.Pending = new();
+                        scripted.Pending.SetResult(words);
+                        await assistant.RunAsync("Record");
+                        await assistant.RunAsync("Record");
+                    }
+                    await Say(CalculatorPrompt);
+                    Check(assistant.IsListeningForCommand && mockCalculator.Completed.Count == 0 &&
+                        assistant.Data.Conversation.Contains("30,000"), "spoken preview without an action");
+                    string original = assistant.Prompt;
+                    await Say("Run the command.");
+                    Check(assistant.Prompt == original && mockCalculator.Completed.Single().Answer == 30000 &&
+                        !assistant.CanApprove && writer.Last == null, "separate follow-up runs the reviewed math once");
+                    await Say("Run.");
+                    Check(mockCalculator.Completed.Count == 1 && !assistant.CanApprove, "duplicate follow-up does nothing");
+                    await Say(CalculatorPrompt);
+                    clock.Now += TimeSpan.FromSeconds(91).Ticks;
+                    await Say("Run.");
+                    Check(mockCalculator.Completed.Count == 1 && assistant.CanApprove, "expired voice approval requires manual review");
+                    second.RefreshAvailability();
+                    Check(!assistant.IsListeningForCommand, "expired voice prompt is removed");
+                    await Say("Open the calculator.");
+                    Check(assistant.Prompt.StartsWith("Open") && assistant.CanApprove, "fresh command replaces old text");
+                    await Say("Do not run.");
+                    Check(!assistant.CanApprove && recorder.Done.Count == 0, "negative speech is not approval");
+                    await Say("Open Notepad.");
+                    scripted.ReviewSpeech = true;
+                    await Say("Run.");
+                    scripted.ReviewSpeech = false;
+                    Check(recorder.Done.Count == 0, "uncertain result cannot approve");
+                    await Say("Open the Calculator.");
+                    await Say("Run.");
+                    Check(recorder.Done.Single().Effect == AssistantEffect.Calculator, "spoken launch works");
+                    await Say("Save note call Mira.");
+                    await Say("Run.");
+                    Check(recorder.Done.Count == 1 && assistant.CanApprove, "writing a file still requires explicit dialog consent");
+                    await assistant.RunAsync("ClearAssistant");
+                    await Say("Write a greeting.");
+                    Check(!assistant.CanApprove && writer.Last == null, "free speech remains a draft until submitted");
+                    await assistant.RunAsync("SendPrompt");
+                    await Say("Run.");
+                    Check(recorder.Done.Count == 1 && assistant.Data.ApprovalLabel == "Copy result", "a writing response never becomes a command");
                 }
                 catch (Exception ex) { error = ex; }
                 finally { window.Close(); }

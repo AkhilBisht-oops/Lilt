@@ -51,6 +51,13 @@ The first verified Qwen3 run changed the timing of a Hindi message. Translation 
 - The speech trial used two Windows synthetic English voices saying five phrases in English, Hinglish and Hinglish (Roman) modes. The 30 previews matched the expected action order without running the plans. The phrases were “Open Notepad then open Calculator”, “Run work mode”, “Maximize Notepad”, “Open Paint and Calculator” and “Remind me in ten minutes to take a break”. To repeat, pass `--agent-voice <profile> <directory>` to Backend.Tests with raw mono 16 kHz signed little-endian PCM files named `0-0.pcm` through `1-4.pcm` in voice and phrase order. These are English commands. Evaluate real bilingual speech separately.
 - The production WPF integration test uses simulated dialog decisions and intercepted effects. Verify interactive launches, real app windows, assistive technology, multilingual speakers and reminder timing before release. Arbitrary folder search and unattended browser operations remain outside this build.
 
+## Calculator and spoken approval · 20 December 2026
+
+- The old parser handled app launches but had no calculation step. The Assistant also appended a second recording to the instruction. That edit discarded the pending action. The production shell now previews supported spoken commands on completion and treats a separate approval as its own turn.
+- A one-use approval is valid for 90 seconds for up to three steps limited to calculations and opening Calculator, Paint or Notepad. Other actions retain the confirmation dialog. The host checks the original and formatted recognition result, the pending ID and exact input. The writing model cannot dispatch an action.
+- The opt-in `Backend.Tests --calculator-live` check opened a new Windows Calculator, entered the operation and verified 30,000 on its display. This check opens a real app. The normal test suite uses isolated adapters.
+- The separate `--calculator-voice <profile> <directory>` check passed all 12 pairs across the English, Hinglish and Roman Hinglish settings with two synthetic English voices. It exercises Tara and the production Assistant commands with an intercepted Calculator. Use mono 16 kHz signed little-endian PCM files named `0-0.pcm` through `1-2.pcm`. The first index selects the voice. The second selects “Open the calculator and calculate 5 multiply by 100 multiply by 60”, “Run” or “Run the command”, in order. Physical microphones and native mixed-language phrasing still need user testing.
+
 ## Next acceptance work
 
 1. Run two physical microphone tests with English, Hindi and mixed speech. Measure short-phrase latency, check silence in noisy rooms and confirm device disconnect recovery. Check both mixed-script and Roman settings with Tara.

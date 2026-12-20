@@ -1,4 +1,11 @@
 # Team B progress
+
+## Assistant command previews · 20 December 2026
+
+- Updated `AssistantView.xaml`, `Presentation.cs` and `Shell.cs`. A recognized spoken command now shows a preview and approval instructions. A separate recording of “Run” can approve the displayed command. Editing the input clears approval. A new instruction replaces the previous recording.
+- Added a Calculator example and parameter hint. The preview shows the arithmetic and local answer. The completion message reports whether Windows Calculator displayed that result.
+- Checked 117 offscreen UI cases. The integrated shell tests also cover two separate recordings, cancellation by editing, duplicate approvals, unrecognized speech and the confirmation dialog for saving a note.
+
 ## Routines and app control · 20 December 2026
 
 - Connected the production Routines screen, including an optional two-step starter, saved voice triggers, parameter hints, an ordered editor, testing, removal, review, progress, cancellation, reminders, session activity and window undo. Assistant shows the proposed steps and text before approval. A reminder banner appears in the main window.

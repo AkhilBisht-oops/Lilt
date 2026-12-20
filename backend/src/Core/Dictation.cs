@@ -21,6 +21,7 @@ public sealed class Dictation : IDictationService, IDisposable
     long sequence;
     bool disposed;
     public State Current { get; private set; } = new();
+    public bool UneditedAssistantSpeech { get; private set; }
     public event Action<State>? Changed;
 
     public Dictation(IAudioDeviceService audio, ISpeechService speech, ISpeechModelService models,
@@ -53,6 +54,7 @@ public sealed class Dictation : IDictationService, IDisposable
         ObjectDisposedException.ThrowIf(disposed, this);
         if (active != null || pending != null) return;
         target = destination;
+        UneditedAssistantSpeech = false;
         if (string.IsNullOrEmpty(settings.Input)) { Fail(Stage.NoInput, "Choose an available microphone in Audio."); return; }
         var op = active = new CancellationTokenSource();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(op.Token, token);
@@ -163,6 +165,10 @@ public sealed class Dictation : IDictationService, IDisposable
             else
             {
                 Release();
+                // Never turn a dictionary substitution or a cleaned-up negative into consent.
+                static string Spoken(string s) => s.Trim().TrimEnd('.', '!', '।').TrimEnd();
+                UneditedAssistantSpeech = target == Destination.Assistant && reviewReason.Length == 0 &&
+                    Spoken(raw).Equals(Spoken(text), StringComparison.OrdinalIgnoreCase);
                 Publish(Stage.Completed, reviewReason, text);
             }
         }

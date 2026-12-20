@@ -9,6 +9,7 @@ namespace Voice.App;
 internal static class CommandParser
 {
     public const int Limit = 8;
+    public const string Calculate = "Calculate";
     public const string Site = "Open website", Wait = "Wait", Remind = "Set reminder",
         OpenNote = "Open new note in Notepad", Note = "Save note", Copy = "Copy source", Email = "Draft email", Shorten = "Shorten text",
         Explain = "Explain text", Max = "Maximize", Min = "Minimize", Restore = "Restore";
@@ -16,14 +17,14 @@ internal static class CommandParser
     public static readonly string[] Steps =
     [
         "Open Notepad", "Open Calculator", "Open Paint", "Open File Explorer", "Open Settings",
-        Max, Min, Restore, Wait, Note, OpenNote, Remind, Copy, Site, Shorten, Explain, Email
+        Calculate, Max, Min, Restore, Wait, Note, OpenNote, Remind, Copy, Site, Shorten, Explain, Email
     ];
     const RegexOptions Flags = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
     static readonly Regex Split = new(
         @"(?:\s*[,.;।]?\s+(?:and\s+then|then|and|aur\s+phir|phir|fir|aur|और\s+फिर|फिर|और)\s*[,.:]?\s+|\s*;\s*|[.।,]\s+(?=(?:open|launch|start|maximi[sz]e|minimi[sz]e|restore|wait|save|remind)\b))",
         Flags, TimeSpan.FromMilliseconds(150));
     static readonly Regex Action = new(
-        @"^(?:please\s+)?(?:(?<verb>open|launch|start|खोलो|minimi[sz]e|maximi[sz]e|restore)\s+(?<app>.+?)|(?<app>.+?)\s+(?<verb>kholo|खोलो|open karo|minimi[sz]e karo|maximi[sz]e karo|restore karo))$",
+        @"^(?:please\s+)?(?:(?<verb>open|launch|start|खोलो|ओपन|minimi[sz]e|maximi[sz]e|restore)\s+(?<app>.+?)|(?<app>.+?)\s+(?<verb>kholo|khol do|खोलो|खोल दो|open karo|open kar do|ओपन करो|minimi[sz]e karo|maximi[sz]e karo|restore karo))$",
         Flags, TimeSpan.FromMilliseconds(150));
     static readonly Regex WriteNote = new(
         @"^(?:please )?(?:open|launch) (?:notepad|note pad)(?:,\s*|\s+)(?:and then |and |then )?(?:type|write)(?:\s+|[:.,]\s*)(?<body>.+)$",
@@ -40,10 +41,10 @@ internal static class CommandParser
         "fifteen" => 15, "twenty" => 20, "thirty" => 30, "sixty" => 60,
         _ => int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n <= 1440 ? n : 0
     };
-    static string? App(string value) => value.ToLowerInvariant() switch
+    static string? App(string value) => Regex.Replace(value.ToLowerInvariant(), @"^(?:the |my )|(?: app| application| for me| please)$", "") switch
     {
         "notepad" or "note pad" or "नोटपैड" or "नोटपेड" => "Notepad",
-        "calculator" or "कैलकुलेटर" => "Calculator",
+        "calculator" or "कैलकुलेटर" or "कैल्कुलेटर" => "Calculator",
         "paint" or "पेंट" or "ms paint" => "Paint",
         "file explorer" or "explorer" => "File Explorer",
         "settings" or "windows settings" => "Settings",
@@ -62,6 +63,9 @@ internal static class CommandParser
             throw new ArgumentException("Choose a listed step and use up to 1,000 characters on one line.");
         switch (step.Name)
         {
+            case Calculate:
+                value = Calculation.Parse(value).Keys;
+                break;
             case Wait:
                 int seconds = Amount(value);
                 if (seconds is < 1 or > 30) throw new ArgumentException("Wait needs 1 to 30 seconds.");
@@ -112,22 +116,26 @@ internal static class CommandParser
 
     public static StepDraft[]? Parse(string instruction, Routine[] routines)
     {
-        var write = WriteNote.Match(instruction.Trim());
+        var normalized = Regex.Replace(instruction.Trim(),
+            @"^(?:(?:(?:hey |hi )?(?:lilt|लिल्ट)|please|can you|could you|would you|will you|i want you to)[, ]+)+", "", Flags);
+        if (Calculation.FromCommand(Key(normalized)) is Calculation math)
+            return [new(Calculate, math.Keys)];
+        var write = WriteNote.Match(normalized);
         if (write.Success)
         {
             string literal = write.Groups["body"].Value.Trim();
             if (Regex.IsMatch(literal, @"^(?:this|the source|the result|it)[.!।]?$", Flags)) literal = "";
             return ValidateAll([new(Note, literal), new(OpenNote, "")]);
         }
-        string text = Key(instruction);
-        text = Regex.Replace(text, @"^(?:lilt|लिल्ट)[, ]+", "", Flags);
+        string text = Key(normalized);
         var run = Run.Match(text);
         if (run.Success)
         {
             var saved = routines.FirstOrDefault(r => ("Run " + r.Trigger).Equals(text, StringComparison.OrdinalIgnoreCase))
                 ?? routines.FirstOrDefault(r => r.Trigger.Equals(run.Groups[1].Value, StringComparison.OrdinalIgnoreCase));
-            if (saved == null) throw new ArgumentException("Unknown routine. Check the trigger under Routines.");
-            return ValidateAll(saved.Steps);
+            if (saved != null) return ValidateAll(saved.Steps);
+            if (App(run.Groups[1].Value) is string builtin) return [new("Open " + builtin, "")];
+            throw new ArgumentException("Unknown routine. Check the trigger under Routines.");
         }
         // Free text after a note or reminder is data, including any conjunctions.
         if (Regex.IsMatch(text, @"^save (?:a )?note (?:and |then |and then )open it in notepad$", Flags))
@@ -178,7 +186,7 @@ internal static class CommandParser
             };
             if (step == null)
             {
-                if (steps.Count > 0 || Regex.IsMatch(part, @"^(?:please )?(?:open|launch|close|shutdown|shut down|restart|uninstall|minimi[sz]e|maximi[sz]e|restore|wait|remind me|set a reminder)\b", Flags))
+                if (steps.Count > 0 || Regex.IsMatch(part, @"^(?:please )?(?:calculate|compute|open|launch|close|shutdown|shut down|restart|uninstall|minimi[sz]e|maximi[sz]e|restore|wait|remind me|set a reminder)\b", Flags))
                     throw new ArgumentException("That sequence contains an unsupported step. Review the examples in Routines.");
                 return null;
             }

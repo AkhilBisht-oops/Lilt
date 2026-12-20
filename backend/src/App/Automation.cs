@@ -10,6 +10,7 @@ public sealed partial class Host
     sealed record Plan(string Id, AssistantInput Input, Operation[] Steps, string Text, string Preview);
     sealed record RestorePoint(string Id, AppWindow Target, string Before, string After);
     readonly IWindowControl windows;
+    readonly ICalculator calculator;
     readonly Queue<string> activityLog = new();
     Plan? pendingPlan;
     RestorePoint? undo;
@@ -38,6 +39,7 @@ public sealed partial class Host
 
     static string Describe(StepDraft step) => step.Name switch
     {
+        Calculate => "Open Calculator and enter " + Calculation.Parse(step.Parameter).Display,
         CommandParser.Wait => $"Wait {step.Parameter} seconds",
         CommandParser.Note => step.Parameter.Length == 0 ? "Save text as a new note" : "Save a new note · " + step.Parameter,
         CommandParser.Copy => "Replace the Windows clipboard with the reviewed text",
@@ -172,7 +174,10 @@ public sealed partial class Host
                 "\n     " + Path.Combine(actions.NotesDirectory, op.Id + ".txt") : "")));
         planVisible = true;
         planText = needsSource ? text : "";
-        taskDetail = "Review every step before running. Stopping leaves completed actions in place.";
+        taskDetail = steps is [{ Name: Calculate }]
+            ? "Check the numbers below. Lilt will open a new Calculator window and verify the result."
+            : "Review every step before running. Stopping leaves completed actions in place.";
+        preparedAt = clock.GetTimestamp();
         pendingPlan = new(Guid.NewGuid().ToString("N"), input, planned.ToArray(), text, response);
         Refresh();
         return "";
@@ -246,6 +251,7 @@ public sealed partial class Host
                 ct.ThrowIfCancellationRequested();
                 if (IsControl(current)) await ApplyWindowAsync(op, opened, ct);
                 else if (current == CommandParser.Wait) await Task.Delay(TimeSpan.FromSeconds(int.Parse(step.Parameter)), ct);
+                else if (current == Calculate) await calculator.ShowAsync(Calculation.Parse(step.Parameter), ct);
                 else if (current == Remind)
                 {
                     string[] parts = step.Parameter.Split(' ', 2);
@@ -272,7 +278,14 @@ public sealed partial class Host
                 completed++;
                 Log("Completed · " + current);
             }
-            taskDetail = $"Finished all {completed} steps.";
+            taskDetail = plan.Steps is [{ Step.Name: Calculate } math]
+                ? "Verified in Windows Calculator · " + Calculation.Parse(math.Step.Parameter).Display
+                : $"Finished all {completed} steps.";
+        }
+        catch (CalculatorFailure error)
+        {
+            taskDetail = error.Message;
+            Log("Could not verify · Calculator");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

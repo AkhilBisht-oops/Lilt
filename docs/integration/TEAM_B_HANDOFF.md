@@ -2,13 +2,19 @@
 
 **Status on 19 December 2026** · Team B's preview is in [frontend/](../../frontend/). Team A should add the production host, contracts and services in [backend/](../../backend/). No production services are connected yet. Shared handoff documents stay in `docs/integration/` at the repository root.
 
+## Spoken commands and approvals · 20 December 2026
+
+The production shell captures the current input and approval ID at **Speak**. On completion it uses `PrepareSpoken(AssistantInput)` to preview a supported command. A separate “Run” take uses `RunSpoken(AssistantApproval)` only when `PendingCommand` and `VoiceRunnable` are both true and the preview has stayed the same. The host checks the recording, phrase, proposal, age and permitted steps again. Keep the on-screen approval available for manual review. The simulated preview retains its previous behavior.
+
+`Calculate` accepts a bounded arithmetic expression as its parameter. Display the normalized expression and expected result in the preview. Show verification or failure from `TaskInfo` after execution. A local answer in a preview does not mean Calculator has run.
+
 ## Integrated routines · 20 December 2026
 
-The integrated Windows host accepts `SaveRoutine(Routine)`, `TestRoutine(Routine|string)`, `RemoveRoutine(string)`, `DismissReminder(string)`, `ClearActivity` and `Undo(string)`. Undo takes the current one-use ID. A dry run returns `DryRun` without an approval. **Review in Assistant** submits the named command through the same `SendPrompt` path as a spoken instruction. Display the complete step list in `Conversation` and show `PlanText` separately. No action begins until the matching approval is consumed. `TaskPercent`, `RunningPlan` and `TaskInfo` cover progress and cancellation. See [permissions and examples](../../backend/README.md#voice-commands-and-personal-routines).
+The integrated Windows host accepts `SaveRoutine(Routine)`, `TestRoutine(Routine|string)`, `RemoveRoutine(string)`, `DismissReminder(string)`, `ClearActivity` and `Undo(string)`. Undo takes the current one-use ID. A dry run returns `DryRun` without an approval. **Review in Assistant** submits the named command through `SendPrompt`. Display the complete step list in `Conversation` and show `PlanText` separately. No action begins until the matching approval is consumed. `TaskPercent`, `RunningPlan` and `TaskInfo` cover progress and cancellation. See [permissions and examples](../../backend/README.md#voice-commands-and-personal-routines).
 
 ## Integrated Assistant · 20 December 2026
 
-On `team-a/backend`, the Windows host supports `SendPrompt(AssistantInput)`, `SaveAssistantStyle(string)`, `CancelTask` and `Authorise(AssistantApproval)`. The approval includes the proposal ID and the exact instruction, user-supplied text and style. The host checks both and consumes the proposal once. `WriterAvailable` enables model shortcuts. Local app and note requests are available independently. `AssistantPrompt` fills only the instruction field and requires a separate submission. The preview remains simulated and accepts the original string payloads. The subsequent routines integration is described above. See [installation and limits](../../backend/README.md#offline-assistant).
+On `team-a/backend`, the Windows host supports `SendPrompt(AssistantInput)`, `SaveAssistantStyle(string)`, `CancelTask` and `Authorise(AssistantApproval)`. The approval includes the proposal ID and the exact instruction, user-supplied text and style. The host checks both and consumes the proposal once. `WriterAvailable` enables model shortcuts. Local app and note requests are available independently. In the production shell, a completed `AssistantPrompt` take can prepare a command automatically. Drafting still requires a separate submission. The preview remains simulated and accepts the original string payloads. The subsequent routines integration is described above. See [installation and limits](../../backend/README.md#offline-assistant).
 
 ## Quick review
 
