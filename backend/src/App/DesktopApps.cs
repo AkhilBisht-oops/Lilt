@@ -26,6 +26,8 @@ internal static class DesktopApps
         new("Videos", ["videos folder"]),
         new("YouTube", ["you tube", "यूट्यूब"]),
         new("GitHub", ["git hub"]),
+        new("LinkedIn", ["linked in", "linked-in", "linked in profile", "linkedin profile", "linkedin profiles",
+            "linkedin people", "लिंक्डइन", "लिंक्ड इन", "लिंकडिन", "लिंक्डइन प्रोफाइल"]),
         new("Wikipedia", ["wiki", "विकिपीडिया"]),
         new("Google Maps", ["maps", "गूगल मैप्स"]),
         new("Google", ["गूगल"]),

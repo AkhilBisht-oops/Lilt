@@ -20,15 +20,20 @@ static partial class Program
             new LocalWriter(root), effects, new FakeWindows(), new TestCalculator());
         Task<string> Ask(string words) => host.RunAsync(new(Request.AskAssistant, new AssistantInput(words, "", "")), default);
         int pass = 0;
-        foreach (string request in new[] { "Set me up for drawing a picture and taking notes",
-            "Choose the right tools for arithmetic and note taking", "Prepare my workspace for making presentation slides" })
+        var goals = new (string Request, string[] Tools)[]
+        {
+            ("Set me up for drawing a picture and taking notes", ["Paint", "Notepad"]),
+            ("Choose the right tools for arithmetic and note taking", ["Calculator", "Notepad"]),
+            ("Prepare my workspace for making presentation slides", ["PowerPoint"]),
+            ("Open something so I can sketch a logo", ["Paint"]),
+            ("I need somewhere to work on a spreadsheet", ["Excel"])
+        };
+        foreach (var (request, tools) in goals)
         {
             await Ask(request);
             var plan = host.Current.Conversation;
             Console.WriteLine($"{request} => {plan} {host.Current.TaskInfo}");
-            if (host.Current.PendingApprovalId != null && (request.Contains("drawing")
-                ? plan.Contains("Paint") && plan.Contains("Notepad") : request.Contains("arithmetic")
-                ? plan.Contains("Calculator") && plan.Contains("Notepad") : plan.Contains("PowerPoint"))) pass++;
+            if (host.Current.PendingApprovalId != null && tools.All(tool => plan.Contains(tool))) pass++;
             Check(effects.Done.Count == 0, "planner waits for review");
             await host.RunAsync(new(Request.CancelTask), default);
         }
@@ -49,8 +54,8 @@ static partial class Program
             (host.Current.Conversation.Contains("प्रोजेक्ट") || host.Current.Conversation.Contains("परियोजना")) &&
             (host.Current.Conversation.Contains("Sam") || host.Current.Conversation.Contains("सैम")),
             "translation retains the project and recipient");
-        Console.WriteLine($"Verified {pass}/3 workspace goals.");
-        Check(pass == 3, "real local goal selection");
+        Console.WriteLine($"Verified {pass}/{goals.Length} workspace goals.");
+        Check(pass == goals.Length, "real local goal selection");
     }
 
     sealed class WorkspaceWriter : IAssistantService, IWorkspacePlanner
@@ -186,6 +191,69 @@ static partial class Program
         effects.Done.Clear();
         await Ask("Search YouTube for my clipboard");
         Check(effects.Done.Count == 0, "no clipboard lookup by reference");
+        const string people = "https://www.linkedin.com/search/results/people/?keywords=";
+        foreach (var (command, expectedTarget, name) in new[] {
+            ("Open Chrome search LinkedIn profile and search आशा वर्मा।", "LinkedIn via Chrome", "आशा वर्मा"),
+            ("Open Google Chrome and search Linked In profile and search for Mira Das", "LinkedIn via Chrome", "Mira Das"),
+            ("Open Edge then go to LinkedIn and look up Alex Chen", "LinkedIn via Edge", "Alex Chen"),
+            ("Find Mira Das on LinkedIn", "LinkedIn", "Mira Das"),
+            ("Find Priya Sharma’s LinkedIn profile", "LinkedIn", "Priya Sharma"),
+            ("Search LinkedIn for R&D #1 in Firefox", "LinkedIn via Firefox", "R&D #1"),
+            ("Chrome kholo aur LinkedIn par मीरा सिंह search karo", "LinkedIn via Chrome", "मीरा सिंह"),
+            ("क्रोम खोलो और लिंक्डइन पर आरव कुमार सर्च करो।", "LinkedIn via Chrome", "आरव कुमार"),
+            ("Chrome mein LinkedIn pe आरव कुमार search karo", "LinkedIn via Chrome", "आरव कुमार"),
+            ("क्रोम में लिंक्डइन पर आरव कुमार सर्च करो", "LinkedIn via Chrome", "आरव कुमार"),
+            ("Find the profile of Maya Iyer on LinkedIn", "LinkedIn", "Maya Iyer"),
+            ("Open Brave search LinkedIn profile of Alex Chen", "LinkedIn via Brave", "Alex Chen")
+        })
+        {
+            effects.Done.Clear();
+            await host.RunAsync(new(Request.SendPrompt, new AssistantInput(command, "", "")), default);
+            Check(effects.Done.Count == 0 && host.Current.PendingApprovalId != null &&
+                host.Current.Conversation.Contains(expectedTarget + " · " + people + Uri.EscapeDataString(name)),
+                "route " + command + " -> " + host.Current.TaskInfo + " " + host.Current.Conversation);
+            await host.RunAsync(new(Request.CancelTask), default);
+            await Ask(command);
+            Check(effects.Done.Count == 1 && effects.Done[0].Effect == AssistantEffect.WebSearch &&
+                effects.Done[0].Text == people + Uri.EscapeDataString(name) && host.Current.PendingApprovalId == null &&
+                !host.Current.RoutineLog.Contains(name), "one exact LinkedIn search for " + command);
+        }
+        effects.Done.Clear();
+        await Ask("Open Chrome search LinkedIn profile");
+        Check(effects.Done.Count == 0 && host.Current.TaskInfo.Contains("Who should"), "ask for missing person");
+        await Ask("Search for Alex Chen");
+        Check(effects.Done.Count == 1 && effects.Done[0].Text == people + "Alex%20Chen", "answer clarification");
+        await Ask("Now search there for Mira");
+        Check(effects.Done.Count == 2 && effects.Done[1].Text == people + "Mira", "use only the latest search words");
+        await Ask("Search there for Alex and message him");
+        Check(effects.Done.Count == 2, "do not include an unsupported action in a search");
+        await Ask("Search LinkedIn for Alex");
+        await Ask("Search for a different topic");
+        Check(effects.Done.Count == 3, "an unrelated search does not reuse a hidden destination");
+        await Ask("Search LinkedIn for Mira");
+        effects.Done.Clear();
+        await host.RunAsync(new(Request.CancelTask), default);
+        await Ask("Search there for another person");
+        Check(effects.Done.Count == 0, "clearing forgets the destination");
+        effects.Done.Clear();
+        await Ask("Open Chrome search YouTube for art and music then open Paint");
+        Check(effects.Done.Count == 2 && effects.Done[0].Text.EndsWith("art%20and%20music") &&
+            effects.Done[1].Effect == AssistantEffect.Paint, "connector-free search and more apps");
+        effects.Done.Clear();
+        foreach (var words in new[] { "Open Chrome search LinkedIn profile and search my clipboard",
+            "Open Chrome search LinkedIn profile and search Alex then delete files",
+            "Open Chrome search LinkedIn profile and search Alex then open unknownApp",
+            "Find Alex on LinkedIn and send a connection request",
+            "Open Chrome search LinkedIn profile and search GitHub for Alex" })
+        {
+            await Ask(words);
+            Check(effects.Done.Count == 0 && host.Current.PendingApprovalId == null, "no partial search for " + words);
+        }
+        writer.Results.Enqueue("A search explanation");
+        await Ask("How do I find a person on LinkedIn?");
+        writer.Results.Enqueue("A guide for mobile");
+        await Ask("What about on my phone?");
+        Check(effects.Done.Count == 0 && writer.Inputs.Last().Source == "A search explanation", "question follow-up reads the answer only");
         Console.WriteLine("Verified follow-ups, chained writing, review, workspace proposals, folders and service searches.");
     }
 }

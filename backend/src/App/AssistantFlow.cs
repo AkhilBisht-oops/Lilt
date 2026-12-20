@@ -27,6 +27,8 @@ internal sealed record AssistantFlow(string Initial, string[] Revisions, Calcula
     static readonly Regex Transform = Pattern(@"^(?:(?:make|turn|convert|rewrite|rephrase|translate|summarize|summarise|shorten|expand|simplify|explain|improve|polish|format|condense|change) " +
         Reference + @"(?: .+)?|give me (?:another|a shorter|a simpler|a longer|a more formal) (?:one|version|example)|" +
         @"(?:add|give me) (?:more detail|an example|more examples)|continue|go on|what does that mean|" +
+        @"(?:what|how) about .+|(?:why|how) (?:is|does|did|would|can|will) (?:it|that|this|they|those)(?: .+)?|" +
+        @"(?:tell me more|elaborate|go deeper|give an example)(?: (?:about|on|of) (?:it|that|this))?|" +
         @"(?:isko|ise|इसे) .{1,80} (?:karo|kar do|करो|कर दो))$");
     static readonly Regex Translate = Pattern(@"^translate " + Reference + @" (?:to|into|in) (Hindi|English|Hinglish)$");
     static readonly Regex Write = Pattern(@"^(?:compose|draft|prepare|generate|create|write|give me|make|summari[sz]e|rewrite|translate|list|plan|brainstorm|suggest|design|outline|produce|build) .+");
@@ -62,7 +64,7 @@ internal sealed record AssistantFlow(string Initial, string[] Revisions, Calcula
         bool edit = Transform.IsMatch(words);
         // Questions remain text-only, including requests to explain commands.
         if (question && !edit) return null;
-        if (question && !Regex.IsMatch(words, @"^(?:explain (?:it|that|the result|your answer)|what does that mean)$", Flags)) return null;
+        // A follow-up question can read the last reply but never select a destination.
         if (question) return new("", [Revision(words)], null, Output.Answer);
         if (Destination(words) is Output send) return new("", [], null, send);
         if (UnsafeContinuation.IsMatch(words)) return null;

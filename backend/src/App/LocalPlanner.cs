@@ -35,7 +35,7 @@ public sealed partial class Host
     ];
 
     static readonly Regex WorkspaceGoal = new(
-        @"^(?:(?:set|setting) (?:me|us) up (?:for|to)|(?:get|make) (?:me|us) ready (?:for|to)|(?:set up|prepare|organize|arrange) (?:my |a |the )?(?:workspace|desktop|apps|tools|work space) (?:for|to)|(?:open|choose|pick|launch|start) (?:the |some |my )?(?:best |right |useful )?(?:tools|apps|programs|applications) (?:i need |needed )?(?:for|to)|i need (?:some |the )?(?:tools|apps) (?:for|to)|workspace for|(?:mera )?workspace (?:banao|set karo) (?:for )?)(?:\s+)(?<goal>.+)$",
+        @"^(?:(?:set|setting) (?:me|us) up (?:for|to)|(?:get|make) (?:me|us) ready (?:for|to)|(?:set up|prepare|organize|arrange) (?:my |a |the )?(?:workspace|desktop|apps|tools|work space) (?:for|to)|(?:open|choose|pick|launch|start) (?:the |some |my )?(?:best |right |useful )?(?:tools|apps|programs|applications) (?:i need |needed )?(?:for|to)|i need (?:some |the )?(?:tools|apps) (?:for|to)|(?:i need|give me|find me|open|launch|bring up|pull up|get me) (?:somewhere|something|a place|an app|a tool|a program|a workspace|whatever i need) (?:for|to|so i can|that can)|(?:help me )?(?:get|find|choose|suggest|recommend) (?:me )?(?:an? |the |some )?(?:right |best )?(?:apps?|tools?|programs?) (?:for|to)|workspace for|(?:mera )?workspace (?:banao|set karo) (?:for )?)(?:\s+)(?<goal>.+)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
     async Task<string> SuggestWorkspaceAsync(AssistantInput input, string goal, CancellationToken token)

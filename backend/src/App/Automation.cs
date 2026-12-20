@@ -366,7 +366,10 @@ public sealed partial class Host
                 }
                 else if (BrowserSearch.IsSearch(only.Name))
                 {
-                    taskDetail = $"Requested a search in {only.Name[7..]} for “{only.Parameter}”.";
+                    RememberDestination(only.Name[7..]);
+                    taskDetail = only.Name.StartsWith("Search LinkedIn", StringComparison.Ordinal)
+                        ? $"Requested LinkedIn people results for “{only.Parameter}”. Choose the matching profile in your browser."
+                        : $"Requested a search in {only.Name[7..]} for “{only.Parameter}”.";
                     response = "";
                 }
                 else if (only.Name.StartsWith("Open ", StringComparison.Ordinal))

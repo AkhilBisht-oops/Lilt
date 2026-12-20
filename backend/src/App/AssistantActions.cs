@@ -165,9 +165,14 @@ public sealed partial class Host
         return "Check names, times and meaning before replacing the Windows clipboard.";
     }
 
+    // A follow-up can reuse the selected destination, never the prior search terms.
+    (string Target, DateTimeOffset Until, bool Clarifying)? searchContext;
+    void RememberDestination(string target, bool clarifying = false) =>
+        searchContext = (target, DateTimeOffset.UtcNow.AddMinutes(5), clarifying);
+
     void ResetAssistant(bool keepReply = false)
     {
-        if (!keepReply) lastReply = null;
+        if (!keepReply) { lastReply = null; searchContext = null; }
         if (executing != null) { executing.Cancel(); return; }
         pendingPlan = null;
         planVisible = false;
@@ -236,6 +241,7 @@ public sealed partial class Host
 
     async Task<string> SubmitAsync(AssistantInput input, CancellationToken token, bool direct = false)
     {
+        var destination = direct && input.Source.Length == 0 ? searchContext : null;
         var previous = direct && lastReply is { } reply && reply.Expires > DateTimeOffset.UtcNow ? reply.Text : "";
         ResetAssistant();
         if (string.IsNullOrWhiteSpace(input.Instruction) || input.Instruction.Length > 1500 ||
@@ -249,10 +255,13 @@ public sealed partial class Host
             return Answer(math.Display);
         try
         {
+            if (destination is { } current && current.Until > DateTimeOffset.UtcNow && !question &&
+                BrowserSearch.Continue(CommandParser.Key(CommandParser.Normalize(instruction)), current.Target, current.Clarifying) is StepDraft next)
+                return await PreparePlanAsync(input, CommandParser.ValidateAll([next], transient: true), token, runNow: true);
             if (direct && input.Source.Length == 0 && !question &&
                 WorkspaceGoal.Match(CommandParser.Key(CommandParser.Normalize(instruction))) is { Success: true } goal)
                 return await SuggestWorkspaceAsync(input, goal.Groups["goal"].Value, token);
-            if (direct && AssistantFlow.Read(instruction, question) is { } flow &&
+            if (direct && (!question || previous.Length > 0) && AssistantFlow.Read(instruction, question) is { } flow &&
                 (input.Source.Length == 0 || (flow is { Initial.Length: 0, Math: null } &&
                     flow.Target != AssistantFlow.Output.Answer)))
                 return await RunFlowAsync(input, flow, input.Source.Length > 0 ? input.Source : previous, token);
@@ -272,6 +281,11 @@ public sealed partial class Host
                 }
                 return await PreparePlanAsync(input, commands, token);
             }
+        }
+        catch (BrowserSearch.NeedQuery missing) when (direct && input.Source.Length == 0)
+        {
+            RememberDestination(missing.Destination, clarifying: true);
+            return AssistantError(missing.Message);
         }
         catch (ArgumentException ex) { return AssistantError(ex.Message); }
         if (!question && string.IsNullOrWhiteSpace(input.Source) && Regex.IsMatch(instruction,

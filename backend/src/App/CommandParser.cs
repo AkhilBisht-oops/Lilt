@@ -26,12 +26,12 @@ internal static class CommandParser
         Flags, TimeSpan.FromMilliseconds(150));
     static readonly Regex Ordered = new(@"(?:\b(?:then|phir|fir|फिर)\b|[;।.]\s+)", Flags, TimeSpan.FromMilliseconds(100));
     static readonly Regex NewAction = new(
-        @"^(?:please )?(?:open|launch|start|search|look up|calculate|compute|solve|work out|wait|pause|remind|set a reminder|maximi[sz]e|minimi[sz]e|restore|write|type|save|copy|send|close|shutdown|shut down|delete|remove|run|install|uninstall|restart|खोलो|ओपन|सर्च)\b",
+        @"^(?:please )?(?:open|launch|start|search|look up|look for|find|go to|calculate|compute|solve|work out|wait|pause|remind|set a reminder|maximi[sz]e|minimi[sz]e|restore|write|type|save|copy|send|message|connect|follow|invite|contact|email|forward|share|post|upload|download|call|close|shutdown|shut down|delete|remove|run|install|uninstall|restart|खोलो|ओपन|सर्च)\b",
         Flags, TimeSpan.FromMilliseconds(100));
     public static bool RequiresOrder(string instruction) => Ordered.IsMatch(instruction);
 
     static readonly Regex Action = new(
-        @"^(?:please\s+)?(?:(?<verb>(?:a[,.:]? )?open(?: up)?|launch|start|bring up|pull up|खोलो|खोल दो|ओपन करो|ओपन|minimi[sz]e|maximi[sz]e|restore)\s+(?<app>.+?)|(?<app>.+?)\s+(?<verb>kholo|khol do|khol dena|खोलो|खोल दो|open karo|open kar do|ओपन करो|ओपन कर दो|minimi[sz]e karo|maximi[sz]e karo|restore karo))$",
+        @"^(?:please\s+)?(?:(?<verb>(?:a[,.:]? )?open(?: up)?|launch|start|bring up|pull up|go to|visit|खोलो|खोल दो|ओपन करो|ओपन|minimi[sz]e|maximi[sz]e|restore)\s+(?<app>.+?)|(?<app>.+?)\s+(?<verb>kholo|khol do|khol dena|खोलो|खोल दो|open karo|open kar do|ओपन करो|ओपन कर दो|minimi[sz]e karo|maximi[sz]e karo|restore karo))$",
         Flags, TimeSpan.FromMilliseconds(150));
     static readonly Regex WriteNote = new(
         @"^(?<opening>.+?)(?:,\s*|\s+)(?:(?:and then|and|then|aur phir|aur|phir|और फिर|और|फिर)[, ]+)?(?:type|write(?: down)?|likho|likh do|लिखो|लिख दो|टाइप करो)(?:\s+|[:.,]\s*)(?<body>.+)$",
@@ -207,6 +207,9 @@ internal static class CommandParser
         yield return text[start..].Trim();
     }
 
+    internal static bool SingleSearch(string query) =>
+        !Clauses("search " + query).Skip(1).Any();
+
     static Calculation? MathStep(string part, bool afterCalculator)
     {
         if (afterCalculator && Regex.IsMatch(part,
@@ -240,7 +243,7 @@ internal static class CommandParser
             text = Regex.Replace(text, @"\s+(?:at the same time|together|simultaneously|all at once)$", "", Flags);
             text = Regex.Replace(text, @"^(open|start|launch) (?:both|all of|simultaneously) ", "$1 ", Flags);
         }
-        var parts = Clauses(text).ToArray();
+        var parts = Clauses(text).SelectMany(BrowserSearch.Separate).ToArray();
         // In Hindi the verb often applies to the whole list, e.g. “notebook
         // aur paint kholo”. Require every preceding item to be a known app.
         if (parts.Length > 1 && parts[..^1].All(p => App(p) != null) &&
@@ -251,9 +254,9 @@ internal static class CommandParser
                 .Append(new("Open " + App(last.Groups["app"].Value), "")).ToArray());
         var steps = new List<StepDraft>();
         string? previousApp = null;
-        foreach (var raw in parts)
+        for (int index = 0; index < parts.Length; index++)
         {
-            string part = raw.Trim().TrimEnd('.', '।', '!', ',', '?');
+            string part = parts[index].Trim().TrimEnd('.', '।', '!', ',', '?');
             var prior = steps.LastOrDefault();
             bool afterOpen = prior?.Name.StartsWith("Open ", StringComparison.Ordinal) == true;
             if (TryNotepadText(part, out string words) ||
@@ -264,7 +267,16 @@ internal static class CommandParser
                 else { steps.Add(new(Note, words)); steps.Add(new(OpenNote, "")); }
                 continue;
             }
-            if (BrowserSearch.Read(part, previousApp) is StepDraft search)
+            // A request can name a browser, then a site, then a query.
+            // Resolve the complete target before scheduling any browser launch.
+            string? scope = null;
+            if (index + 1 < parts.Length && BrowserSearch.IsQuery(parts[index + 1]) &&
+                BrowserSearch.Scope(part) is string site)
+            {
+                scope = site;
+                part = parts[++index];
+            }
+            if (BrowserSearch.Read(part, previousApp, scope) is StepDraft search)
             {
                 if (prior?.Name == "Open " + BrowserSearch.Handler(search.Name[7..])) steps.RemoveAt(steps.Count - 1);
                 steps.Add(search);

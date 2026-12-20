@@ -244,6 +244,14 @@ static partial class Program
                     Check(recorder.Done.Count == 21 && recorder.Done.Last().Effect == AssistantEffect.Explorer, "file explorer sequence");
                     recorder.Done.Clear();
                     writer.Last = null;
+                    await Say("Open Chrome search LinkedIn profile and search आशा वर्मा।", pause: true);
+                    Check(recorder.Done.Count == 1 && recorder.Done[0].Effect == AssistantEffect.WebSearch &&
+                        recorder.Done[0].Text == "https://www.linkedin.com/search/results/people/?keywords=" + Uri.EscapeDataString("आशा वर्मा") &&
+                        writer.Last == null && !assistant.CanApprove, "mixed-script LinkedIn request, one browser action");
+                    await Say("Now search there for Priya Singh.");
+                    Check(recorder.Done.Count == 2 && recorder.Done[1].Text.EndsWith("people/?keywords=Priya%20Singh"),
+                        "voice follow-up keeps the site");
+                    recorder.Done.Clear();
                     await Say(ChromeSearch, pause: true);
                     Check(recorder.Done.Single().Effect == AssistantEffect.WebSearch &&
                         recorder.Done[0].Text == "https://www.google.com/search?q=ChatGPT" &&
