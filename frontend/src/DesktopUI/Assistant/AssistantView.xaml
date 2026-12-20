@@ -12,15 +12,19 @@
       </Border>
       <TextBlock Text="Assistant" Style="{StaticResource Heading}"/>
     </DockPanel>
-    <TextBlock Text="Speak or type an instruction. To work on a passage, paste it into Source text below." Style="{StaticResource Hint}" Margin="0,0,0,16"/>
+    <TextBlock Text="Speak or type an instruction. Join actions with “then”, or say “Run” followed by a saved routine name." Style="{StaticResource Hint}" Margin="0,0,0,16"/>
     <Border x:Name="PreviewCard" IsVisibleChanged="ShowPreview" Style="{StaticResource Panel}" Visibility="{Binding HasTask,Converter={StaticResource Bool}}" BorderBrush="{DynamicResource Accent}">
       <StackPanel>
         <TextBlock Text="{Binding Data.TaskInfo}" AutomationProperties.LiveSetting="Polite" Style="{StaticResource Hint}"/>
-        <ProgressBar Visibility="{Binding Generating,Converter={StaticResource Bool}}" IsIndeterminate="True" Height="4" Foreground="{DynamicResource Emphasis}" Margin="0,8" AutomationProperties.Name="Writing response"/>
+        <ProgressBar Visibility="{Binding Generating,Converter={StaticResource Bool}}" IsIndeterminate="{Binding WritingOnly}" Value="{Binding Data.TaskPercent,Mode=OneWay,TargetNullValue=0}" Height="4" Foreground="{DynamicResource Emphasis}" Margin="0,8" AutomationProperties.Name="Task progress"/>
         <TextBox Text="{Binding Data.Conversation,Mode=OneWay}" Visibility="{Binding HasAnswer,Converter={StaticResource Bool}}" AutomationProperties.Name="Result" TextWrapping="Wrap" IsReadOnly="True" FontSize="16" MinHeight="50" MaxHeight="210" VerticalScrollBarVisibility="Auto" BorderThickness="0" Padding="0,6"/>
+        <StackPanel Visibility="{Binding HasPlanText,Converter={StaticResource Bool}}" Margin="0,6">
+          <TextBlock Text="Text for this plan" Style="{StaticResource Label}"/>
+          <TextBox Text="{Binding Data.PlanText,Mode=OneWay}" IsReadOnly="True" AutomationProperties.Name="Text for this plan" TextWrapping="Wrap" MaxHeight="140" VerticalScrollBarVisibility="Auto"/>
+        </StackPanel>
         <WrapPanel>
           <Button Content="{Binding Data.ApprovalLabel}" Command="{Binding Run}" CommandParameter="Authorise" Visibility="{Binding CanApprove,Converter={StaticResource Bool}}" Style="{StaticResource Primary}"/>
-          <Button Content="Use as source" Command="{Binding Run}" CommandParameter="UseResult" Visibility="{Binding HasAnswer,Converter={StaticResource Bool}}"/>
+          <Button Content="Use as source" Command="{Binding Run}" CommandParameter="UseResult" Visibility="{Binding CanReuse,Converter={StaticResource Bool}}"/>
           <Button Content="Cancel" Command="{Binding Run}" CommandParameter="CancelTask" Visibility="{Binding Generating,Converter={StaticResource Bool}}"/>
           <Button Content="Dismiss" Command="{Binding Run}" CommandParameter="CancelTask" Visibility="{Binding CanDismiss,Converter={StaticResource Bool}}"/>
         </WrapPanel>
@@ -34,6 +38,11 @@
         </DockPanel>
         <TextBlock Text="{Binding AssistantNotice}" Visibility="{Binding InAssistantSession,Converter={StaticResource Bool}}" Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite"/>
         <TextBox AutomationProperties.Name="Your instruction" Text="{Binding Prompt,UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="66" MaxHeight="130" MaxLength="1500" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" FontSize="16" IsReadOnly="{Binding Generating}"/>
+        <WrapPanel Visibility="{Binding Preview,Converter={StaticResource If},ConverterParameter=False}">
+          <Button Content="Try two apps" Command="{Binding Run}" CommandParameter="PlanExample"/>
+          <Button Content="Set a reminder" Command="{Binding Run}" CommandParameter="ReminderExample"/>
+          <Button Content="My routines" Command="{Binding Go}" CommandParameter="Routines"/>
+        </WrapPanel>
         <WrapPanel Visibility="{Binding CanWrite,Converter={StaticResource Bool}}">
           <Button Content="Shorten" Command="{Binding Run}" CommandParameter="Suggest"/>
           <Button Content="Write a reply" Command="{Binding Run}" CommandParameter="Reply"/>
@@ -66,7 +75,7 @@
     </Border>
     <StackPanel Visibility="{Binding Preview,Converter={StaticResource If},ConverterParameter=False}">
       <TextBlock Text="Local commands" Style="{StaticResource Label}"/>
-      <TextBlock Text="Try “Open Calculator”, “Notepad kholo” or “Save note” with text above. Review the action before it runs." Style="{StaticResource Hint}"/>
+      <TextBlock Text="Try “Open Calculator then open Paint”, “Notepad kholo phir Calculator kholo” or “Maximize Notepad”. Review each plan before it runs." Style="{StaticResource Hint}"/>
       <WrapPanel>
         <Button Content="Open Notepad" Command="{Binding Run}" CommandParameter="OpenExample"/>
         <Button Content="Save note" Command="{Binding Run}" CommandParameter="NoteExample"/>

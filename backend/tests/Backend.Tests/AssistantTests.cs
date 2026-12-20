@@ -60,7 +60,7 @@ static partial class Program
         static AssistantInput Ask(string instruction, string source = "") => new(instruction, source, "Keep it short");
         AssistantApproval Ticket(AssistantInput item) => new(host.Current.PendingApprovalId ?? throw new Exception("No action"), item);
         await host.InitializeAsync(default);
-        Check(host.Current.Enabled.Contains(Request.SendPrompt) && !host.Current.Enabled.Contains(Request.SaveRoutine),
+        Check(host.Current.Enabled.Contains(Request.SendPrompt) && host.Current.Enabled.Contains(Request.SaveRoutine),
             "only implemented assistant tools are shown");
         await Run(Request.SendPrompt, Ask(AssistantInput.ToHindi));
         Check(host.Current.PendingApprovalId == null && host.Current.TaskInfo.Contains("Source text"), "translation requires text");

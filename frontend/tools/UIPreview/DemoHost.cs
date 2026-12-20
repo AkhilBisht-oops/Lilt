@@ -23,7 +23,7 @@ public sealed class DemoHost : IPresentationHost
         Licences = "Preview uses the Microsoft .NET desktop runtime. No model or speech engine included.",
         ReleaseInfo = "Local sample build. No update service attached.",
         Context = "Sample selection · Let’s arrange a call at six this evening.",
-        Steps = ["Format text", "Show preview", "Ask for approval"],
+        Steps = ["Save note", "Open Notepad", "Open Calculator", "Wait"],
         TaskInfo = "No action pending."
     };
     public Snapshot Current { get; private set; } = Sample();
@@ -110,6 +110,8 @@ public sealed class DemoHost : IPresentationHost
             case Request.Authorise: Current = s with { TaskInfo = "Simulated approval only.", PendingApprovalId = null }; break;
             case Request.CancelTask: Current = s with { Conversation = "", TaskInfo = "Simulation cancelled.", TaskPercent = null, PendingApprovalId = null }; break;
             case Request.SaveAssistantStyle: Current = s with { AssistantStyle = (string)p!, PendingApprovalId = null, Conversation = "" }; break;
+            case Request.ClearActivity: Current = s with { RoutineLog = "", DryRun = "" }; break;
+            case Request.RemoveRoutine: Current = s with { Routines = s.Routines.Where(r => r != (string)p!).ToArray(), DryRun = "" }; break;
             case Request.SaveRoutine: var routine = (Routine)p!; Current = s with { Routines = s.Routines.Append(routine.Trigger + " → " + string.Join(" → ", routine.Steps.Select(step => step.ToString()))).ToArray(), RoutineLog = "Saved in this preview." }; break;
             case Request.TestRoutine:
                 try
@@ -126,7 +128,7 @@ public sealed class DemoHost : IPresentationHost
                     Current = Current with { TaskPercent = null, RoutineLog = "Simulation cancelled." };
                     DataChanged?.Invoke(); throw;
                 }
-                Current = s with { RoutineLog = "Simulated test complete. No application controls were used." };
+                Current = s with { DryRun = "Test only · " + p, RoutineLog = "Simulated test complete. No application controls were used." };
                 break;
             default: throw new NotSupportedException();
         }

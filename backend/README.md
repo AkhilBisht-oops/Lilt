@@ -75,12 +75,41 @@ Set-Location D:\Lilt
 | Paste a paragraph into **Source text**. Select a smaller part and click **Use highlight** if needed. Choose **Shorten** and prepare the response. | Review the draft, then **Copy result** to replace the Windows clipboard or **Use as source** for a follow-up. Clipboard history or sync may retain a copy. |
 | Paste an invitation, choose **Write a reply** and specify which time works. | Check the draft before copying. Lilt cannot send messages. |
 | Choose **Explain**, **To Hindi**, **To English** or **To Hinglish**. | Review names, script, numbers and meaning. The model can make mistakes, particularly in mixed languages. |
-| With an empty source, type “Open Calculator”, “Notepad kholo” or “पेंट खोलो”. | Review the proposed app and confirm. Only Calculator, Notepad and Paint can be opened, with no arguments. |
+| With an empty source, type “Open Calculator”, “Notepad kholo” or “पेंट खोलो”. | Review the proposed app and confirm. The approved launch list includes Calculator, Notepad, Paint, File Explorer and Windows Settings. |
 | Use “Save note” with a source or dictate “Save note call Mira at six” without one. | Confirm a new UTF-8 text file in the profile's `Notes` directory. The preview shows the exact destination. Existing files are never overwritten. |
 
 App and note commands work without a writing model. Model output is always text. It cannot initiate commands, even when a source asks for one. Changing the instruction, source or style invalidates the action. **Cancel** stops generation, **Dismiss** clears the result and **Clear** also clears the prompt and source. Hidden windows can retain the current draft in memory. A new request has no automatic conversation history. Lilt only uses text supplied to the Assistant and the optional style. **Save style** remembers up to 160 characters in the Windows user-protected profile. Save an empty style to reset it. The three translation shortcuts use a fixed translation format independent of the saved writing style. With Hindi script already present, **To Hinglish** uses Lilt’s offline Roman spelling rules to preserve word order. For other text it requests a model translation. A basic check flags possible changes to digits and common weekday or relative day words. It cannot detect every error.
 
-#### Install the writing model
+### Voice commands and personal routines
+
+Open **Assistant**. Click **Speak** and then **Stop**, or type a command. Check the transcript before choosing **Prepare response**. Review the ordered steps and any generated text. **Run plan** opens a confirmation dialog. Changing the instruction, style or source invalidates the pending approval. The ordinary dictation shortcut continues to dictate into the selected field.
+
+| Command | Result after approval |
+| --- | --- |
+| Open Notepad then open Calculator | Launch the two apps in sequence. |
+| Notepad kholo phir Calculator kholo | Plan the same two launches using Hinglish. |
+| नोटपैड खोलो और फिर पेंट खोलो | Launch Notepad and Paint. |
+| Maximize Notepad then wait 5 seconds then restore it | Change the state of one verified window, wait and restore it. |
+| Open Notepad and type Buy milk after work | Create a **new plain text file** under the local profile’s `Notes` folder, then open that file in Notepad. Everything after “type” is note content. This command never types into an existing document. |
+| Remind me in 15 minutes to stand up | Save a local reminder. Lilt must be running to alert you. Overdue reminders appear after reopening Lilt. |
+| Draft an email then save as a note then open it in Notepad | Paste the source first. Review the local draft and file path together. This never sends mail. |
+
+**Save a personal command**
+
+1. Go to **Routines**. Select **Use Work mode example** or name your own routine and add up to eight steps. A writing step can appear first. A blank **Save note** step uses the reviewed source or generated draft. **Open new note in Notepad** must immediately follow **Save note**.
+2. **Test draft** or **Test selected** validates the structure and shows a summary. Testing does not launch apps, change windows, write files, replace the clipboard, call a model or schedule a reminder. Availability of apps and the specific target window is checked separately when preparing and running.
+3. Choose **Save routine**. In Assistant say “Run work mode”, or use **Review in Assistant**. If source text is needed, supply it and prepare the plan. Even a previously approved routine requires a new confirmation on every run.
+4. Use **Cancel** in Assistant, **Stop plan** in Routines or Escape while Lilt has focus. A cancelled or failed run stops before later steps. Completed actions remain in effect. Under **Routines**, you can undo the most recent supported window change if the original window and expected state still match.
+
+**Limits and permissions**
+
+- Parsing is local and uses supported phrases. A generated draft, source passage or note body cannot add commands. No arbitrary executable, command line, keystroke injection, app closing, file deletion or automatic sending is supported.
+- Window control supports minimize, maximize and restore for a single recognized Notepad, Calculator or Paint window. If opening an app and resizing it in one plan, start with the app closed. If a window is missing, duplicated, replaced or hosted by an unrecognized process, the action stops. A successful launch request only means Windows accepted it.
+- **Open website** takes an HTTPS destination entered in the routine builder. No credentials, queries, fragments or custom ports are accepted. Review the address before approval. This step opens the default browser and can use the network. Lilt does not read the page or control forms.
+- Up to 30 named routines and 30 reminders live in the protected profile. Saved step parameters can include note text and URLs. Each wait accepts 1–30 seconds. Reminder parameters use a number of minutes from 1–1,440 followed by the message. Alerts are checked about every 10 seconds while idle. Use **Done** or remove a scheduled reminder from **Routines**.
+- The 40 most recent action types and outcomes are available for the current session, separate from dictation history. **Clear activity** clears that list. **Clear local data** resets saved routines and reminders. Explicitly saved files remain.
+
+### Install the writing model
 
 Install the Tara Python runtime first. The speech weights are optional for typed requests. The following command downloads the pinned [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B/tree/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e) model files and Apache 2.0 license. The download is about 3.45 GB. The same command resumes a partial network transfer. For a local copy, add `-From` with a directory containing the five listed files in [InstallAssistant.ps1](tools/InstallAssistant.ps1). Override the default profile using `-ProfileDir` as needed.
 

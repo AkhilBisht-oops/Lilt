@@ -15,6 +15,7 @@ public sealed class Shell : Observable, IDisposable
         host = service; dialogs = prompts; Data = host.Current; Options = Data.Options with { }; Live = host.Activity;
         writingStyle = Data.AssistantStyle;
         if (Preview) contextText = Data.Context;
+        actionChoice = Data.Steps.FirstOrDefault();
         host.DataChanged += Refresh; host.ActivityChanged += Receive;
         Run = new(p => _ = RunAsync(p?.ToString() ?? ""), Can);
         Go = new(p => Navigate(p?.ToString() ?? ""));
@@ -24,7 +25,7 @@ public sealed class Shell : Observable, IDisposable
         RemoveRecord = new(p => _ = Dispatch(Request.RemoveHistory, p));
         Pages = [new("Home", "\uE80F"), new("History", "\uE81C"), new("Dictionary", "\uE82D"), new("Snippets", "\uE8C8")];
         if (Data.Enabled.Contains(Request.SendPrompt)) Pages.Add(new("Assistant", "\uE77B"));
-        if (Data.Enabled.Contains(Request.SaveRoutine)) Pages.Add(new("Routines", "\uE713"));
+        if (Data.Enabled.Contains(Request.SaveRoutine)) Pages.Add(new("Routines", "\uE81E"));
         Pages.Add(new("Setup", "\uE73E")); Pages.Add(new("Settings", "\uE713"));
         selected = Pages[0];
     }
@@ -116,9 +117,18 @@ public sealed class Shell : Observable, IDisposable
     public string AssistantNotice => Live.Active ? Live.Label : Live.Notice;
     public bool CanWrite => Preview || Data.WriterAvailable;
     public bool HasTask => HasAnswer || Generating || (!Preview && Data.TaskInfo.Length != 0);
+    public bool HasRoutines => Data.Routines.Count > 0;
+    public bool HasReminder => Data.ReminderId != "";
+    public bool HasReminders => Data.Reminders.Count > 0;
+    public bool HasRunLog => Data.RoutineLog != "";
+    public bool HasDryRun => Data.DryRun != "";
+    public bool CanReuse => HasAnswer && !Data.IsPlan;
+    public bool HasPlanText => Data.PlanText != "";
+    public bool CanUndoWindow => Data.UndoLabel != "";
     public bool HasAnswer => Data.Conversation.Length > 0;
     public bool CanDismiss => HasTask && !Generating;
     public bool CanApprove => Data.PendingApprovalId != null && !Generating;
+    public bool WritingOnly => !Data.RunningPlan;
     public bool Generating => Data.TaskPercent != null && (!Preview || Title == "Assistant");
     public string WriterLabel => Preview ? "Simulated response" : Data.WriterAvailable ? "Qwen3  ·  On this PC" : "Local commands only";
     public string VoiceLabel => Live.Recording ? "Stop" : "Speak";
@@ -135,11 +145,40 @@ public sealed class Shell : Observable, IDisposable
         Changed(nameof(Prompt));
         Changed(nameof(ContextText));
     }
-    public string StepParameter { get; set; } = "";
+    string trigger = "", stepParameter = "";
+    string? actionChoice, routineChoice;
+    public ReminderItem? SelectedReminder { get; set; }
+    public string Trigger { get => trigger; set => Set(ref trigger, value ?? ""); }
+    public string StepParameter { get => stepParameter; set => Set(ref stepParameter, value ?? ""); }
     public ObservableCollection<StepDraft> Sequence { get; } = [];
-    public string? ActionChoice { get; set; }
-    public string Trigger { get; set; } = "";
-    public string? RoutineChoice { get; set; }
+    public string? ActionChoice
+    {
+        get => actionChoice;
+        set
+        {
+            if (!Set(ref actionChoice, value)) return;
+            StepParameter = "";
+            Changed(nameof(ParameterHint)); Changed(nameof(HasParameter));
+        }
+    }
+    public string? RoutineChoice
+    {
+        get => routineChoice;
+        set { if (Set(ref routineChoice, value)) CommandManager.InvalidateRequerySuggested(); }
+    }
+    public bool HasParameter => Preview || ActionChoice is "Wait" or "Save note" or "Set reminder" or "Maximize" or "Minimize" or "Restore" or "Open website";
+    public string ParameterHint => ActionChoice switch
+    {
+        "Wait" => "Enter a delay in seconds, from 1 to 30.",
+        "Set reminder" => "Enter minutes and a message, such as “15 Take a break”. Keep Lilt running for alerts.",
+        "Maximize" or "Minimize" or "Restore" => "Type Notepad, Paint or Calculator. Only one matching window can be controlled.",
+        "Open new note in Notepad" => "Add this directly after Save note. Lilt opens only the new file it just made.",
+        "Save note" => "Enter a fixed note, or leave blank to save the source or generated draft.",
+        "Open website" => "Use a public HTTPS address without a query or sign-in details. Opens in your default browser.",
+        "Draft email" or "Explain text" or "Shorten text" => "Add this first. Provide source text in Assistant when running. Review the draft before any actions.",
+        "Copy source" => "Replace the clipboard with the reviewed source or generated draft.",
+        _ => Preview ? "Optional step parameter" : "Launch this built-in application without arguments."
+    };
 
     bool editing;
     public bool Editing { get => editing; set => Set(ref editing, value); }
@@ -217,11 +256,17 @@ public sealed class Shell : Observable, IDisposable
         if (key == "Abort") return Busy || Live.Active || Live.NeedsReview;
         if (key == "Back") return step > 0 && !Busy && !Live.Active;
         if (key == "CancelTask") return Data.Enabled.Contains(Request.CancelTask) && (Data.TaskPercent != null || (!Busy && (HasTask || Data.PendingApprovalId != null)));
-        if (key == "ClearAssistant") return (!Busy || Generating) && !Live.Active && !Live.NeedsReview;
+        if (key == "ClearAssistant") return !Data.RunningPlan && (!Busy || Generating) && !Live.Active && !Live.NeedsReview;
         if (key == "SendPrompt") return !Busy && !Live.Active && !Live.NeedsReview && Data.Enabled.Contains(Request.SendPrompt);
-        if (key == "UseResult") return HasAnswer && !Busy && !Live.Active && !Live.NeedsReview;
+        if (key == "UseResult") return CanReuse && !Busy && !Live.Active && !Live.NeedsReview;
         if (key == "SaveAssistantStyle") return !Busy && !Live.Active && !Live.NeedsReview && Data.Enabled.Contains(Request.SaveAssistantStyle);
         if (Busy) return false;
+        if (key == "ExampleRoutine") return !Live.Active && Sequence.Count == 0 && string.IsNullOrWhiteSpace(Trigger);
+        if (key is "ReviewRoutine" or "RemoveRoutine" or "TestRoutine")
+            return RoutineChoice != null && !Live.Active && !Live.NeedsReview && (key != "RemoveRoutine" || Data.Enabled.Contains(Request.RemoveRoutine));
+        if (key == "Undo") return CanUndoWindow && !Live.Active && !Live.NeedsReview;
+        if (key is "SaveRoutine" or "TestDraft" or "AddStep" or "RemoveStep" or "NewRoutine" or "DismissReminder" or "RemoveReminder")
+            return !Live.Active && !Live.NeedsReview;
         if (key == "Authorise") return CanApprove && !Live.Active && !Live.NeedsReview && Data.Enabled.Contains(Request.Authorise);
         if (key == "Confirm") return Live.NeedsReview && Data.Enabled.Contains(Request.Confirm);
         if (key == "Record" && Title == "Assistant" && (Live.NeedsReview || Live.Recording && Live.Target != CaptureTarget.AssistantPrompt)) return false;
@@ -292,15 +337,53 @@ public sealed class Shell : Observable, IDisposable
             "Hindi" => AssistantInput.ToHindi,
             "English" => AssistantInput.ToEnglish,
             "Hinglish" => AssistantInput.ToHinglish,
+            "PlanExample" => "Open Notepad then open Calculator",
+            "ReminderExample" => "Remind me in 15 minutes to take a break",
             "OpenExample" => "Open Notepad",
             "NoteExample" => "Save note",
             _ => null
         };
         if (suggestion != null) { Prompt = suggestion; return; }
         if (key == "Revert") { Options = host.Current.Options with { }; Refresh(); Message = "Changes discarded."; return; }
+        if (key == "ExampleRoutine")
+        {
+            Trigger = "Work mode";
+            Sequence.Add(new("Open Notepad", ""));
+            Sequence.Add(new("Open Calculator", ""));
+            Message = "Example ready. Test the steps or save the routine to use it by voice.";
+            return;
+        }
+        if (key == "ReviewRoutine")
+        {
+            var choice = RoutineChoice;
+            if (choice == null || !Data.Routines.Contains(choice)) return;
+            Navigate("Assistant");
+            Prompt = "Run " + choice;
+            await RunAsync("SendPrompt");
+            return;
+        }
+        if (key == "NewRoutine")
+        {
+            Sequence.Clear(); Trigger = StepParameter = ""; ActionChoice = Data.Steps.FirstOrDefault();
+            Message = "";
+            return;
+        }
+        if (key == "TestDraft")
+        {
+            if (string.IsNullOrWhiteSpace(Trigger) || Sequence.Count == 0) { Message = "Name the trigger and add a step."; return; }
+            await Dispatch(Request.TestRoutine, new Routine(Trigger, Sequence.ToArray()));
+            return;
+        }
+        if (key == "RemoveReminder")
+        {
+            if (SelectedReminder is { } reminder && dialogs.Confirm("Remove this reminder?\n" + reminder))
+                await Dispatch(Request.DismissReminder, reminder.Id);
+            return;
+        }
         if (key == "AddStep")
         {
             if (ActionChoice == null) { Message = "Choose an action first."; return; }
+            if (Sequence.Count >= 8) { Message = "Use up to 8 steps per routine."; return; }
             Sequence.Add(new StepDraft(ActionChoice, StepParameter.Trim()));
             StepParameter = ""; Changed(nameof(StepParameter)); Message = ""; return;
         }
@@ -323,9 +406,12 @@ public sealed class Shell : Observable, IDisposable
                 break;
             case Request.SaveAssistantStyle:
                 payload = WritingStyle; break;
-            case Request.SaveRoutine:
             case Request.TestRoutine:
-                if (r == Request.TestRoutine && RoutineChoice != null) { payload = RoutineChoice; break; }
+            case Request.RemoveRoutine:
+                payload = RoutineChoice; break;
+            case Request.Undo: payload = Data.UndoId; break;
+            case Request.DismissReminder: payload = Data.ReminderId; break;
+            case Request.SaveRoutine:
                 if (string.IsNullOrWhiteSpace(Trigger) || Sequence.Count == 0) { Message = "Name the trigger and add a step."; return; }
                 payload = new Routine(Trigger, Sequence.ToArray()); break;
             case Request.AddEntry:
@@ -338,7 +424,15 @@ public sealed class Shell : Observable, IDisposable
                 var path = dialogs.PickFile(r); if (path == null) return;
                 payload = new Transfer(path, IsSnippet, r == Request.ExportHistory ? Results.Select(t => t.Id).ToArray() : []); break;
         }
-        if (await Dispatch(r, payload) && r == Request.AddEntry) Editing = false;
+        int count = Data.Routines.Count;
+        if (!await Dispatch(r, payload)) return;
+        if (r == Request.AddEntry) Editing = false;
+        if (r == Request.SaveRoutine && Data.Routines.Count > count)
+        {
+            RoutineChoice = Data.Routines.Last();
+            Trigger = StepParameter = "";
+            Sequence.Clear();
+        }
     }
     public record Transfer(string Path, bool Snippets, string[] Ids);
     public async Task<bool> Dispatch(Request r, object? payload = null)
@@ -347,9 +441,9 @@ public sealed class Shell : Observable, IDisposable
         if (disposed || !Data.Enabled.Contains(r) || (Busy && !cancellation)) return false;
         if (r == Request.Authorise && Data.PendingApprovalId == null) return false;
         if (r == Request.Confirm && !Live.NeedsReview) return false;
-        if (r is Request.ClearHistory or Request.ClearLocal or Request.RemoveEntry or Request.RemoveHistory or Request.Authorise or Request.Confirm)
+        if (r is Request.ClearHistory or Request.ClearLocal or Request.RemoveEntry or Request.RemoveHistory or Request.Authorise or Request.Confirm or Request.Undo or Request.RemoveRoutine)
         {
-            string question = r switch { Request.ClearLocal => "Clear the profile, history and installed models? This cannot be undone. Notes, exported files and the Windows clipboard are kept.", Request.ClearHistory => "Permanently clear all saved transcripts?", Request.Authorise => "Approve this action?\n" + Data.TaskInfo + "\n\n" + (Data.Conversation.Length > 420 || Data.Conversation.Count(c => c == '\n') > 8 ? "This applies to the entire result shown in the preview." : Data.Conversation), Request.Confirm => "Approve this text?\n" + Live.Text, _ => "Delete this entry?" };
+            string question = r switch { Request.RemoveRoutine => "Remove the saved routine “" + payload + "”?", Request.Undo => Data.UndoLabel + "?", Request.ClearLocal => "Clear the profile, routines, reminders, history and installed models? This cannot be undone. Notes, exported files and the Windows clipboard are kept.", Request.ClearHistory => "Permanently clear all saved transcripts?", Request.Authorise => (Data.IsPlan ? "Run every step shown in this plan?\n" : "Approve this action?\n") + Data.TaskInfo + "\n\n" + (Data.Conversation.Length > 420 || Data.Conversation.Count(c => c == '\n') > 8 ? "This applies to the entire result shown in the preview." : Data.Conversation), Request.Confirm => "Approve this text?\n" + Live.Text, _ => "Delete this entry?" };
             var pending = Data.PendingApprovalId;
             var draft = AssistantDraft;
             var review = Live;
@@ -371,7 +465,7 @@ public sealed class Shell : Observable, IDisposable
         try
         {
             Message = await host.RunAsync(new(r, payload), cts.Token);
-            if (r == Request.ClearLocal) { ClearAssistantFields(); WritingStyle = ""; }
+            if (r == Request.ClearLocal) { ClearAssistantFields(); WritingStyle = ""; Trigger = StepParameter = ""; Sequence.Clear(); RoutineChoice = null; }
             return true;
         }
         catch (OperationCanceledException) { Message = "Operation cancelled."; return false; }

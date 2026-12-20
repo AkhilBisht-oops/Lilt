@@ -1,4 +1,10 @@
 # Team B progress
+## Routines and app control · 20 December 2026
+
+- Connected the production Routines screen, including an optional two-step starter, saved voice triggers, parameter hints, an ordered editor, testing, removal, review, progress, cancellation, reminders, session activity and window undo. Assistant shows the proposed steps and text before approval. A reminder banner appears in the main window.
+- Modified `frontend/src/DesktopUI/Workflows/RoutinesView.xaml`, `Assistant/AssistantView.xaml`, `Views/MainView.xaml`, `ViewModels/Presentation.cs` and `ViewModels/Shell.cs`. Updated the separate simulated host and UI tests. No new UI packages. See the [handoff](TEAM_B_HANDOFF.md) for the integrated request contracts and the [Team A report](TEAM_A_PROGRESS.md) for engine changes.
+- Verified compact and desktop layouts, starter and custom drafts, testing without execution, cancellation, removal, approval invalidation and review navigation. The integrated Windows shell uses a temporary profile, test confirmation responses and intercepted application effects. Manually review screen readers, real window ownership and spoken Hindi commands before release.
+
 ## Assistant integration · 20 December 2026
 
 - The production Assistant screen now accepts typed or spoken instructions, optional source text and a writing preference. Users can narrow a pasted passage to a highlight, inspect a proposed action, cancel generation, discard results or use a result as the next source. Automatic capture of other windows, general app control, sending and routines remain outside this phase.

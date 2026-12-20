@@ -78,6 +78,8 @@ public sealed record Profile
     public bool PreferHindiBase { get; init; }
     public bool PreferRomanHinglish { get; init; }
     public bool PreferSwift { get; init; }
+    public Routine[] Routines { get; init; } = [];
+    public ReminderItem[] Reminders { get; init; } = [];
     public Entry[] Entries { get; init; } = [];
     public Transcript[] History { get; init; } = [];
     public bool Ready { get; init; }
@@ -91,7 +93,8 @@ public sealed record Profile
         try
         {
             var value = JsonSerializer.Deserialize<Profile>(data);
-            if (value?.Version != 1 || value.Settings == null || value.Entries == null || value.History == null)
+            if (value?.Version != 1 || value.Settings == null || value.Entries == null || value.History == null ||
+                value.Routines == null || value.Reminders == null)
                 throw new InvalidDataException("Unknown profile format.");
             return value;
         }

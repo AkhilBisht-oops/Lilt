@@ -18,7 +18,7 @@ public record Product(string Name, string Platform)
 }
 public enum Phase { Idle, Initialising, Listening, SpeechDetected, Processing, Inserting, Completed, Cancelled, Error, MicrophoneUnavailable, ModelUnavailable, AwaitingConfirmation }
 public enum CaptureTarget { External, SetupSample, AssistantPrompt }
-public enum Request { Start, Stop, Cancel, Review, Confirm, Pause, TestInput, Apply, Download, ImportModel, AddEntry, RemoveEntry, ClearHistory, RemoveHistory, ImportEntries, ExportEntries, ExportHistory, ClearLocal, Copy, Finish, OpenGuide, Update, SignIn, Register, Subscription, SignOut, Activate, Devices, SendPrompt, Authorise, CancelTask, SaveRoutine, TestRoutine, Undo, PermissionSettings, SaveAssistantStyle }
+public enum Request { Start, Stop, Cancel, Review, Confirm, Pause, TestInput, Apply, Download, ImportModel, AddEntry, RemoveEntry, ClearHistory, RemoveHistory, ImportEntries, ExportEntries, ExportHistory, ClearLocal, Copy, Finish, OpenGuide, Update, SignIn, Register, Subscription, SignOut, Activate, Devices, SendPrompt, Authorise, CancelTask, SaveRoutine, TestRoutine, Undo, PermissionSettings, SaveAssistantStyle, RemoveRoutine, ClearActivity, DismissReminder }
 public record ActionRequest(Request Kind, object? Payload = null);
 public sealed record AssistantInput(string Instruction, string Source, string Style)
 {
@@ -88,6 +88,15 @@ public record Snapshot(Preferences Options, string User, string Version, string 
     public string TaskInfo { get; init; } = "";
     public string Context { get; init; } = "";
     public string Conversation { get; init; } = "";
+    public string PlanText { get; init; } = "";
+    public bool IsPlan { get; init; }
+    public bool RunningPlan { get; init; }
+    public string DryRun { get; init; } = "";
+    public string UndoId { get; init; } = "";
+    public string UndoLabel { get; init; } = "";
+    public string ReminderId { get; init; } = "";
+    public string ReminderMessage { get; init; } = "";
+    public IReadOnlyList<ReminderItem> Reminders { get; init; } = [];
     public string RoutineLog { get; init; } = "";
     public IReadOnlyList<string> Steps { get; init; } = [];
     public IReadOnlyList<string> Routines { get; init; } = [];
@@ -128,4 +137,8 @@ public record StepDraft(string Name, string Parameter)
     public override string ToString() => string.IsNullOrWhiteSpace(Parameter) ? Name : $"{Name} · {Parameter}";
 }
 public record Routine(string Trigger, StepDraft[] Steps);
+public record ReminderItem(string Id, DateTimeOffset Due, string Text)
+{
+    public override string ToString() => $"{Due.LocalDateTime:g}   ·   {Text}";
+}
 public record Nav(string Title, string Icon) { public override string ToString() => Title; }

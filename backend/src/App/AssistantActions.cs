@@ -7,7 +7,7 @@ using Voice.Contracts;
 
 namespace Voice.App;
 
-public enum AssistantEffect { Copy, Note, Notepad, Calculator, Paint }
+public enum AssistantEffect { Copy, Note, Notepad, Calculator, Paint, Explorer, Settings, Website, OpenNote }
 public interface IAssistantActions
 {
     string NotesDirectory { get; }
@@ -29,11 +29,40 @@ internal sealed class WindowsAssistantActions(string root) : IAssistantActions
             file.Write(Encoding.UTF8.GetBytes(content));
             return;
         }
+        if (effect == AssistantEffect.OpenNote)
+        {
+            if (!Guid.TryParseExact(id, "N", out _)) throw new InvalidDataException();
+            string file = Path.Combine(NotesDirectory, id + ".txt");
+            if (!File.Exists(file) || File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException("The reviewed note is no longer available.");
+            var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "notepad.exe"))
+            { UseShellExecute = false, WorkingDirectory = Environment.SystemDirectory };
+            start.ArgumentList.Add(file);
+            using var noteProcess = Process.Start(start) ?? throw new IOException();
+            return;
+        }
+        if (effect is AssistantEffect.Settings or AssistantEffect.Website)
+        {
+            string address = effect == AssistantEffect.Settings ? "ms-settings:" :
+                CommandParser.Validate(new(CommandParser.Site, content)).Parameter;
+            using var launched = Process.Start(new ProcessStartInfo(address) { UseShellExecute = true });
+            return;
+        }
+        if (effect == AssistantEffect.Paint && !File.Exists(Path.Combine(Environment.SystemDirectory, "mspaint.exe")))
+        {
+            // Current Windows builds ship Paint as a packaged application.
+            var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            var start = new ProcessStartInfo(explorer) { UseShellExecute = false, WorkingDirectory = Environment.SystemDirectory };
+            start.ArgumentList.Add(@"shell:AppsFolder\Microsoft.Paint_8wekyb3d8bbwe!App");
+            using var launched = Process.Start(start) ?? throw new IOException();
+            return;
+        }
         var exe = effect switch
         {
             AssistantEffect.Notepad => "notepad.exe",
             AssistantEffect.Calculator => "calc.exe",
             AssistantEffect.Paint => "mspaint.exe",
+            AssistantEffect.Explorer => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
             _ => throw new NotSupportedException()
         };
         // The command selects one built-in app. No arguments or shell input.
@@ -53,9 +82,6 @@ public sealed partial class Host
     Proposal? proposal;
     string response = "", taskDetail = "";
     CancellationTokenSource? drafting;
-    static readonly Regex OpenApp = new(
-        @"^(?:(?:lilt|लिल्ट)[, ]+)?(?:(?:please )?(?:open|launch|start|खोलो) (?<app>notepad|calculator|paint|नोटपैड|कैलकुलेटर|पेंट)|(?<app>notepad|calculator|paint|नोटपैड|कैलकुलेटर|पेंट) (?:kholo|खोलो|open karo))[.।!]?$",
-        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(200));
     static readonly Regex Note = new(
         @"^(?:save (?:a )?note|take a note|note banao|नोट बनाओ)(?:[.:,।]?\s+|:\s*|[.।]?$)(?<body>[\s\S]*)$",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(200));
@@ -84,6 +110,10 @@ public sealed partial class Host
 
     void ResetAssistant()
     {
+        if (executing != null) { executing.Cancel(); return; }
+        pendingPlan = null;
+        planVisible = false;
+        planText = "";
         drafting?.Cancel();
         if (!disposed) dictation.ForgetAssistantInput();
         proposal = null;
@@ -124,24 +154,24 @@ public sealed partial class Host
             input.Instruction.Contains('\0') || input.Source.Contains('\0') || input.Style.Contains('\0'))
             return AssistantError("Use up to 1,500 characters for the instruction, 6,000 for source text and 160 for style.");
         string instruction = input.Instruction.Trim();
-        // Never interpret a source, style, model reply or compound instruction as an app launch.
-        var match = OpenApp.Match(instruction);
-        if (match.Success)
+        try
         {
-            if (!string.IsNullOrWhiteSpace(input.Source))
-                return AssistantError("Clear the source text before requesting an app launch.");
-            var app = match.Groups["app"].Value.ToLowerInvariant() switch
+            var commands = CommandParser.Parse(instruction, profile.Routines);
+            if (commands != null)
             {
-                "notepad" or "नोटपैड" => AssistantEffect.Notepad,
-                "calculator" or "कैलकुलेटर" => AssistantEffect.Calculator,
-                _ => AssistantEffect.Paint
-            };
-            return Prepare(input, app, "Open " + app);
+                if (commands is [{ Name: "Open Notepad" or "Open Calculator" or "Open Paint" } one])
+                {
+                    if (!string.IsNullOrWhiteSpace(input.Source)) return AssistantError("Clear the source text before requesting an app launch.");
+                    return Prepare(input, LaunchEffect(one.Name), one.Name);
+                }
+                return await PreparePlanAsync(input, commands, token);
+            }
         }
+        catch (ArgumentException ex) { return AssistantError(ex.Message); }
         if (string.IsNullOrWhiteSpace(input.Source) && Regex.IsMatch(instruction,
             @"^(?:(?:lilt|please) )?(open|launch|start(?! writing\b)|send|delete|run)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
-            return AssistantError("I can open Notepad, Calculator or Paint and save a note. For messages, ask for a draft.");
-        match = Note.Match(instruction);
+            return AssistantError("Use the actions listed in Routines. For messages, ask for a draft.");
+        var match = Note.Match(instruction);
         if (match.Success)
         {
             var body = match.Groups["body"].Value.Trim();
@@ -190,6 +220,7 @@ public sealed partial class Host
         try
         {
             actions.Execute(plan.Effect, plan.Text, plan.Id);
+            Log("Completed · " + plan.Effect);
             taskDetail = plan.Effect switch
             {
                 AssistantEffect.Copy => "Copied to the Windows clipboard.",
@@ -197,7 +228,7 @@ public sealed partial class Host
                 _ => "Launch requested for " + plan.Effect + "."
             };
         }
-        catch { taskDetail = "The action could not be completed. Check the destination before trying again."; }
+        catch { Log("Failed · " + plan.Effect); taskDetail = "The action could not be completed. Check the destination before trying again."; }
         Refresh();
         return "";
     }

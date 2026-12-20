@@ -33,8 +33,9 @@ public sealed partial class Host : IPresentationHost, IDisposable
 
     public Host(ILocalStore store, Models models, IAudioDeviceService devices, ISpeechService speech,
         ITextInsertion insertion, SynchronizationContext context, IAssistantService? assistant = null,
-        IAssistantActions? assistantActions = null)
+        IAssistantActions? assistantActions = null, IWindowControl? windowControl = null)
     {
+        windows = windowControl ?? new WindowControl();
         writer = assistant ?? new LocalWriter(models.ProfileRoot);
         actions = assistantActions ?? new WindowsAssistantActions(models.ProfileRoot);
         this.store = store; this.models = models; this.devices = devices; this.insertion = insertion; ui = context;
@@ -68,6 +69,13 @@ public sealed partial class Host : IPresentationHost, IDisposable
     public void RefreshAvailability()
     {
         if (Active) return;
+        var alarm = Due;
+        if (alarm != null && notifiedReminder != alarm.Id)
+        {
+            notifiedReminder = alarm.Id;
+            Refresh();
+            OpenWindow?.Invoke();
+        }
         var trimmed = profile.Prune(DateTime.Now);
         if (trimmed.History.Length != profile.History.Length) Save(trimmed);
         var old = inputs; RefreshDevices();
@@ -90,7 +98,8 @@ public sealed partial class Host : IPresentationHost, IDisposable
         var enabled = new HashSet<Request>{Request.Apply,Request.Finish,Request.Pause,Request.Cancel,Request.Review,Request.Confirm,
             Request.AddEntry,Request.RemoveEntry,Request.ClearHistory,Request.RemoveHistory,Request.Copy,Request.ClearLocal,
             Request.ImportEntries,Request.ExportEntries,Request.ExportHistory,Request.PermissionSettings,
-            Request.SendPrompt, Request.CancelTask, Request.Authorise, Request.SaveAssistantStyle};
+            Request.SendPrompt, Request.CancelTask, Request.Authorise, Request.SaveAssistantStyle,
+            Request.SaveRoutine, Request.TestRoutine, Request.RemoveRoutine, Request.Undo, Request.ClearActivity, Request.DismissReminder};
         if (WindowsSpeech.Compiled) enabled.UnionWith([Request.Start, Request.Stop, Request.TestInput, Request.ImportModel, Request.Download]);
         if (WindowsSpeech.Compiled && engine != null && (s.Language is "Hinglish" or Models.Roman) && installed.Contains(s.Model))
             enabled.Add(Request.OpenGuide);
@@ -103,11 +112,23 @@ public sealed partial class Host : IPresentationHost, IDisposable
         {
             AssistantStyle = profile.AssistantStyle,
             WriterAvailable = writer.Available,
-            PendingApprovalId = proposal?.Id,
+            PendingApprovalId = pendingPlan?.Id ?? proposal?.Id,
+            Routines = profile.Routines.Select(r => r.Trigger).ToArray(),
+            Steps = CommandParser.Steps.ToArray(),
+            RoutineLog = string.Join("\n", activityLog.Reverse()),
+            DryRun = dryRun,
+            IsPlan = planVisible,
+            PlanText = planText,
+            RunningPlan = executing != null,
+            UndoId = undo?.Id ?? "",
+            UndoLabel = undo == null ? "" : $"Undo {undo.After.ToLowerInvariant()} · {undo.Target.App}",
+            Reminders = profile.Reminders.OrderBy(r => r.Due).ToArray(),
+            ReminderId = Due?.Id ?? "",
+            ReminderMessage = Due?.Text ?? "",
             Conversation = response,
             TaskInfo = taskDetail,
-            TaskPercent = drafting == null ? null : 0,
-            ApprovalLabel = proposal?.Effect switch
+            TaskPercent = executing != null ? progress : drafting == null ? null : 0,
+            ApprovalLabel = pendingPlan != null ? "Run plan" : proposal?.Effect switch
             {
                 AssistantEffect.Note => "Save note",
                 AssistantEffect.Copy => "Copy result",
@@ -356,7 +377,11 @@ public sealed partial class Host : IPresentationHost, IDisposable
             case Request.SendPrompt:
                 return await SubmitAsync((AssistantInput)p!, token);
             case Request.Authorise:
-                return Approve((AssistantApproval)p!, token);
+                return pendingPlan != null ? await RunPlanAsync((AssistantApproval)p!, token) : Approve((AssistantApproval)p!, token);
+            case Request.TestRoutine or Request.SaveRoutine or Request.RemoveRoutine or Request.DismissReminder or Request.ClearActivity:
+                return ManageRoutine(action.Kind, p);
+            case Request.Undo:
+                return await UndoWindowAsync((string)p!, token);
             case Request.SaveAssistantStyle:
                 if (p is not string style || style.Length > 160 || style.Any(char.IsControl))
                     throw new ArgumentException("Invalid writing style.");
@@ -423,7 +448,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
             case Request.ClearHistory: Save(profile with { History = [] }); return "History cleared.";
             case Request.ClearLocal:
                 if (profile.Settings.AutoStart) SetStartup(false);
-                ResetAssistant(); writer.RemoveModel();
+                ResetAssistant(); activityLog.Clear(); undo = null; dryRun = ""; writer.RemoveModel();
                 engine?.ReleaseModel(); models.RemoveInstalled(); installed.Clear();
                 Shortcut?.Clear(); shortcutUnavailable = false; Save(new()); RefreshDevices(); Refresh();
                 return "Local profile and installed models cleared. Run Setup to start again.";

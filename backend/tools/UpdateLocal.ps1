@@ -12,8 +12,15 @@ $warm = 'b44fb6d786c14e0c571c878e63dd7fc58ba85c01'
 $mixed = 'd64b49b74a41a9b7745eeb15c77f71fb6782a808'
 $layout = '7e55f18323e137a96a8eb3fb03b48d3bbd8c962b'
 $turbo = '65da38064ee5be674acf28c3c4227a8e5724d2c0'
-$revisions = @($base, $mic, $accuracy, $warm, $mixed, $layout, $turbo, 'd55ae3dcef0ae09d83b412a7c9f906955905aa0f', '35b992145c2a399478139e1ff911cc645344fa11', '515cf2b85babef010ef60e3d5e4d94d966a8c8f7', 'c59b52125186ab6dc43590c45d9f5e5bc7ba773b', '55e9ee9277da43a16322d926001512621593e7f8', '6496ec271aca94e0b3127df545d690e1de49a02b', '1ec8eea67a4c8293e2097c0f9961a3a4affaf3ca', '076c440a8a29fb1a22c75b983f6f6e03697f6f50', '1d7046b79667fc4fd99f374aea836510909b1418', '8915921df180163dd8bf6b74e29f6c3a8181fae5', '799910173f07ff21c46f083ded19c4e2e22af25f', '0a29bd73eee916b318bd154ff22f02992577b9d7', 'e8f5012613e21f90b93c61ee4ed1dba9c8b0182b', 'a4779bd232dbdb3fdf3f7696602725e664fc74b2', '994a3da3d3bee0fb256715750584d63040ae8e4d', 'e916887baab3b1fa9dd2dc9532c68b13eb81f96b', '64582fbc5bda28932285d8b0c29214865add7348', '908cb38f5a414ec190fd705f32d8cf4292e81f2c')
+$revisions = @($base, $mic, $accuracy, $warm, $mixed, $layout, $turbo, 'd55ae3dcef0ae09d83b412a7c9f906955905aa0f', '35b992145c2a399478139e1ff911cc645344fa11', '515cf2b85babef010ef60e3d5e4d94d966a8c8f7', 'c59b52125186ab6dc43590c45d9f5e5bc7ba773b', '55e9ee9277da43a16322d926001512621593e7f8', '6496ec271aca94e0b3127df545d690e1de49a02b', '1ec8eea67a4c8293e2097c0f9961a3a4affaf3ca', '076c440a8a29fb1a22c75b983f6f6e03697f6f50', '1d7046b79667fc4fd99f374aea836510909b1418', '8915921df180163dd8bf6b74e29f6c3a8181fae5', '799910173f07ff21c46f083ded19c4e2e22af25f', '0a29bd73eee916b318bd154ff22f02992577b9d7', 'e8f5012613e21f90b93c61ee4ed1dba9c8b0182b', 'a4779bd232dbdb3fdf3f7696602725e664fc74b2', '994a3da3d3bee0fb256715750584d63040ae8e4d', 'e916887baab3b1fa9dd2dc9532c68b13eb81f96b', '64582fbc5bda28932285d8b0c29214865add7348', '908cb38f5a414ec190fd705f32d8cf4292e81f2c', '3553b3ed1a905f9663051f11f6f3001b0fe68e26')
 $files = @(
+    'backend/src/App/Automation.cs',
+    'backend/src/App/CommandParser.cs',
+    'backend/src/App/WindowControl.cs',
+    'backend/tests/Backend.Tests/AutomationTests.cs',
+    'backend/tests/Backend.Tests/DesktopFlow.cs',
+    'frontend/src/DesktopUI/Workflows/RoutinesView.xaml',
+    'frontend/src/DesktopUI/Views/MainView.xaml',
     'backend/src/App/AssistantActions.cs',
     'backend/src/App/LocalWriter.cs',
     'backend/src/App/assistant_worker.py',

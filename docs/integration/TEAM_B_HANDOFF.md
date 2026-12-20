@@ -2,9 +2,13 @@
 
 **Status on 19 December 2026** · Team B's preview is in [frontend/](../../frontend/). Team A should add the production host, contracts and services in [backend/](../../backend/). No production services are connected yet. Shared handoff documents stay in `docs/integration/` at the repository root.
 
+## Integrated routines · 20 December 2026
+
+The integrated Windows host accepts `SaveRoutine(Routine)`, `TestRoutine(Routine|string)`, `RemoveRoutine(string)`, `DismissReminder(string)`, `ClearActivity` and `Undo(string)`. Undo takes the current one-use ID. A dry run returns `DryRun` without an approval. **Review in Assistant** submits the named command through the same `SendPrompt` path as a spoken instruction. Display the complete step list in `Conversation` and show `PlanText` separately. No action begins until the matching approval is consumed. `TaskPercent`, `RunningPlan` and `TaskInfo` cover progress and cancellation. See [permissions and examples](../../backend/README.md#voice-commands-and-personal-routines).
+
 ## Integrated Assistant · 20 December 2026
 
-On `team-a/backend`, the Windows host supports `SendPrompt(AssistantInput)`, `SaveAssistantStyle(string)`, `CancelTask` and `Authorise(AssistantApproval)`. The approval includes the proposal ID and the exact instruction, user-supplied text and style. The host checks both and consumes the proposal once. `WriterAvailable` enables model shortcuts. Local app and note requests are available independently. `AssistantPrompt` fills only the instruction field and requires a separate submission. The preview remains simulated and accepts the original string payloads. Routines are still disabled in production. See [installation and limits](../../backend/README.md#offline-assistant).
+On `team-a/backend`, the Windows host supports `SendPrompt(AssistantInput)`, `SaveAssistantStyle(string)`, `CancelTask` and `Authorise(AssistantApproval)`. The approval includes the proposal ID and the exact instruction, user-supplied text and style. The host checks both and consumes the proposal once. `WriterAvailable` enables model shortcuts. Local app and note requests are available independently. `AssistantPrompt` fills only the instruction field and requires a separate submission. The preview remains simulated and accepts the original string payloads. The subsequent routines integration is described above. See [installation and limits](../../backend/README.md#offline-assistant).
 
 ## Quick review
 

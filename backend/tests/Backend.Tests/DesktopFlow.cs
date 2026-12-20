@@ -13,7 +13,8 @@ static partial class Program
 {
     sealed class LocalImport(string path) : IDialogs
     {
-        public bool Confirm(string question) => false;
+        public bool Approve { get; set; }
+        public bool Confirm(string question) => Approve;
         public string? PickFile(Request purpose) => purpose == Request.ImportModel ? path : null;
     }
 
@@ -44,8 +45,11 @@ static partial class Program
         var shortcut = new ShortcutProbe();
         try
         {
-            using var host = new Host(new LocalStore(folder), models, device, new WindowsSpeech(), device, ui) { Shortcut = shortcut };
-            using var vm = new Shell(host, new LocalImport(model));
+            var effects = new ActionRecorder();
+            var dialogs = new LocalImport(model);
+            using var host = new Host(new LocalStore(folder), models, device, new WindowsSpeech(), device, ui,
+                new TestWriter(), effects, new FakeWindows()) { Shortcut = shortcut };
+            using var vm = new Shell(host, dialogs);
             vm.Navigate("Setup");
             var window = new DesktopWindow(vm) { Opacity = 0, ShowActivated = false, ShowInTaskbar = false };
             Exception? error = null;
@@ -95,6 +99,38 @@ static partial class Program
                     await host.OnShortcutAsync();
                     Check(vm.Live.Recording, "shortcut after resume");
                     await vm.RunAsync("Abort");
+
+                    vm.Navigate("Routines");
+                    vm.Trigger = "Work mode";
+                    vm.ActionChoice = "Open Calculator";
+                    await vm.RunAsync("AddStep");
+                    vm.ActionChoice = "Open Paint";
+                    await vm.RunAsync("AddStep");
+                    await vm.RunAsync("TestDraft");
+                    Check(vm.HasDryRun && vm.Data.Routines.Count == 0 && effects.Done.Count == 0, "test a draft without saving");
+                    await vm.RunAsync("SaveRoutine");
+                    Check(vm.RoutineChoice == "Work mode" && vm.Sequence.Count == 0, "saved workflow selected");
+                    await vm.RunAsync("ReviewRoutine");
+                    Check(vm.Title == "Assistant" && vm.Data.IsPlan && vm.CanApprove && !vm.CanReuse, "live plan preview");
+                    await vm.RunAsync("Authorise");
+                    Check(effects.Done.Count == 0 && vm.CanApprove, "declined dialog keeps plan pending");
+                    vm.Prompt = "Open File Explorer";
+                    Check(!vm.CanApprove, "editing revokes the approval immediately");
+                    vm.Navigate("Routines");
+                    await vm.RunAsync("ReviewRoutine");
+                    dialogs.Approve = true;
+                    await vm.RunAsync("Authorise");
+                    Check(effects.Done.Count == 2 && effects.Done[0].Effect == AssistantEffect.Calculator &&
+                        effects.Done[1].Effect == AssistantEffect.Paint && !vm.CanApprove && vm.HasRunLog,
+                        "approved plan reaches the isolated adapter in order");
+                    await vm.RunAsync("ClearAssistant");
+                    vm.Prompt = "Maximize Notepad";
+                    await vm.RunAsync("SendPrompt");
+                    await vm.RunAsync("Authorise");
+                    vm.Navigate("Routines");
+                    Check(vm.CanUndoWindow, "undo available in routines");
+                    await vm.RunAsync("Undo");
+                    Check(!vm.CanUndoWindow && vm.Data.History.Count == 0, "undo clears token and keeps history private");
                 }
                 catch (Exception ex) { error = ex; }
                 finally { window.Close(); }

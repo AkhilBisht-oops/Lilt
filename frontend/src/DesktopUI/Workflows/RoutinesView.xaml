@@ -3,35 +3,93 @@
     <ResourceDictionary Source="/DesktopUI;component/Styles/System.xaml"/>
   </UserControl.Resources>
   <StackPanel>
-    <TextBlock Text="Routines" Style="{StaticResource Heading}"/>
+    <DockPanel>
+      <Button DockPanel.Dock="Right" Content="Go to Assistant" Command="{Binding Go}" CommandParameter="Assistant"/>
+      <TextBlock Text="Routines" Style="{StaticResource Heading}"/>
+    </DockPanel>
+    <TextBlock Text="Give a sequence a short name. In Assistant, say “Run work mode” or type the command." Style="{StaticResource Hint}" Margin="0,0,0,16"/>
     <Border Style="{StaticResource Panel}">
       <StackPanel>
-        <TextBlock Text="Saved routines" Style="{StaticResource Label}"/>
-        <ComboBox AutomationProperties.Name="Saved routines" SelectedItem="{Binding RoutineChoice}" ItemsSource="{Binding Data.Routines}"/>
-        <WrapPanel>
-          <Button Content="Test selected" Command="{Binding Run}" CommandParameter="TestRoutine"/>
-          <Button Content="Undo last supported action" Command="{Binding Run}" CommandParameter="Undo"/>
-        </WrapPanel>
-        <TextBlock Text="New voice trigger" Style="{StaticResource Label}"/>
-        <TextBox AutomationProperties.Name="New voice trigger" Text="{Binding Trigger,UpdateSourceTrigger=PropertyChanged}"/>
-        <TextBlock Text="Choose a step" Style="{StaticResource Label}"/>
-        <ComboBox AutomationProperties.Name="Choose a step" SelectedItem="{Binding ActionChoice}" ItemsSource="{Binding Data.Steps}"/>
-        <TextBlock Text="Step parameter (optional)" Style="{StaticResource Label}"/>
-        <TextBox AutomationProperties.Name="Step parameter" Text="{Binding StepParameter,UpdateSourceTrigger=PropertyChanged}"/>
-        <WrapPanel>
-          <Button Content="Add step" Command="{Binding Run}" CommandParameter="AddStep"/>
-          <Button Content="Remove last" Command="{Binding Run}" CommandParameter="RemoveStep"/>
-        </WrapPanel>
-        <ItemsControl ItemsSource="{Binding Sequence}"/>
-        <TextBlock Text="Permissions" Style="{StaticResource Label}"/>
-        <TextBlock Text="{Binding Data.Permissions}" Style="{StaticResource Hint}"/>
+        <StackPanel Visibility="{Binding HasRoutines,Converter={StaticResource Bool}}">
+          <TextBlock Text="Saved routines" Style="{StaticResource Label}"/>
+          <ComboBox AutomationProperties.Name="Saved routines" SelectedItem="{Binding RoutineChoice}" ItemsSource="{Binding Data.Routines}"/>
+          <WrapPanel>
+            <Button Content="Review in Assistant" Command="{Binding Run}" CommandParameter="ReviewRoutine" Style="{StaticResource Primary}"/>
+            <Button Content="Test selected" Command="{Binding Run}" CommandParameter="TestRoutine"/>
+            <Button Content="Remove" Command="{Binding Run}" CommandParameter="RemoveRoutine"/>
+          </WrapPanel>
+          <TextBlock Style="{StaticResource Hint}" Text="Test checks the steps without opening apps, creating files or using the clipboard."/>
+        </StackPanel>
+        <StackPanel Visibility="{Binding HasRoutines,Converter={StaticResource If},ConverterParameter=False}">
+          <TextBlock Text="Try a two-step routine" Style="{StaticResource Label}"/>
+          <TextBlock Text="Start with an example that opens Notepad and Calculator. Review and save it below." Style="{StaticResource Hint}"/>
+          <Button Content="Use Work mode example" Command="{Binding Run}" CommandParameter="ExampleRoutine" HorizontalAlignment="Left"/>
+        </StackPanel>
+        <Border Visibility="{Binding HasDryRun,Converter={StaticResource Bool}}" CornerRadius="8" Background="{DynamicResource Tint}" Padding="12" Margin="0,6">
+          <TextBlock Text="{Binding Data.DryRun}" AutomationProperties.LiveSetting="Polite"/>
+        </Border>
+      </StackPanel>
+    </Border>
+    <Border Style="{StaticResource Panel}">
+      <StackPanel>
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="Start over" Command="{Binding Run}" CommandParameter="NewRoutine"/>
+          <TextBlock Text="New routine" Style="{StaticResource Label}"/>
+        </DockPanel>
+        <TextBlock Style="{StaticResource Hint}" Text="Voice trigger · enter the name only, such as Work mode"/>
+        <TextBox AutomationProperties.Name="Voice trigger" MaxLength="64" Text="{Binding Trigger,UpdateSourceTrigger=PropertyChanged}"/>
+        <TextBlock Text="Add a step" Style="{StaticResource Label}"/>
+        <DockPanel>
+          <Button Content="Add step" Command="{Binding Run}" CommandParameter="AddStep" DockPanel.Dock="Right"/>
+          <ComboBox AutomationProperties.Name="Step type" SelectedItem="{Binding ActionChoice}" ItemsSource="{Binding Data.Steps}"/>
+        </DockPanel>
+        <TextBlock Text="{Binding ParameterHint}" Style="{StaticResource Hint}"/>
+        <TextBox AutomationProperties.Name="Step parameter" MaxLength="1000" Visibility="{Binding HasParameter,Converter={StaticResource Bool}}" Text="{Binding StepParameter,UpdateSourceTrigger=PropertyChanged}"/>
+        <DockPanel Margin="0,8,0,0">
+          <Button DockPanel.Dock="Right" Content="Remove last" Command="{Binding Run}" CommandParameter="RemoveStep"/>
+          <TextBlock Text="{Binding Sequence.Count,StringFormat='Sequence  ·  {0} of 8'}" Style="{StaticResource Label}"/>
+        </DockPanel>
+        <ItemsControl ItemsSource="{Binding Sequence}" AlternationCount="8">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Background="{DynamicResource Tint}" CornerRadius="8" Padding="12,8" Margin="0,0,0,5">
+                <DockPanel>
+                  <TextBlock Text="→" Foreground="{DynamicResource Emphasis}" FontWeight="Bold" Margin="0,0,12,0"/>
+                  <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+                </DockPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="Names and step parameters are saved on this PC. Each run needs approval. You can stop between steps. Completed steps remain in effect." Style="{StaticResource Hint}"/>
         <WrapPanel>
           <Button Content="Save routine" Command="{Binding Run}" CommandParameter="SaveRoutine" Style="{StaticResource Primary}"/>
-          <Button Content="Cancel task" Command="{Binding Run}" CommandParameter="CancelTask"/>
+          <Button Content="Test draft" Command="{Binding Run}" CommandParameter="TestDraft"/>
         </WrapPanel>
-        <TextBlock Text="Activity" Style="{StaticResource Label}"/>
-        <ProgressBar Value="{Binding Data.TaskPercent,Mode=OneWay,TargetNullValue=0}" Height="5" Margin="0,8" AutomationProperties.Name="Routine progress"/>
-        <TextBlock Text="{Binding Data.RoutineLog}" Style="{StaticResource Hint}"/>
+      </StackPanel>
+    </Border>
+    <Border Style="{StaticResource Panel}" Visibility="{Binding HasReminders,Converter={StaticResource Bool}}">
+      <StackPanel>
+        <TextBlock Text="Reminders" Style="{StaticResource Label}"/>
+        <TextBlock Text="Keep Lilt running to see alerts. Overdue reminders appear the next time you open it." Style="{StaticResource Hint}"/>
+        <ComboBox ItemsSource="{Binding Data.Reminders}" SelectedItem="{Binding SelectedReminder}" AutomationProperties.Name="Reminders"/>
+        <Button Command="{Binding Run}" CommandParameter="RemoveReminder" Content="Remove selected" HorizontalAlignment="Left"/>
+      </StackPanel>
+    </Border>
+    <Border Style="{StaticResource Panel}">
+      <StackPanel>
+        <TextBlock Text="Activity this session" Style="{StaticResource Label}"/>
+        <TextBlock Text="Only the last 40 action types and their status appear here. Undo is available for the latest supported window change." Style="{StaticResource Hint}"/>
+        <StackPanel Visibility="{Binding Data.RunningPlan,Converter={StaticResource Bool}}">
+          <TextBlock Text="{Binding Data.TaskInfo}"/>
+          <ProgressBar Value="{Binding Data.TaskPercent,Mode=OneWay,TargetNullValue=0}" Height="5" Margin="0,8" AutomationProperties.Name="Routine progress"/>
+          <Button Content="Stop plan" Command="{Binding Run}" CommandParameter="CancelTask" HorizontalAlignment="Left"/>
+        </StackPanel>
+        <TextBox Text="{Binding Data.RoutineLog,Mode=OneWay}" Visibility="{Binding HasRunLog,Converter={StaticResource Bool}}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="160" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Action history"/>
+        <WrapPanel>
+          <Button Content="{Binding Data.UndoLabel}" Command="{Binding Run}" CommandParameter="Undo" Visibility="{Binding CanUndoWindow,Converter={StaticResource Bool}}"/>
+          <Button Content="Clear activity" Command="{Binding Run}" CommandParameter="ClearActivity" Visibility="{Binding HasRunLog,Converter={StaticResource Bool}}"/>
+        </WrapPanel>
       </StackPanel>
     </Border>
   </StackPanel>

@@ -62,6 +62,15 @@
           <TextBlock AutomationProperties.LiveSetting="Polite" Text="{Binding Message}" VerticalAlignment="Center"/>
         </DockPanel>
       </Border>
+      <Border DockPanel.Dock="Bottom" Visibility="{Binding HasReminder,Converter={StaticResource Bool}}" Background="{DynamicResource Tint}" Padding="18,10">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="Done" Command="{Binding Run}" CommandParameter="DismissReminder"/>
+          <StackPanel>
+            <TextBlock Text="Reminder" FontWeight="SemiBold"/>
+            <TextBlock Text="{Binding Data.ReminderMessage}" AutomationProperties.LiveSetting="Assertive" TextWrapping="Wrap"/>
+          </StackPanel>
+        </DockPanel>
+      </Border>
       <StackPanel DockPanel.Dock="Bottom" Visibility="{Binding Live.NeedsReview,Converter={StaticResource Bool}}" Background="{DynamicResource Tint}">
         <TextBlock Text="{Binding Live.Text}" Margin="16,6" MaxHeight="66"/>
         <WrapPanel Margin="16,0">
