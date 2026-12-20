@@ -261,13 +261,25 @@ static partial class Program
                     Check(recorder.Done.Count == 4 && !assistant.CanApprove, "uncertain recording cannot send a search");
                     await Say("How do I open Chrome and search for weather?");
                     Check(recorder.Done.Count == 4 && writer.Last != null, "questions do not send queries");
+                    writer.Last = null;
+                    await Say(EditorRequest, pause: true);
+                    Check(recorder.Done.Count == 5 && recorder.Done.Last().Text == "Open Lilt workspace in Antigravity IDE" &&
+                        writer.Last == null && !assistant.CanApprove, "voice project command targets the IDE exactly once");
+                    assistant.Prompt = LitRequest;
+                    await assistant.RunAsync("Ask");
+                    Check(recorder.Done.Count == 6 && recorder.Done.Last().Text == "Open Lilt workspace in Antigravity IDE" &&
+                        !assistant.CanApprove, "typed lit project opens the same workspace");
+                    scripted.ReviewSpeech = true;
+                    await Say(EditorRequest);
+                    scripted.ReviewSpeech = false;
+                    Check(recorder.Done.Count == 6 && !assistant.CanApprove, "uncertain voice cannot open the editor");
                     recorder.BlankAvailable = false;
                     await Say("Open notebook and type a new message.");
-                    Check(assistant.CanApprove && recorder.Done.Count == 4 && recorder.Drafts.Count == 3 &&
+                    Check(assistant.CanApprove && recorder.Done.Count == 6 && recorder.Drafts.Count == 3 &&
                         assistant.Data.TaskInfo.Contains("blank Notepad"), "no unverified editor or automatic save");
                     await assistant.RunAsync("Talk");
                     assistant.Navigate("Home");
-                    Check(!assistant.Live.Active && recorder.Done.Count == 4, "leaving Assistant cancels capture");
+                    Check(!assistant.Live.Active && recorder.Done.Count == 6, "leaving Assistant cancels capture");
                 }
                 catch (Exception ex) { error = ex; }
                 finally { window.Close(); }

@@ -118,6 +118,12 @@ public sealed partial class Host
         foreach (var step in steps)
         {
             string launch = BrowserSearch.IsSearch(step.Name) ? "Open " + step.Name[7..] : step.Name;
+            if (launch == EditorProject.Step && actions is WindowsAssistantActions)
+            {
+                launch = EditorProject.Launch;
+                if (EditorProject.Find() == null)
+                    return AssistantError("I couldn’t find Lilt.code-workspace beside this build’s backend folder. No steps ran.");
+            }
             if (actions is WindowsAssistantActions && !DesktopApps.Available(launch))
                 return AssistantError($"I couldn’t find {launch[5..]} in its standard install folder. No steps ran.");
             AppWindow? bound = null;
@@ -237,6 +243,7 @@ public sealed partial class Host
     {
         Calculate => "Calculator",
         Draft => "Notepad",
+        EditorProject.Step => EditorProject.Editor,
         _ when BrowserSearch.IsSearch(name) => name[7..],
         _ when name.StartsWith("Open ", StringComparison.Ordinal) && name != Site && name != OpenNote => name[5..],
         _ => null
@@ -350,6 +357,11 @@ public sealed partial class Host
             if (plan.Steps is [{ Step: var only }] && DirectStep(only))
             {
                 if (only.Name == Calculate) response = "";
+                else if (only.Name == EditorProject.Step)
+                {
+                    taskDetail = "Asked Antigravity IDE to open Lilt.code-workspace.";
+                    response = "";
+                }
                 else if (BrowserSearch.IsSearch(only.Name))
                 {
                     taskDetail = $"Requested a search in {only.Name[7..]} for “{only.Parameter}”.";

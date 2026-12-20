@@ -76,6 +76,13 @@ The first verified Qwen3 run changed the timing of a Hindi message. Translation 
 - To extend `--apps-voice`, provide the original six recordings and indices 6 through 11 per synthetic voice. Use “Open Chrome and search Chat G P T”, “Open Chrome and Paint and Calculator at the same time”, “Open Google Chrome and search for weather and open Paint”, “Open Calculator and calculate five times six then open notebook”, “Open Chrome and Notepad and write test message” and “How do I open Chrome and search for weather?”.
 - The two additional live checks are opt-in. With Notepad, Paint and Calculator closed, `--multi-live` opens them together and verifies 5 × 6 in Calculator. `--chrome-search-live` requests a real Google search for “ChatGPT” in Chrome. It checks the launch and browser process only. Verify page loading separately. These tests leave the windows open.
 
+## Antigravity IDE and the Lilt workspace
+
+- Added an IDE launch and a separate fixed Lilt workspace action. An adjacent launch of the same editor is folded into the workspace action. The installed development build looks for `Lilt.code-workspace` next to its own `backend` folder. No arbitrary file paths, scripts, flags, environment expansion or shell invocation are accepted.
+- `--editor-test` checks the two observed transcripts, direct and ordered requests, questions, note text, malformed input and review mode with simulated launches. The desktop suite also covers voice and typed submission and low-confidence speech.
+- `--editor-voice <profile> <clips>` uses the app speech harness and the five clip indices “Open Antigravity”, “Open Antigravity and open file of lead project in Antigravity”, “Open Antigravity and open file of lit project in Antigravity”, “Open the Lilt project in Antigravity” and “How do I open the Lilt project in Antigravity?”. Use one or two voices, each with mono 16 kHz signed little-endian PCM.
+- `--editor-live` is opt-in. It opens the development workspace in the installed IDE and checks for a responding Lilt window. It leaves the IDE open and never accepts trust prompts.
+
 ## Next acceptance work
 
 1. Run two physical microphone tests with English, Hindi and mixed speech. Measure short-phrase latency, check silence in noisy rooms and confirm device disconnect recovery. Check both mixed-script and Roman settings with Tara.

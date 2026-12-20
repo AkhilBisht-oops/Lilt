@@ -25,6 +25,8 @@ internal static class DesktopApps
         new("Brave", ["brave browser", "ब्रेव", "ब्रेव ब्राउजर"],
             @"BraveSoftware\Brave-Browser\Application\brave.exe", @"BraveSoftware\Brave-Browser\Application\brave.exe"),
         new("Firefox", ["mozilla firefox", "fire fox", "फायरफॉक्स"], @"Mozilla Firefox\firefox.exe"),
+        new(EditorProject.Editor, ["antigravity", "antigravity i d e", "google antigravity", "google antigravity ide", "एंटीग्रैविटी", "एंटी ग्रेविटी"],
+            @"Antigravity IDE\Antigravity IDE.exe", @"Programs\Antigravity IDE\Antigravity IDE.exe"),
         new("VS Code", ["vscode", "v s code", "visual studio code", "वी एस कोड", "वीएस कोड"],
             @"Microsoft VS Code\Code.exe", @"Programs\Microsoft VS Code\Code.exe"),
         new("Word", ["ms word", "m s word", "microsoft word", "एम एस वर्ड", "माइक्रोसॉफ्ट वर्ड"],
@@ -41,11 +43,12 @@ internal static class DesktopApps
     static readonly Dictionary<string, App> Extra = Catalog.Where(a => a.RelativePath != null)
         .ToDictionary(a => "Open " + a.Name, StringComparer.Ordinal);
 
-    public static IEnumerable<string> ExtraSteps => Extra.Keys;
-    public static bool IsExtra(string step) => Extra.ContainsKey(step);
+    public static IEnumerable<string> ExtraSteps => Extra.Keys.Append(EditorProject.Step);
+    public static bool IsExtra(string step) => step == EditorProject.Step || Extra.ContainsKey(step);
     public static string? Resolve(string words)
     {
         var text = CommandParser.Key(words).ToLowerInvariant().Normalize();
+        text = Regex.Replace(text, @"\banti[-‐‑ ]gravity\b", "antigravity");
         text = Regex.Replace(text, @"^(?:the |my |a |an )?(?:new |blank )?", "");
         text = Regex.Replace(text, @"(?: app| application)?(?: for me)?(?:,? please)?$", "");
         return Names.GetValueOrDefault(text.Trim());
@@ -65,17 +68,25 @@ internal static class DesktopApps
         return null;
     }
 
-    public static bool Available(string step) => !Extra.TryGetValue(step, out var app) || InstalledPath(app) != null;
+    public static bool Available(string step) => step == EditorProject.Step
+        ? Available(EditorProject.Launch) && EditorProject.Find() != null
+        : !Extra.TryGetValue(step, out var app) || InstalledPath(app) != null;
 
     internal static ProcessStartInfo StartInfo(string step, string? query = null)
     {
-        if (!Extra.TryGetValue(step, out var app) || InstalledPath(app) is not string path)
+        bool workspace = step == EditorProject.Step;
+        if (!Extra.TryGetValue(workspace ? EditorProject.Launch : step, out var app) || InstalledPath(app) is not string path)
             throw new InvalidOperationException("App is unavailable.");
         var start = new ProcessStartInfo(path)
         {
             WorkingDirectory = Path.GetDirectoryName(path)!, UseShellExecute = false
         };
-        if (query != null) start.ArgumentList.Add(BrowserSearch.Address(step[5..], query));
+        if (workspace)
+        {
+            if (query != null) throw new ArgumentException("A workspace cannot take a query.");
+            start.ArgumentList.Add(EditorProject.Find() ?? throw new IOException("Lilt workspace unavailable."));
+        }
+        else if (query != null) start.ArgumentList.Add(BrowserSearch.Address(step[5..], query));
         return start;
     }
 

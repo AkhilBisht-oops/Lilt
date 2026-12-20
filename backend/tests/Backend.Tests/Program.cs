@@ -352,6 +352,13 @@ static partial class Program
             }
             if (args is ["--multi-live"]) { await MultiLive(folder, search: false); return; }
             if (args is ["--chrome-search-live"]) { await MultiLive(folder, search: true); return; }
+            if (args is ["--editor-voice", var editorRoot, var editorClips])
+            {
+                await RunSpeechOnUI(ui => AppSpeech(folder, editorRoot, editorClips, ui, editor: true));
+                return;
+            }
+            if (args is ["--editor-live"]) { await LiveEditor(folder); return; }
+            if (args is ["--editor-test"]) { await EditorChecks(folder); return; }
             if (args is ["--multi-test"]) { await MultiTaskChecks(folder); return; }
             if (args is ["--apps-voice", var appProfile, var appClips])
             {
@@ -373,6 +380,7 @@ static partial class Program
             await CalculatorExamples(folder, false);
             await NotebookLaunch(folder);
             await MultiTaskChecks(folder);
+            await EditorChecks(folder);
             if (args is ["--agent-voice", var modelProfile, var syntheticDir])
             {
                 await AgentVoiceChecks(folder, modelProfile, syntheticDir);

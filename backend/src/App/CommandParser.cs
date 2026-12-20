@@ -281,6 +281,15 @@ internal static class CommandParser
             var action = Action.Match(part);
             string verb = action.Groups["verb"].Value.ToLowerInvariant();
             string target = action.Groups["app"].Value;
+            if (action.Success && !Regex.IsMatch(verb, @"^(?:maximi|minimi|restore)", Flags) &&
+                EditorProject.Matches(target, prior?.Name == EditorProject.Launch))
+            {
+                // "Open Antigravity and open the Lilt project" is one launch.
+                if (prior?.Name == EditorProject.Launch) steps.RemoveAt(steps.Count - 1);
+                steps.Add(new(EditorProject.Step, ""));
+                previousApp = EditorProject.Editor;
+                continue;
+            }
             var app = target.Equals("it", StringComparison.OrdinalIgnoreCase) ? previousApp : App(target);
             StepDraft? step = null;
             if (action.Success && app != null)
@@ -319,6 +328,8 @@ internal static class CommandParser
             {
                 if (action.Success)
                 {
+                    if (prior?.Name == EditorProject.Launch || target.Contains("project", StringComparison.OrdinalIgnoreCase))
+                        throw new ArgumentException("I couldn’t match that project. Try “Open Lilt project in Antigravity”. No steps ran.");
                     string appName = target.Length <= 60 ? target : target[..57] + "…";
                     throw new ArgumentException($"I couldn’t match “{appName}” to an app. Try “Open notebook” or “Open Chrome”. Nothing opened.");
                 }

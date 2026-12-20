@@ -10,7 +10,7 @@ namespace Backend.Tests;
 
 static partial class Program
 {
-    static async Task AppSpeech(string folder, string root, string clips, SynchronizationContext ui)
+    static async Task AppSpeech(string folder, string root, string clips, SynchronizationContext ui, bool editor = false)
     {
         using var http = new HttpClient(new ModelTraffic { Offline = true });
         using var models = new Models(Path.Combine(root, "Models"), http);
@@ -32,7 +32,8 @@ static partial class Program
             for (int voice = 0; voice < 2; voice++)
             {
                 if (!File.Exists(Path.Combine(clips, $"{voice}-0.pcm"))) continue;
-                for (int index = 0; index < (File.Exists(Path.Combine(clips, $"{voice}-6.pcm")) ? 12 : 6); index++)
+                int cases = editor ? 5 : File.Exists(Path.Combine(clips, $"{voice}-6.pcm")) ? 12 : 6;
+                for (int index = 0; index < cases; index++)
                 {
                     await vm.RunAsync("ClearAssistant");
                     writer.Last = null;
@@ -44,7 +45,12 @@ static partial class Program
                     try { await SpeakOnce(vm, device); }
                     finally { Array.Clear(pcm); Array.Clear(device.Playback); device.Playback = null; }
                     var actual = string.Join(",", effects.Done.Select(e => e.Effect == AssistantEffect.DesktopApp ? e.Text : e.Effect.ToString()));
-                    bool correct = index switch
+                    bool correct = editor ? index switch
+                    {
+                        0 => actual == "Open Antigravity IDE",
+                        1 or 2 or 3 => actual == "Open Lilt workspace in Antigravity IDE",
+                        _ => actual == "" && writer.Last != null && !vm.Data.IsPlan
+                    } : index switch
                     {
                         0 => actual == "Notepad",
                         1 => actual == "Notepad,Paint",
@@ -60,7 +66,9 @@ static partial class Program
                         10 => actual == "Open Chrome" && effects.Drafts.Count == 1,
                         _ => actual == "" && writer.Last != null && !vm.Data.IsPlan
                     };
-                    correct &= !vm.CanApprove && (index is 3 or 11 || writer.Last == null) &&
+                    if (editor) correct &= !vm.CanApprove && effects.Drafts.Count == 0 &&
+                        calc.Completed.Count == 0 && (index == 4 || writer.Last == null);
+                    else correct &= !vm.CanApprove && (index is 3 or 11 || writer.Last == null) &&
                         (index is 2 or 10 || effects.Drafts.Count == 0) && (index == 9 || calc.Completed.Count == 0);
                     if (correct) passed++;
                     total++;
@@ -69,7 +77,7 @@ static partial class Program
             }
         }
         Console.WriteLine($"Verified {passed}/{total} app requests.");
-        Check(passed == total && total >= 18 && device.Inserted == 0 && host.Current.History.Count == 0, "one-tap app requests");
+        Check(passed == total && total >= (editor ? 15 : 18) && device.Inserted == 0 && host.Current.History.Count == 0, "one-tap app requests");
     }
 
     // Opt-in only. Use a fixed harmless sample in a new blank editor.
