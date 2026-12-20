@@ -129,7 +129,10 @@ static partial class Program
                 Check(writer.Last == null && host.Current.Conversation.Contains(new Calculation(keys, expected).Display),
                     "fully parsed Calculator command " + words);
             }
-            await Block("Open Calculator and display thirty thousand then launch Paint");
+            await Prepare("Open Calculator and display thirty thousand then launch Paint");
+            Check(host.Current.Conversation.Contains("30,000") && host.Current.Conversation.Contains("2.  Open Paint"),
+                "valid action after a complete calculation");
+            await Block("Open Calculator and display thirty thousand then delete files");
             await Block("Open Calculator and display one thousand thousand");
             await Block("Uh, open Calculator and calculator 5 times");
             await Block("Open Calculator and display the number");

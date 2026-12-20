@@ -34,12 +34,15 @@ public sealed partial class Host
         "Open Paint" => AssistantEffect.Paint,
         "Open File Explorer" => AssistantEffect.Explorer,
         "Open Settings" => AssistantEffect.Settings,
+        _ when BrowserSearch.IsSearch(action) => AssistantEffect.WebSearch,
         _ when DesktopApps.IsExtra(action) => AssistantEffect.DesktopApp,
         _ => throw new ArgumentException("Unknown application.")
     };
 
     static string Describe(StepDraft step) => step.Name switch
     {
+        Draft => "Enter in a new, unsaved Notepad draft · " + step.Parameter,
+        _ when BrowserSearch.IsSearch(step.Name) => step.Name[7..] + " · " + BrowserSearch.Address(step.Name[7..], step.Parameter),
         Calculate => "Open Calculator and enter " + Calculation.Parse(step.Parameter).Display,
         CommandParser.Wait => $"Wait {step.Parameter} seconds",
         CommandParser.Note => step.Parameter.Length == 0 ? "Save text as a new note" : "Save a new note · " + step.Parameter,
@@ -114,8 +117,9 @@ public sealed partial class Host
         var launching = new HashSet<string>();
         foreach (var step in steps)
         {
-            if (actions is WindowsAssistantActions && !DesktopApps.Available(step.Name))
-                return AssistantError($"I couldn’t find {step.Name[5..]} in its standard install folder. No steps ran.");
+            string launch = BrowserSearch.IsSearch(step.Name) ? "Open " + step.Name[7..] : step.Name;
+            if (actions is WindowsAssistantActions && !DesktopApps.Available(launch))
+                return AssistantError($"I couldn’t find {launch[5..]} in its standard install folder. No steps ran.");
             AppWindow? bound = null;
             if (step.Name.StartsWith("Open ", StringComparison.Ordinal) && step.Name is not (Site or OpenNote))
                 launching.Add(step.Name[5..]);
@@ -181,7 +185,9 @@ public sealed partial class Host
             ? "Check the numbers below. Lilt will open a new Calculator window and verify the result."
             : "Review every step before running. Stopping leaves completed actions in place.";
         pendingPlan = new(Guid.NewGuid().ToString("N"), input, planned.ToArray(), text, response);
-        if (runNow) return await RunPlanAsync(new(pendingPlan.Id, input), token);
+        if (runNow) return await RunPlanAsync(new(pendingPlan.Id, input), token,
+            parallel: !RequiresOrder(input.Instruction) && !steps.Any(s => IsControl(s.Name)) &&
+                !IsRoutineRequest(input.Instruction));
         Refresh();
         return "";
     }
@@ -227,7 +233,31 @@ public sealed partial class Host
         finally { busy = null; if (!disposed) Refresh(); }
     }
 
-    async Task<string> RunPlanAsync(AssistantApproval approval, CancellationToken token)
+    static string? AppTarget(string name) => name switch
+    {
+        Calculate => "Calculator",
+        Draft => "Notepad",
+        _ when BrowserSearch.IsSearch(name) => name[7..],
+        _ when name.StartsWith("Open ", StringComparison.Ordinal) && name != Site && name != OpenNote => name[5..],
+        _ => null
+    };
+
+    sealed class DraftUnavailable : Exception { }
+
+    async Task StartAppAsync(Operation op, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var step = op.Step;
+        if (step.Name == Calculate)
+            await calculator.ShowAsync(Calculation.Parse(step.Parameter), token);
+        else if (step.Name == Draft)
+        {
+            if (!await actions.TryOpenDraftAsync(step.Parameter, token)) throw new DraftUnavailable();
+        }
+        else await actions.LaunchAsync(LaunchEffect(step.Name), step.Name, step.Parameter, op.Id, token);
+    }
+
+    async Task<string> RunPlanAsync(AssistantApproval approval, CancellationToken token, bool parallel = false)
     {
         var plan = pendingPlan;
         if (plan == null || plan.Id != approval.Id || plan.Input != approval.Input || plan.Preview != response)
@@ -242,19 +272,51 @@ public sealed partial class Host
         string current = "";
         try
         {
-            foreach (var op in plan.Steps)
+            while (completed < plan.Steps.Length)
             {
                 ct.ThrowIfCancellationRequested();
+                var op = plan.Steps[completed];
                 var step = op.Step;
                 current = step.Name;
                 progress = completed * 100 / plan.Steps.Length;
+                // Only dispatch independent apps together. A wait, reminder,
+                // duplicate target or other dependency ends the group.
+                var targets = new HashSet<string>();
+                if (parallel)
+                    for (int i = completed; i < plan.Steps.Length; i++)
+                        if (AppTarget(plan.Steps[i].Step.Name) is not string name || !targets.Add(name)) break;
+                if (targets.Count > 1)
+                {
+                    var group = plan.Steps[completed..(completed + targets.Count)];
+                    taskDetail = "Starting " + string.Join(", ", targets) + "…";
+                    Refresh();
+                    ct.ThrowIfCancellationRequested();
+                    var tasks = group.Select(item => StartAppAsync(item, ct)).ToArray();
+                    try { await Task.WhenAll(tasks); }
+                    catch { /* All tasks have settled. Report each outcome below. */ }
+                    var failures = new List<string>();
+                    for (int i = 0; i < group.Length; i++)
+                    {
+                        string action = group[i].Step.Name;
+                        bool ok = tasks[i].IsCompletedSuccessfully;
+                        Log((ok ? "Completed · " : "Unconfirmed · ") + action);
+                        if (ok) completed++;
+                        else failures.Add(action);
+                    }
+                    if (failures.Count != 0)
+                    {
+                        taskDetail = (ct.IsCancellationRequested ? "Stopped. " : "") + $"Finished {completed} of {plan.Steps.Length}. " +
+                            "Couldn’t confirm " + string.Join(", ", failures) + ". Check those windows before retrying.";
+                        return "";
+                    }
+                    continue;
+                }
                 taskDetail = $"Step {completed + 1} of {plan.Steps.Length}  ·  {current}";
                 Refresh();
-                await Task.Delay(200, ct);
+                if (!parallel) await Task.Delay(200, ct);
                 ct.ThrowIfCancellationRequested();
                 if (IsControl(current)) await ApplyWindowAsync(op, opened, ct);
                 else if (current == CommandParser.Wait) await Task.Delay(TimeSpan.FromSeconds(int.Parse(step.Parameter)), ct);
-                else if (current == Calculate) await calculator.ShowAsync(Calculation.Parse(step.Parameter), ct);
                 else if (current == Remind)
                 {
                     string[] parts = step.Parameter.Split(' ', 2);
@@ -273,10 +335,10 @@ public sealed partial class Host
                 else if (current == CommandParser.Copy) actions.Execute(AssistantEffect.Copy, plan.Text, op.Id);
                 else if (!IsWriting(current))
                 {
-                    string app = current[5..];
+                    string app = AppTarget(current) ?? throw new InvalidOperationException();
                     if (plan.Steps.Any(s => IsControl(s.Step.Name) && s.Step.Parameter == app && s.Bound == null)
                         && windows.Find(app).Length != 0) throw new InvalidOperationException("Unexpected window.");
-                    actions.Execute(LaunchEffect(current), DesktopApps.IsExtra(current) ? current : "", op.Id);
+                    await StartAppAsync(op, ct);
                 }
                 completed++;
                 Log("Completed · " + current);
@@ -284,9 +346,15 @@ public sealed partial class Host
             taskDetail = plan.Steps is [{ Step.Name: Calculate } math]
                 ? "Verified in Windows Calculator · " + Calculation.Parse(math.Step.Parameter).Display
                 : $"Finished all {completed} steps.";
+            if (plan.Steps.Any(op => op.Step.Name == Draft)) taskDetail += " Use Ctrl+S in Notepad to save.";
             if (plan.Steps is [{ Step: var only }] && DirectStep(only))
             {
                 if (only.Name == Calculate) response = "";
+                else if (BrowserSearch.IsSearch(only.Name))
+                {
+                    taskDetail = $"Requested a search in {only.Name[7..]} for “{only.Parameter}”.";
+                    response = "";
+                }
                 else if (only.Name.StartsWith("Open ", StringComparison.Ordinal))
                 {
                     taskDetail = "Asked Windows to open " + only.Name[5..] + ".";
@@ -294,6 +362,11 @@ public sealed partial class Host
                 }
                 else { taskDetail = "Done"; response = Describe(only); }
             }
+        }
+        catch (DraftUnavailable)
+        {
+            taskDetail = "I couldn’t verify a new blank Notepad draft. Check Notepad before retrying.";
+            Log("Could not verify · Notepad draft");
         }
         catch (CalculatorFailure error)
         {

@@ -242,13 +242,32 @@ static partial class Program
                         recorder.Done[^2].Text == "Open Excel" && recorder.Done[^1].Text == "Open PowerPoint", "Office application names");
                     await Say("Open notebook and then open file explorer.");
                     Check(recorder.Done.Count == 21 && recorder.Done.Last().Effect == AssistantEffect.Explorer, "file explorer sequence");
+                    recorder.Done.Clear();
+                    writer.Last = null;
+                    await Say(ChromeSearch, pause: true);
+                    Check(recorder.Done.Single().Effect == AssistantEffect.WebSearch &&
+                        recorder.Done[0].Text == "https://www.google.com/search?q=ChatGPT" &&
+                        !assistant.CanApprove && writer.Last == null, "one tap opens the exact search without a blank tab");
+                    assistant.Prompt = "Open Chrome and search for tea and coffee and open Paint and Notepad";
+                    await assistant.RunAsync("Ask");
+                    Check(recorder.Done.Count == 4 && recorder.Done[1].Text.EndsWith("tea%20and%20coffee") &&
+                        recorder.Done[2].Effect == AssistantEffect.Paint && recorder.Done[3].Effect == AssistantEffect.Notepad,
+                        "typed search and two other apps");
+                    await Say("Open Chrome and search for weather then open a missing application.");
+                    Check(recorder.Done.Count == 4 && !assistant.CanApprove, "no search if the final action is invalid");
+                    scripted.ReviewSpeech = true;
+                    await Say(ChromeSearch);
+                    scripted.ReviewSpeech = false;
+                    Check(recorder.Done.Count == 4 && !assistant.CanApprove, "uncertain recording cannot send a search");
+                    await Say("How do I open Chrome and search for weather?");
+                    Check(recorder.Done.Count == 4 && writer.Last != null, "questions do not send queries");
                     recorder.BlankAvailable = false;
                     await Say("Open notebook and type a new message.");
-                    Check(assistant.CanApprove && recorder.Done.Count == 21 && recorder.Drafts.Count == 3 &&
+                    Check(assistant.CanApprove && recorder.Done.Count == 4 && recorder.Drafts.Count == 3 &&
                         assistant.Data.TaskInfo.Contains("blank Notepad"), "no unverified editor or automatic save");
                     await assistant.RunAsync("Talk");
                     assistant.Navigate("Home");
-                    Check(!assistant.Live.Active && recorder.Done.Count == 21, "leaving Assistant cancels capture");
+                    Check(!assistant.Live.Active && recorder.Done.Count == 4, "leaving Assistant cancels capture");
                 }
                 catch (Exception ex) { error = ex; }
                 finally { window.Close(); }

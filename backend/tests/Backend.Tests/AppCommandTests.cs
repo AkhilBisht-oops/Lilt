@@ -32,12 +32,13 @@ static partial class Program
             for (int voice = 0; voice < 2; voice++)
             {
                 if (!File.Exists(Path.Combine(clips, $"{voice}-0.pcm"))) continue;
-                for (int index = 0; index < 6; index++)
+                for (int index = 0; index < (File.Exists(Path.Combine(clips, $"{voice}-6.pcm")) ? 12 : 6); index++)
                 {
                     await vm.RunAsync("ClearAssistant");
                     writer.Last = null;
                     effects.Done.Clear();
                     effects.Drafts.Clear();
+                    calc.Completed.Clear();
                     var pcm = File.ReadAllBytes(Path.Combine(clips, $"{voice}-{index}.pcm"));
                     device.Playback = Enumerable.Range(0, pcm.Length / 2).Select(n => BitConverter.ToInt16(pcm, 2 * n) / 32768f).ToArray();
                     try { await SpeakOnce(vm, device); }
@@ -50,10 +51,17 @@ static partial class Program
                         2 => actual == "" && effects.Drafts.Count == 1 && effects.Drafts[0].Contains("milk", StringComparison.OrdinalIgnoreCase),
                         3 => actual == "" && writer.Last != null && !vm.Data.IsPlan,
                         4 => actual == "Explorer,Settings",
-                        _ => actual == "Open Chrome,Open VS Code"
+                        5 => actual == "Open Chrome,Open VS Code",
+                        6 => actual == "WebSearch" && effects.Done[0].Text.StartsWith("https://www.google.com/search?q=")
+                            && effects.Done[0].Text.Contains("chat", StringComparison.OrdinalIgnoreCase),
+                        7 => actual == "Open Chrome,Paint,Calculator",
+                        8 => actual == "WebSearch,Paint" && effects.Done[0].Text.EndsWith("weather", StringComparison.OrdinalIgnoreCase),
+                        9 => actual == "Notepad" && calc.Completed.Count == 1 && calc.Completed[0].Answer == 30,
+                        10 => actual == "Open Chrome" && effects.Drafts.Count == 1,
+                        _ => actual == "" && writer.Last != null && !vm.Data.IsPlan
                     };
-                    correct &= !vm.CanApprove && (index == 3 || writer.Last == null) &&
-                        (index == 2 || effects.Drafts.Count == 0) && calc.Completed.Count == 0;
+                    correct &= !vm.CanApprove && (index is 3 or 11 || writer.Last == null) &&
+                        (index is 2 or 10 || effects.Drafts.Count == 0) && (index == 9 || calc.Completed.Count == 0);
                     if (correct) passed++;
                     total++;
                     Console.WriteLine($"{lang} {voice}.{index} {(correct ? "ok" : "miss")} {vm.Prompt} => {actual} {vm.Data.TaskInfo}");

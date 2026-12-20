@@ -7,12 +7,19 @@ using Voice.Contracts;
 
 namespace Voice.App;
 
-public enum AssistantEffect { Copy, Note, Notepad, Calculator, Paint, Explorer, Settings, Website, OpenNote, DesktopApp }
+public enum AssistantEffect { Copy, Note, Notepad, Calculator, Paint, Explorer, Settings, Website, OpenNote, DesktopApp, WebSearch }
 public interface IAssistantActions
 {
     string NotesDirectory { get; }
     Task<bool> TryOpenDraftAsync(string text, CancellationToken token) => Task.FromResult(false);
     void Execute(AssistantEffect effect, string content, string id);
+    Task LaunchAsync(AssistantEffect effect, string target, string parameter, string id, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        Execute(effect, effect == AssistantEffect.WebSearch ? BrowserSearch.Address(target[7..], parameter)
+            : effect == AssistantEffect.DesktopApp ? target : "", id);
+        return Task.CompletedTask;
+    }
 }
 
 internal sealed class WindowsAssistantActions(string root) : IAssistantActions
@@ -20,6 +27,29 @@ internal sealed class WindowsAssistantActions(string root) : IAssistantActions
     public string NotesDirectory { get; } = Path.Combine(root, "Notes");
     public Task<bool> TryOpenDraftAsync(string text, CancellationToken token) =>
         Task.Run(() => NotepadDraft.TryOpenAsync(text, token), token);
+
+    // All process starts run off the UI thread. Clipboard and file operations
+    // stay on their original, reviewed path.
+    public Task LaunchAsync(AssistantEffect effect, string target, string parameter, string id, CancellationToken token) =>
+        Task.Run(async () =>
+        {
+            token.ThrowIfCancellationRequested();
+            if (effect == AssistantEffect.WebSearch) DesktopApps.Open("Open " + target[7..], parameter);
+            else Execute(effect, effect == AssistantEffect.DesktopApp ? target : "", id);
+            // Packaged apps may hand off to a different process. A successful
+            // Process.Start alone does not prove that a window appeared.
+            if (effect is AssistantEffect.Notepad or AssistantEffect.Paint or AssistantEffect.Calculator)
+            {
+                var windows = new WindowControl();
+                for (int attempt = 0; attempt < 50; attempt++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (windows.Find(target[5..]).Length != 0) return;
+                    await Task.Delay(150, token);
+                }
+                throw new IOException("No matching application window appeared.");
+            }
+        }, token);
 
     public void Execute(AssistantEffect effect, string content, string id)
     {
@@ -86,7 +116,7 @@ public sealed partial class Host
     Proposal? proposal;
     // The entire plan must be local and reversible or read-only. All other
     // plans are previewed before any of their steps can start.
-    static bool DirectStep(StepDraft step) => DesktopApps.IsExtra(step.Name) || step.Name is
+    static bool DirectStep(StepDraft step) => BrowserSearch.IsSearch(step.Name) || DesktopApps.IsExtra(step.Name) || step.Name is CommandParser.Draft or
         "Open Notepad" or "Open Calculator" or "Open Paint" or "Open Settings" or "Open File Explorer" or
         CommandParser.Calculate or CommandParser.Wait or CommandParser.Remind or
         CommandParser.Min or CommandParser.Max or CommandParser.Restore;
@@ -211,7 +241,7 @@ public sealed partial class Host
             return Answer(math.Display);
         try
         {
-            var commands = question ? null : CommandParser.Parse(instruction, profile.Routines);
+            var commands = question ? null : CommandParser.Parse(instruction, profile.Routines, direct && string.IsNullOrWhiteSpace(input.Source));
             if (commands != null)
             {
                 if (direct && string.IsNullOrWhiteSpace(input.Source) &&

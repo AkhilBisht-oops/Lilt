@@ -69,6 +69,13 @@ The first verified Qwen3 run changed the timing of a Hindi message. Translation 
 - One-tap note requests can write literal text to a new blank Notepad editor. Unverified targets fall back to the reviewed file path. Statements inside the note are never interpreted as additional commands.
 - The optional `--notebook-live` check opens a real blank Notepad. The separate `--notebook-draft-live` check enters “Lilt test” in a new blank editor and leaves the unsaved draft open. For `--apps-voice <profile> <directory>` use synthetic mono 16 kHz signed little-endian PCM named `0-0.pcm` through `1-5.pcm`. The first index is the voice. The second selects “Open notebook”, “Please open the note book and then open Paint”, “Open notebook and write buy milk and call me tomorrow”, “How do I open notebook?”, “Open File Explorer and Settings” or “Open Google Chrome and Visual Studio Code”. The suite intercepts app launches and draft insertion. It measures command routing. Word-for-word accuracy needs a separate check.
 
+## Multi-app commands and browser searches
+
+- Reproduced “open Chrome and search ChatGPT।” failing on step two. The parser now combines a named browser and its query into one launch with a fixed HTTPS destination. Independent direct launches can overlap. Ordered requests, reviewed actions and saved routines retain their ordering.
+- Run the backend test executable with `--multi-test` for isolated checks including blocked steps, URL encoding, two simultaneous launches, ordered launch barriers, cancellation and failures. The hosted desktop test adds speech and typed submissions, including uncertain recordings and questions.
+- To extend `--apps-voice`, provide the original six recordings and indices 6 through 11 per synthetic voice. Use “Open Chrome and search Chat G P T”, “Open Chrome and Paint and Calculator at the same time”, “Open Google Chrome and search for weather and open Paint”, “Open Calculator and calculate five times six then open notebook”, “Open Chrome and Notepad and write test message” and “How do I open Chrome and search for weather?”.
+- The two additional live checks are opt-in. With Notepad, Paint and Calculator closed, `--multi-live` opens them together and verifies 5 × 6 in Calculator. `--chrome-search-live` requests a real Google search for “ChatGPT” in Chrome. It checks the launch and browser process only. Verify page loading separately. These tests leave the windows open.
+
 ## Next acceptance work
 
 1. Run two physical microphone tests with English, Hindi and mixed speech. Measure short-phrase latency, check silence in noisy rooms and confirm device disconnect recovery. Check both mixed-script and Roman settings with Tara.

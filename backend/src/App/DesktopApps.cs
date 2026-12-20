@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace Voice.App;
 
 // Each alias maps to a fixed operation. No spoken string is resolved as a
-// filename, shell command, shortcut, URL or process argument.
+// filename, shell command or shortcut. Searches use a fixed HTTPS endpoint.
 internal static class DesktopApps
 {
     sealed record App(string Name, string[] Aliases, string? RelativePath = null, string? PerUserPath = null);
@@ -67,13 +67,20 @@ internal static class DesktopApps
 
     public static bool Available(string step) => !Extra.TryGetValue(step, out var app) || InstalledPath(app) != null;
 
-    public static void Open(string step)
+    internal static ProcessStartInfo StartInfo(string step, string? query = null)
     {
         if (!Extra.TryGetValue(step, out var app) || InstalledPath(app) is not string path)
             throw new InvalidOperationException("App is unavailable.");
-        using var process = Process.Start(new ProcessStartInfo(path)
+        var start = new ProcessStartInfo(path)
         {
             WorkingDirectory = Path.GetDirectoryName(path)!, UseShellExecute = false
-        }) ?? throw new IOException();
+        };
+        if (query != null) start.ArgumentList.Add(BrowserSearch.Address(step[5..], query));
+        return start;
+    }
+
+    public static void Open(string step, string? query = null)
+    {
+        using var process = Process.Start(StartInfo(step, query)) ?? throw new IOException();
     }
 }

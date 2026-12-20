@@ -350,6 +350,9 @@ static partial class Program
                 await VerifyCalculatorSpeech(folder, assistantProfile, assistantClips, live: true);
                 return;
             }
+            if (args is ["--multi-live"]) { await MultiLive(folder, search: false); return; }
+            if (args is ["--chrome-search-live"]) { await MultiLive(folder, search: true); return; }
+            if (args is ["--multi-test"]) { await MultiTaskChecks(folder); return; }
             if (args is ["--apps-voice", var appProfile, var appClips])
             {
                 await RunSpeechOnUI(ui => AppSpeech(folder, appProfile, appClips, ui));
@@ -369,6 +372,7 @@ static partial class Program
             await AutomationChecks(folder);
             await CalculatorExamples(folder, false);
             await NotebookLaunch(folder);
+            await MultiTaskChecks(folder);
             if (args is ["--agent-voice", var modelProfile, var syntheticDir])
             {
                 await AgentVoiceChecks(folder, modelProfile, syntheticDir);
