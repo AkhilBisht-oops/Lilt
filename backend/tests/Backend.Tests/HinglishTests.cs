@@ -180,7 +180,7 @@ static partial class Program
                         var values = new string[3];
                         long then = clock.ElapsedMilliseconds;
                         SpeechSignal.BoostQuiet(baseline);
-                        values[0] = (await engine.RecognizeWithReviewAsync(baseline, path, "Hinglish", "Balanced", default)).Text;
+                        values[0] = await engine.RecognizeAsync(baseline, path, "Hinglish", "Balanced", default);
                         time[0] += clock.ElapsedMilliseconds - then;
                         input.Playback = live;
                         for (int k = 1; k < 3; k++)

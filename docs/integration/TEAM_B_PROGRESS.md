@@ -1,4 +1,11 @@
 # Team B progress
+## Assistant integration · 20 December 2026
+
+- The production Assistant screen now accepts typed or spoken instructions, optional source text and a writing preference. Users can narrow a pasted passage to a highlight, inspect a proposed action, cancel generation, discard results or use a result as the next source. Automatic capture of other windows, general app control, sending and routines remain outside this phase.
+- Updated `frontend/src/DesktopUI/Assistant/AssistantView.xaml`, its code-behind, `ViewModels/Presentation.cs` and `ViewModels/Shell.cs`. Synchronized `frontend/tools/UIPreview/DemoHost.cs` and `frontend/tests/DesktopUI.Tests/Program.cs`. The integrated host on `team-a/backend` supplies [typed actions and approvals](TEAM_B_HANDOFF.md). The production host accepts an instruction and a separate approval. Editing a draft invalidates any previous approval.
+- No new UI packages. The [optional offline model](../../backend/README.md#offline-assistant) uses the existing Tara runtime. A missing model leaves only local note and app actions available in production. The separate preview uses examples only.
+- All 107 offscreen Windows preview checks passed, including compact layout, private instruction capture, selection, style saving, follow-up drafts and rejected stale approvals. Manually test keyboard navigation, large fonts, screen readers, headset speech and draft quality before release. The integrated build is for local development.
+
 ## 19 December 2026 · Windows local time
 
 ## Repository split · 19 December 2026

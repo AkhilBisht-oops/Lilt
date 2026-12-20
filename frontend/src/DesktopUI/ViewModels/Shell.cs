@@ -13,6 +13,8 @@ public sealed class Shell : Observable, IDisposable
     public Shell(IPresentationHost service, IDialogs prompts)
     {
         host = service; dialogs = prompts; Data = host.Current; Options = Data.Options with { }; Live = host.Activity;
+        writingStyle = Data.AssistantStyle;
+        if (Preview) contextText = Data.Context;
         host.DataChanged += Refresh; host.ActivityChanged += Receive;
         Run = new(p => _ = RunAsync(p?.ToString() ?? ""), Can);
         Go = new(p => Navigate(p?.ToString() ?? ""));
@@ -93,7 +95,46 @@ public sealed class Shell : Observable, IDisposable
     public double StepProgress => 100.0 * (step + 1) / Steps.Length;
     public bool Busy => operation != null;
     public string SampleText => Live.Target == CaptureTarget.SetupSample ? Live.Text : "";
-    public string Prompt { get; set; } = "";
+    string prompt = "", contextText = "", writingStyle = "";
+    public string Prompt
+    {
+        get => prompt;
+        set { if (Set(ref prompt, value ?? "")) InputChanged(); }
+    }
+    public string ContextText
+    {
+        get => contextText;
+        set { if (Set(ref contextText, value ?? "")) InputChanged(); }
+    }
+    public string WritingStyle
+    {
+        get => writingStyle;
+        set { if (Set(ref writingStyle, value ?? "")) InputChanged(); }
+    }
+    public bool InAssistantSession => Live.Target == CaptureTarget.AssistantPrompt && (Live.Active || Live.Notice.Length != 0);
+    public bool RecordingInstruction => Live.Target == CaptureTarget.AssistantPrompt && Live.Active;
+    public string AssistantNotice => Live.Active ? Live.Label : Live.Notice;
+    public bool CanWrite => Preview || Data.WriterAvailable;
+    public bool HasTask => HasAnswer || Generating || (!Preview && Data.TaskInfo.Length != 0);
+    public bool HasAnswer => Data.Conversation.Length > 0;
+    public bool CanDismiss => HasTask && !Generating;
+    public bool CanApprove => Data.PendingApprovalId != null && !Generating;
+    public bool Generating => Data.TaskPercent != null && (!Preview || Title == "Assistant");
+    public string WriterLabel => Preview ? "Simulated response" : Data.WriterAvailable ? "Qwen3  ·  On this PC" : "Local commands only";
+    public string VoiceLabel => Live.Recording ? "Stop" : "Speak";
+    public AssistantInput AssistantDraft => new(Prompt, ContextText, WritingStyle);
+    void InputChanged()
+    {
+        if (Data.PendingApprovalId != null || (!Preview && HasTask))
+            _ = Dispatch(Request.CancelTask);
+        CommandManager.InvalidateRequerySuggested();
+    }
+    void ClearAssistantFields()
+    {
+        prompt = contextText = "";
+        Changed(nameof(Prompt));
+        Changed(nameof(ContextText));
+    }
     public string StepParameter { get; set; } = "";
     public ObservableCollection<StepDraft> Sequence { get; } = [];
     public string? ActionChoice { get; set; }
@@ -149,6 +190,7 @@ public sealed class Shell : Observable, IDisposable
         var updated = host.Current;
         // Preserve unsaved form values across unrelated statistics and history events.
         if (updated.Options != Data.Options) Options = updated.Options with { };
+        if (updated.AssistantStyle != Data.AssistantStyle) writingStyle = updated.AssistantStyle;
         Data = updated;
         if (!Apps.Contains(App)) App = "All apps";
         if (NoHistory && Title == "History") Query = "";
@@ -165,7 +207,8 @@ public sealed class Shell : Observable, IDisposable
         }
         if (previous.Phase != Live.Phase || previous.Paused != Live.Paused)
         {
-            Changed(nameof(Status)); Changed(nameof(RecordLabel)); Changed(nameof(RecordIcon)); Changed(nameof(PauseLabel)); CommandManager.InvalidateRequerySuggested();
+            Changed(nameof(InAssistantSession)); Changed(nameof(RecordingInstruction)); Changed(nameof(AssistantNotice));
+            Changed(nameof(Status)); Changed(nameof(RecordLabel)); Changed(nameof(VoiceLabel)); Changed(nameof(RecordIcon)); Changed(nameof(PauseLabel)); CommandManager.InvalidateRequerySuggested();
         }
     });
     bool Can(object? p)
@@ -173,10 +216,15 @@ public sealed class Shell : Observable, IDisposable
         var key = p?.ToString();
         if (key == "Abort") return Busy || Live.Active || Live.NeedsReview;
         if (key == "Back") return step > 0 && !Busy && !Live.Active;
-        if (key == "CancelTask") return Data.Enabled.Contains(Request.CancelTask) && (Busy || Data.PendingApprovalId != null || Data.TaskPercent != null);
+        if (key == "CancelTask") return Data.Enabled.Contains(Request.CancelTask) && (Data.TaskPercent != null || (!Busy && (HasTask || Data.PendingApprovalId != null)));
+        if (key == "ClearAssistant") return (!Busy || Generating) && !Live.Active && !Live.NeedsReview;
+        if (key == "SendPrompt") return !Busy && !Live.Active && !Live.NeedsReview && Data.Enabled.Contains(Request.SendPrompt);
+        if (key == "UseResult") return HasAnswer && !Busy && !Live.Active && !Live.NeedsReview;
+        if (key == "SaveAssistantStyle") return !Busy && !Live.Active && !Live.NeedsReview && Data.Enabled.Contains(Request.SaveAssistantStyle);
         if (Busy) return false;
-        if (key == "Authorise") return Data.PendingApprovalId != null && Data.Enabled.Contains(Request.Authorise);
+        if (key == "Authorise") return CanApprove && !Live.Active && !Live.NeedsReview && Data.Enabled.Contains(Request.Authorise);
         if (key == "Confirm") return Live.NeedsReview && Data.Enabled.Contains(Request.Confirm);
+        if (key == "Record" && Title == "Assistant" && (Live.NeedsReview || Live.Recording && Live.Target != CaptureTarget.AssistantPrompt)) return false;
         if (key == "Record") return !Live.Paused && (!Live.Active || Live.Recording) && Data.Enabled.Contains(Live.Recording ? Request.Stop : Live.NeedsReview ? Request.Review : Request.Start);
         if (key == "Next") return !Live.Active && !Live.NeedsReview;
         if (key == "TestInput" || key == "Download" || key == "ImportModel" || key == "Update")
@@ -188,9 +236,23 @@ public sealed class Shell : Observable, IDisposable
     public async Task RunAsync(string key)
     {
         if (!Can(key)) return;
+        if (key == "ClearAssistant")
+        {
+            if (Generating) operation?.Cancel();
+            ClearAssistantFields();
+            await Dispatch(Request.CancelTask);
+            return;
+        }
+        if (key == "UseResult")
+        {
+            string text = Data.Conversation;
+            Prompt = "";
+            ContextText = text;
+            return;
+        }
         if (key == "CancelTask")
         {
-            operation?.Cancel();
+            if (Data.TaskPercent != null) operation?.Cancel();
             await Dispatch(Request.CancelTask);
             return;
         }
@@ -222,7 +284,19 @@ public sealed class Shell : Observable, IDisposable
         }
         if (key == "CloseEditor") { Editing = false; return; }
         if (key == "Dismiss") { Message = ""; return; }
-        if (key == "Suggest") { Prompt = "Make this concise"; Changed(nameof(Prompt)); return; }
+        string? suggestion = key switch
+        {
+            "Suggest" => "Make this text concise. Preserve every important detail.",
+            "Reply" => "Write a short, professional reply to this message.",
+            "Explain" => "Explain the main idea in plain language.",
+            "Hindi" => AssistantInput.ToHindi,
+            "English" => AssistantInput.ToEnglish,
+            "Hinglish" => AssistantInput.ToHinglish,
+            "OpenExample" => "Open Notepad",
+            "NoteExample" => "Save note",
+            _ => null
+        };
+        if (suggestion != null) { Prompt = suggestion; return; }
         if (key == "Revert") { Options = host.Current.Options with { }; Refresh(); Message = "Changes discarded."; return; }
         if (key == "AddStep")
         {
@@ -245,7 +319,10 @@ public sealed class Shell : Observable, IDisposable
             case Request.TestInput: payload = Options.Microphone; break;
             case Request.SendPrompt:
                 if (string.IsNullOrWhiteSpace(Prompt)) { Message = "Enter a value first."; return; }
-                payload = Prompt; Prompt = ""; Changed(nameof(Prompt)); break;
+                payload = Preview ? Prompt : AssistantDraft;
+                break;
+            case Request.SaveAssistantStyle:
+                payload = WritingStyle; break;
             case Request.SaveRoutine:
             case Request.TestRoutine:
                 if (r == Request.TestRoutine && RoutineChoice != null) { payload = RoutineChoice; break; }
@@ -272,14 +349,15 @@ public sealed class Shell : Observable, IDisposable
         if (r == Request.Confirm && !Live.NeedsReview) return false;
         if (r is Request.ClearHistory or Request.ClearLocal or Request.RemoveEntry or Request.RemoveHistory or Request.Authorise or Request.Confirm)
         {
-            string question = r switch { Request.ClearLocal => "Clear all local application data? This cannot be undone.", Request.ClearHistory => "Permanently clear all saved transcripts?", Request.Authorise => "Approve this specific action?\n" + Data.TaskInfo, Request.Confirm => "Approve this text?\n" + Live.Text, _ => "Delete this entry?" };
+            string question = r switch { Request.ClearLocal => "Clear the profile, history and installed models? This cannot be undone. Notes, exported files and the Windows clipboard are kept.", Request.ClearHistory => "Permanently clear all saved transcripts?", Request.Authorise => "Approve this action?\n" + Data.TaskInfo + "\n\n" + (Data.Conversation.Length > 420 || Data.Conversation.Count(c => c == '\n') > 8 ? "This applies to the entire result shown in the preview." : Data.Conversation), Request.Confirm => "Approve this text?\n" + Live.Text, _ => "Delete this entry?" };
             var pending = Data.PendingApprovalId;
+            var draft = AssistantDraft;
             var review = Live;
             if (!dialogs.Confirm(question)) return false;
             if (r == Request.Authorise)
             {
-                if (pending != host.Current.PendingApprovalId) { Message = "The task changed. Review it again."; return false; }
-                payload = pending;
+                if (pending != host.Current.PendingApprovalId || draft != AssistantDraft) { Message = "The task changed. Review it again."; return false; }
+                payload = Preview ? pending : new AssistantApproval(pending!, draft);
             }
             if (r == Request.Confirm)
             {
@@ -290,7 +368,12 @@ public sealed class Shell : Observable, IDisposable
         using var cts = new CancellationTokenSource();
         if (!cancellation) operation = cts;
         Changed(nameof(Busy)); Message = ""; CommandManager.InvalidateRequerySuggested();
-        try { Message = await host.RunAsync(new(r, payload), cts.Token); return true; }
+        try
+        {
+            Message = await host.RunAsync(new(r, payload), cts.Token);
+            if (r == Request.ClearLocal) { ClearAssistantFields(); WritingStyle = ""; }
+            return true;
+        }
         catch (OperationCanceledException) { Message = "Operation cancelled."; return false; }
         catch (Exception) { Message = "Could not finish. Check the settings and file access, then try again."; return false; }
         finally { if (operation == cts) operation = null; Changed(nameof(Busy)); CommandManager.InvalidateRequerySuggested(); }

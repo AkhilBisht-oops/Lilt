@@ -271,7 +271,7 @@ static partial class Program
         await host.RunAsync(new(Request.Apply, first), default);
         await host.RunAsync(new(Request.Apply, host.Current.Options with { Shortcut = "F8" }), default);
         Check(probe.Registrations == 0, "no shortcut before setup completion");
-        Check(!host.IsPreview && !host.Current.Options.History && !host.Current.Enabled.Contains(Request.SendPrompt), "host V1 capabilities");
+        Check(!host.IsPreview && !host.Current.Options.History && host.Current.Enabled.Contains(Request.SendPrompt) && !host.Current.Enabled.Contains(Request.SaveRoutine), "local assistant without routines");
         await host.RunAsync(new(Request.AddEntry, Word), default);
         var json = Path.Combine(folder, "export.json");
         await host.RunAsync(new(Request.ExportEntries, new Shell.Transfer(json, false, [])), default);
@@ -346,6 +346,8 @@ static partial class Program
             await CheckHinglishTake();
             await TaraChecks(folder);
             await IntelligentChecks(folder);
+            await AssistantChecks(folder);
+            if (args is ["--writer", var root]) { await WriterBench(root); Console.WriteLine($"{checks} backend checks passed with the offline writer."); return; }
             if (args is ["--tara-mixed", var modelRoot, var mixedAudio])
                 await TaraBench(folder, modelRoot, mixedAudio, mixedOnly: true);
             else if (args is ["--tara", var dataDir, var audioDir])

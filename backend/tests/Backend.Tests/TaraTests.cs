@@ -84,6 +84,15 @@ static partial class Program
                 int errors = WordEdits(Reference, en);
                 Console.WriteLine($"TARA English edits {errors}/{Words(Reference).Length} device {engine.TaraDevice} cold {clock.ElapsedMilliseconds} ms");
                 Check(errors < 8, "public English phrase");
+                input.Playback = english;
+                await host.RunAsync(new(Request.Start, CaptureTarget.AssistantPrompt), default);
+                await host.RunAsync(new(Request.Stop), default);
+                input.Playback = null;
+                Check(host.Activity.Target == CaptureTarget.AssistantPrompt && host.Activity.Text == en &&
+                    host.Current.PendingApprovalId == null && host.Current.Conversation == "" &&
+                    input.Inserted == 0 && host.Current.History.Count == 0, "Tara dictates instruction without submitting it");
+                await host.RunAsync(new(Request.CancelTask), default);
+                Check(host.Activity.Text == "", "discard completed assistant speech");
                 var verbatim = await Listen(english, "English", writing: "Verbatim");
                 Check(verbatim == en, "verbatim equals the unformatted model response");
                 var smart = await Listen(english, "English", writing: "Intelligent");

@@ -12,6 +12,7 @@ public sealed record ModelSpec(string Name, string File, string Digest, long Lim
 }
 public sealed class Models(string directory, HttpClient http) : ISpeechModelService, IDisposable
 {
+    public string ProfileRoot => Path.GetFullPath(Path.Combine(directory, ".."));
     public static readonly ModelSpec Tiny = new("Whisper Tiny · multilingual", "ggml-tiny.bin",
         "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21", 80_000_000, "77.7 MB");
     public static readonly ModelSpec Small = new("Whisper Small · multilingual", "ggml-small.bin",

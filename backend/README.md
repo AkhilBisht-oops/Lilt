@@ -66,6 +66,40 @@ Set-Location D:\Lilt
 .\.local\profile\TaraRuntime\Scripts\python.exe -I -B .\backend\tests\fixtures\verify_tara_cuda.py .\.local\profile\Models\trelis-tara-v1.safetensors .\.local\tara-check
 ```
 
+### Offline Assistant
+
+**Assistant** accepts an instruction you type or dictate. Click **Speak**, say one instruction, then **Stop**. Review the words and edit them before pressing **Prepare response**. The global dictation shortcut still targets the active text field. Assistant recordings bypass dictation history, usage counts and external insertion.
+
+| Try this | What happens |
+| --- | --- |
+| Paste a paragraph into **Source text**. Select a smaller part and click **Use highlight** if needed. Choose **Shorten** and prepare the response. | Review the draft, then **Copy result** to replace the Windows clipboard or **Use as source** for a follow-up. Clipboard history or sync may retain a copy. |
+| Paste an invitation, choose **Write a reply** and specify which time works. | Check the draft before copying. Lilt cannot send messages. |
+| Choose **Explain**, **To Hindi**, **To English** or **To Hinglish**. | Review names, script, numbers and meaning. The model can make mistakes, particularly in mixed languages. |
+| With an empty source, type “Open Calculator”, “Notepad kholo” or “पेंट खोलो”. | Review the proposed app and confirm. Only Calculator, Notepad and Paint can be opened, with no arguments. |
+| Use “Save note” with a source or dictate “Save note call Mira at six” without one. | Confirm a new UTF-8 text file in the profile's `Notes` directory. The preview shows the exact destination. Existing files are never overwritten. |
+
+App and note commands work without a writing model. Model output is always text. It cannot initiate commands, even when a source asks for one. Changing the instruction, source or style invalidates the action. **Cancel** stops generation, **Dismiss** clears the result and **Clear** also clears the prompt and source. Hidden windows can retain the current draft in memory. A new request has no automatic conversation history. Lilt only uses text supplied to the Assistant and the optional style. **Save style** remembers up to 160 characters in the Windows user-protected profile. Save an empty style to reset it. The three translation shortcuts use a fixed translation format independent of the saved writing style. With Hindi script already present, **To Hinglish** uses Lilt’s offline Roman spelling rules to preserve word order. For other text it requests a model translation. A basic check flags possible changes to digits and common weekday or relative day words. It cannot detect every error.
+
+#### Install the writing model
+
+Install the Tara Python runtime first. The speech weights are optional for typed requests. The following command downloads the pinned [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B/tree/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e) model files and Apache 2.0 license. The download is about 3.45 GB. The same command resumes a partial network transfer. For a local copy, add `-From` with a directory containing the five listed files in [InstallAssistant.ps1](tools/InstallAssistant.ps1). Override the default profile using `-ProfileDir` as needed.
+
+```powershell
+.\backend\tools\InstallAssistant.ps1
+```
+
+The installer and worker both verify SHA-256 hashes. The pinned model shares its input and output weights. The loader verifies that the only missing key is the tied output projection and reuses the input embedding, so it skips the redundant second shard. The model installation contains only data and the license. The existing Transformers environment loads local files with offline mode enabled. The C# host passes text over redirected process pipes. No inference server or online API is involved.
+
+The first request verifies the files and loads the model. It uses CUDA when available with over 4,100 MiB free and falls back to CPU selection on smaller systems. A request times out after three minutes. The worker releases memory after 90 idle seconds, on cancellation or before dictation. Switching between speech and writing can increase latency. Requests allow 1,500 instruction characters and 6,000 source characters within a 2,048-token total input limit including style and formatting. A warning flags results cut off at 320 generated tokens. Split long passages into shorter sections.
+
+Run the optional local model check against an installed profile. It uses synthetic text only and does not write to the clipboard.
+
+```powershell
+$profileDir = Join-Path $env:LOCALAPPDATA 'Lilt\Voice'
+if (Test-Path .\run.cmd) { $profileDir = (Resolve-Path .\.local\profile).Path }
+dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- --writer $profileDir
+```
+
 ### Short phrases, Hindi and Hinglish
 
 For Devanagari text, select **Settings → Dictation → Hindi** and apply. Check the active model in **Settings → Models**. Choosing the language alone can leave a multilingual model active. Select **Hindi Base · Collabora Q8** and click **Apply** if already installed, or **Download selected** to install it. Look for **Active · Verified locally** beside Hindi Base. Alternatively, import the original [ggml-whisper-base-hindi-q8_0.bin](https://huggingface.co/winshades/whisper-base-hindi-ggml) file. The app verifies the optional 81.8 MB file before use. It replaces no existing multilingual model. Returning to English restores the previous multilingual selection when installed. Hindi and Hinglish each remember their own optional model. Selecting a multilingual model while Hindi is active turns off automatic Hindi Base selection.
@@ -184,7 +218,7 @@ This trades some idle memory for fewer model loads. Compute time still depends o
 
 The normal application uses `%LOCALAPPDATA%\Lilt\Voice`. Installed models are in `Models` and `voice.db` holds a Windows user-protected profile blob. Settings, dictionary entries and aggregate usage persist. The time estimate assumes typing at 40 words per minute and subtracts speech duration. Recording buffers are held in memory with a two-minute limit. No audio archive is written by the recording path.
 
-History starts off. Enabling it stores original and formatted text for completed external dictations with an app name and timestamp. Up to 500 records are retained, subject to the selected retention period. Turning history off and applying the setting removes saved records. Setup, assistant and voice check samples are excluded. Explicit JSON exports are readable files outside the protected profile. Clearing local data removes the app’s installed models and resets the profile. User exports and clipboard contents are separate.
+History starts off. Enabling it stores original and formatted text for completed external dictations with an app name and timestamp. Up to 500 records are retained, subject to the selected retention period. Turning history off and applying the setting removes saved records. Setup, assistant and voice check samples are excluded. Explicit JSON exports are readable files outside the protected profile. Clearing local data removes the app’s installed models and resets the profile. This includes the writing model and saved style. Explicitly saved notes, user exports and clipboard contents remain separate.
 
 ## Verification
 

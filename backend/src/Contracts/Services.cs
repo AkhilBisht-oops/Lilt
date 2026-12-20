@@ -53,6 +53,16 @@ public interface IDictationService
     void Cancel();
     void Confirm(long sequence);
 }
+public sealed record WritingRequest(string Instruction, string Source, string Style);
+public sealed record WritingResult(string Text, bool Truncated = false);
+public interface IAssistantService : IDisposable
+{
+    bool Available { get; }
+    Task<WritingResult> DraftAsync(WritingRequest input, CancellationToken token);
+    void Release();
+    void RemoveModel();
+}
+
 public interface ILocalStore : IDisposable
 {
     byte[]? Read();

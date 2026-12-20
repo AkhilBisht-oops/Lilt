@@ -9,13 +9,13 @@ using Microsoft.Win32;
 
 namespace Voice.App;
 
-public sealed class Host : IPresentationHost, IDisposable
+public sealed partial class Host : IPresentationHost, IDisposable
 {
     readonly ILocalStore store;
     readonly Models models;
     readonly WindowsSpeech? engine;
     readonly IAudioDeviceService devices;
-    readonly IDictationService dictation;
+    readonly Dictation dictation;
     readonly ITextInsertion insertion;
     readonly SynchronizationContext ui;
     readonly HashSet<string> installed = [];
@@ -32,8 +32,11 @@ public sealed class Host : IPresentationHost, IDisposable
     public event Action<Session>? ActivityChanged;
 
     public Host(ILocalStore store, Models models, IAudioDeviceService devices, ISpeechService speech,
-        ITextInsertion insertion, SynchronizationContext context)
+        ITextInsertion insertion, SynchronizationContext context, IAssistantService? assistant = null,
+        IAssistantActions? assistantActions = null)
     {
+        writer = assistant ?? new LocalWriter(models.ProfileRoot);
+        actions = assistantActions ?? new WindowsAssistantActions(models.ProfileRoot);
         this.store = store; this.models = models; this.devices = devices; this.insertion = insertion; ui = context;
         engine = speech as WindowsSpeech;
         if (engine != null) engine.ResolveProbe = ct => models.ResolveAsync(Models.Tiny.Name, ct);
@@ -68,7 +71,7 @@ public sealed class Host : IPresentationHost, IDisposable
         var trimmed = profile.Prune(DateTime.Now);
         if (trimmed.History.Length != profile.History.Length) Save(trimmed);
         var old = inputs; RefreshDevices();
-        if (!old.SequenceEqual(inputs)) Refresh();
+        if (!old.SequenceEqual(inputs) || Current.WriterAvailable != writer.Available) Refresh();
     }
     Snapshot Snapshot()
     {
@@ -86,7 +89,8 @@ public sealed class Host : IPresentationHost, IDisposable
         }).ToArray();
         var enabled = new HashSet<Request>{Request.Apply,Request.Finish,Request.Pause,Request.Cancel,Request.Review,Request.Confirm,
             Request.AddEntry,Request.RemoveEntry,Request.ClearHistory,Request.RemoveHistory,Request.Copy,Request.ClearLocal,
-            Request.ImportEntries,Request.ExportEntries,Request.ExportHistory,Request.PermissionSettings};
+            Request.ImportEntries,Request.ExportEntries,Request.ExportHistory,Request.PermissionSettings,
+            Request.SendPrompt, Request.CancelTask, Request.Authorise, Request.SaveAssistantStyle};
         if (WindowsSpeech.Compiled) enabled.UnionWith([Request.Start, Request.Stop, Request.TestInput, Request.ImportModel, Request.Download]);
         if (WindowsSpeech.Compiled && engine != null && (s.Language is "Hinglish" or Models.Roman) && installed.Contains(s.Model))
             enabled.Add(Request.OpenGuide);
@@ -97,13 +101,25 @@ public sealed class Host : IPresentationHost, IDisposable
             $"{minutes:0.#} min", profile.Sessions.ToString("N0"), inputs.Select(d => d.Label).ToArray(), choices,
             s.History ? profile.History : [], profile.Entries, enabled)
         {
+            AssistantStyle = profile.AssistantStyle,
+            WriterAvailable = writer.Available,
+            PendingApprovalId = proposal?.Id,
+            Conversation = response,
+            TaskInfo = taskDetail,
+            TaskPercent = drafting == null ? null : 0,
+            ApprovalLabel = proposal?.Effect switch
+            {
+                AssistantEffect.Note => "Save note",
+                AssistantEffect.Copy => "Copy result",
+                _ => "Open app"
+            },
             Languages = installed.Contains(Models.Tara.Name)
                 ? ["English", "Hindi", "Hinglish", Models.Roman] : ["English", "Hindi", "Hinglish"],
             Permissions = "Audio is processed on this PC. Turning history off deletes saved transcripts. Up to 500 are retained while enabled. Diagnostics are unavailable.",
             AccountInfo = "Local profile",
             PlanInfo = "Local use only",
             ReleaseInfo = "Development build · automatic updates unavailable.",
-            Licences = "Microsoft .NET, NAudio, Whisper.net and whisper.cpp. Optional Hindi Base by Collabora, Q8 conversion by WinShades (CC BY 4.0). Optional Roman Hinglish by AltSlate and Swift by Oriserve, Q8 conversion by anish2305 (Apache 2.0). Optional Tara by Trelis (Apache 2.0), PyTorch and Transformers. See backend/README.md."
+            Licences = "Microsoft .NET, NAudio, Whisper.net and whisper.cpp. Optional Hindi Base by Collabora, Q8 conversion by WinShades (CC BY 4.0). Optional Roman Hinglish by AltSlate and Swift by Oriserve, Q8 conversion by anish2305 (Apache 2.0). Optional Qwen3-1.7B by Qwen (Apache 2.0), Tara by Trelis (Apache 2.0), PyTorch and Transformers. See backend/README.md."
         };
     }
     void Refresh() { Current = Snapshot(); DataChanged?.Invoke(); }
@@ -162,6 +178,7 @@ public sealed class Host : IPresentationHost, IDisposable
         if (release && Activity.Phase == Phase.Initialising) { dictation.Cancel(); return; }
         if (Activity.Recording) { if (release || Shortcut?.Hold != true) await dictation.StopAsync(default); return; }
         if (release || Active) return;
+        writer.Release();
         var field = insertion.Capture();
         var config = Configuration();
         // Holding the key is explicit intent to keep listening across pauses.
@@ -324,14 +341,31 @@ public sealed class Host : IPresentationHost, IDisposable
         var p = action.Payload;
         if (!Current.Enabled.Contains(action.Kind)) throw new NotSupportedException();
         token.ThrowIfCancellationRequested();
+        if (action.Kind == Request.CancelTask)
+        {
+            ResetAssistant();
+            Refresh();
+            return "";
+        }
         if (action.Kind == Request.Cancel) { busy?.Cancel(); dictation.Cancel(); return "Cancelled."; }
         if (busy != null) throw new InvalidOperationException();
         if ((Activity.Active || Activity.NeedsReview) && action.Kind is not (Request.Stop or Request.Confirm or Request.Review or Request.Pause))
             return "Finish or cancel the active session first.";
         switch (action.Kind)
         {
+            case Request.SendPrompt:
+                return await SubmitAsync((AssistantInput)p!, token);
+            case Request.Authorise:
+                return Approve((AssistantApproval)p!, token);
+            case Request.SaveAssistantStyle:
+                if (p is not string style || style.Length > 160 || style.Any(char.IsControl))
+                    throw new ArgumentException("Invalid writing style.");
+                ResetAssistant();
+                Save(profile with { AssistantStyle = style.Trim() });
+                return style.Trim().Length == 0 ? "Saved style cleared." : "Writing style saved on this PC.";
             case Request.Start:
                 if (paused) return "Resume dictation first.";
+                writer.Release();
                 var target = p switch { CaptureTarget.SetupSample => Destination.Setup, CaptureTarget.AssistantPrompt => Destination.Assistant, _ => Destination.External };
                 // A start button in our own window has no external target. Use review and explicit copy.
                 await dictation.StartAsync(Configuration(), target, null, token);
@@ -339,7 +373,7 @@ public sealed class Host : IPresentationHost, IDisposable
             case Request.Stop: await dictation.StopAsync(token); return Activity.Notice;
             case Request.Pause:
                 dictation.Cancel(); paused = !paused;
-                if (paused) engine?.ReleaseModel();
+                if (paused) { engine?.ReleaseModel(); writer.Release(); ResetAssistant(); Refresh(); }
                 Report(new(Paused: paused)); return paused ? "Paused." : "Resumed.";
             case Request.Review: OpenWindow?.Invoke(); return "Confirm to copy this text to the clipboard.";
             case Request.Confirm:
@@ -389,6 +423,7 @@ public sealed class Host : IPresentationHost, IDisposable
             case Request.ClearHistory: Save(profile with { History = [] }); return "History cleared.";
             case Request.ClearLocal:
                 if (profile.Settings.AutoStart) SetStartup(false);
+                ResetAssistant(); writer.RemoveModel();
                 engine?.ReleaseModel(); models.RemoveInstalled(); installed.Clear();
                 Shortcut?.Clear(); shortcutUnavailable = false; Save(new()); RefreshDevices(); Refresh();
                 return "Local profile and installed models cleared. Run Setup to start again.";
@@ -400,6 +435,7 @@ public sealed class Host : IPresentationHost, IDisposable
             if (action.Kind == Request.OpenGuide)
             {
                 if (paused) return "Resume dictation before checking your voice.";
+                writer.Release();
                 var s = profile.Settings;
                 if (string.IsNullOrEmpty(s.Microphone) || string.IsNullOrEmpty(profile.DeviceId))
                     return "Select and apply a microphone in Settings → Audio first.";
@@ -497,8 +533,8 @@ public sealed class Host : IPresentationHost, IDisposable
     public void Dispose()
     {
         if (disposed) return;
-        disposed = true; busy?.Cancel(); dictation.Changed -= Forward;
-        (dictation as IDisposable)?.Dispose();
+        disposed = true; ResetAssistant(); writer.Dispose(); busy?.Cancel(); dictation.Changed -= Forward;
+        dictation.Dispose();
         if (engine != null) { engine.ResolveProbe = null; engine.ReleaseModel(); }
         store.Dispose();
     }

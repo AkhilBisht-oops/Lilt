@@ -71,6 +71,7 @@ public sealed record Profile
 {
     public int Version { get; init; } = 1;
     public Preferences Settings { get; init; } = new() { Shortcut = "Ctrl+Shift+Space", Model = Models.Tiny.Name, Tray = true };
+    public string AssistantStyle { get; init; } = "";
     public string DeviceId { get; init; } = "";
     // Empty values preserve the pre-upgrade behaviour for existing profiles.
     public string LastMultilingual { get; init; } = "";

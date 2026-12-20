@@ -18,8 +18,15 @@ public record Product(string Name, string Platform)
 }
 public enum Phase { Idle, Initialising, Listening, SpeechDetected, Processing, Inserting, Completed, Cancelled, Error, MicrophoneUnavailable, ModelUnavailable, AwaitingConfirmation }
 public enum CaptureTarget { External, SetupSample, AssistantPrompt }
-public enum Request { Start, Stop, Cancel, Review, Confirm, Pause, TestInput, Apply, Download, ImportModel, AddEntry, RemoveEntry, ClearHistory, RemoveHistory, ImportEntries, ExportEntries, ExportHistory, ClearLocal, Copy, Finish, OpenGuide, Update, SignIn, Register, Subscription, SignOut, Activate, Devices, SendPrompt, Authorise, CancelTask, SaveRoutine, TestRoutine, Undo, PermissionSettings }
+public enum Request { Start, Stop, Cancel, Review, Confirm, Pause, TestInput, Apply, Download, ImportModel, AddEntry, RemoveEntry, ClearHistory, RemoveHistory, ImportEntries, ExportEntries, ExportHistory, ClearLocal, Copy, Finish, OpenGuide, Update, SignIn, Register, Subscription, SignOut, Activate, Devices, SendPrompt, Authorise, CancelTask, SaveRoutine, TestRoutine, Undo, PermissionSettings, SaveAssistantStyle }
 public record ActionRequest(Request Kind, object? Payload = null);
+public sealed record AssistantInput(string Instruction, string Source, string Style)
+{
+    public const string ToHindi = "Translate the source text into Hindi in Devanagari. Return only the translation.";
+    public const string ToEnglish = "Translate the source text into English. Return only the translation.";
+    public const string ToHinglish = "Rewrite this in natural conversational Hinglish using Latin letters only.";
+}
+public sealed record AssistantApproval(string Id, AssistantInput Input);
 public record Entry(string Id, string Type, string Phrase, string Result, string Language, bool Enabled);
 public record ModelItem(string Name, string Size, string Status, bool Compatible, bool Installed);
 public record Transcript(string Id, DateTime Time, string App, string Original, string Text, string Language = "")
@@ -73,6 +80,9 @@ public record Snapshot(Preferences Options, string User, string Version, string 
     public string ReleaseInfo { get; init; } = "";
     public string Licences { get; init; } = "";
     public string Permissions { get; init; } = "";
+    public bool WriterAvailable { get; init; }
+    public string AssistantStyle { get; init; } = "";
+    public string ApprovalLabel { get; init; } = "Approve action";
     public string? PendingApprovalId { get; init; }
     public int? TaskPercent { get; init; }
     public string TaskInfo { get; init; } = "";

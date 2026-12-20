@@ -1,0 +1,204 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows;
+using DesktopUI;
+using Voice.Contracts;
+
+namespace Voice.App;
+
+public enum AssistantEffect { Copy, Note, Notepad, Calculator, Paint }
+public interface IAssistantActions
+{
+    string NotesDirectory { get; }
+    void Execute(AssistantEffect effect, string content, string id);
+}
+
+internal sealed class WindowsAssistantActions(string root) : IAssistantActions
+{
+    public string NotesDirectory { get; } = Path.Combine(root, "Notes");
+
+    public void Execute(AssistantEffect effect, string content, string id)
+    {
+        if (effect == AssistantEffect.Copy) { Clipboard.SetText(content); return; }
+        if (effect == AssistantEffect.Note)
+        {
+            if (!Guid.TryParseExact(id, "N", out _)) throw new InvalidDataException();
+            Directory.CreateDirectory(NotesDirectory);
+            using var file = new FileStream(Path.Combine(NotesDirectory, id + ".txt"), FileMode.CreateNew, FileAccess.Write);
+            file.Write(Encoding.UTF8.GetBytes(content));
+            return;
+        }
+        var exe = effect switch
+        {
+            AssistantEffect.Notepad => "notepad.exe",
+            AssistantEffect.Calculator => "calc.exe",
+            AssistantEffect.Paint => "mspaint.exe",
+            _ => throw new NotSupportedException()
+        };
+        // The command selects one built-in app. No arguments or shell input.
+        using var process = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, exe))
+        { UseShellExecute = false, WorkingDirectory = Environment.SystemDirectory });
+        if (process == null) throw new IOException();
+    }
+}
+
+// All requests arrive on the owner context. One immutable proposal owns its
+// original input, displayed output and effect until cancellation or consumption.
+public sealed partial class Host
+{
+    sealed record Proposal(string Id, AssistantInput Input, AssistantEffect Effect, string Text);
+    readonly IAssistantService writer;
+    readonly IAssistantActions actions;
+    Proposal? proposal;
+    string response = "", taskDetail = "";
+    CancellationTokenSource? drafting;
+    static readonly Regex OpenApp = new(
+        @"^(?:(?:lilt|लिल्ट)[, ]+)?(?:(?:please )?(?:open|launch|start|खोलो) (?<app>notepad|calculator|paint|नोटपैड|कैलकुलेटर|पेंट)|(?<app>notepad|calculator|paint|नोटपैड|कैलकुलेटर|पेंट) (?:kholo|खोलो|open karo))[.।!]?$",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(200));
+    static readonly Regex Note = new(
+        @"^(?:save (?:a )?note|take a note|note banao|नोट बनाओ)(?:[.:,।]?\s+|:\s*|[.।]?$)(?<body>[\s\S]*)$",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(200));
+
+    // Flag likely changes rather than rewriting a translation from a guessed date.
+    static readonly string[] CalendarWords =
+    [
+        "monday|सोमवार|somvaar|somvar", "tuesday|मंगलवार|mangalvaar|mangalvar",
+        "wednesday|बुधवार|budhvaar|budhvar", "thursday|गुरुवार|बृहस्पतिवार|guruvaar|guruvar",
+        "friday|शुक्रवार|shukravar|shukravaar", "saturday|शनिवार|shanivar|shanivaar",
+        "sunday|रविवार|ravivar|ravivaar", "today|आज|aaj", "yesterday|tomorrow|कल|kal"
+    ];
+
+    static string DraftReview(AssistantInput input, string result)
+    {
+        if (LocalWriter.Language(input.Instruction) == "") return "Check the draft before replacing the Windows clipboard.";
+        static IEnumerable<string> Numbers(string value) => Regex.Matches(value, @"\d+")
+            .Select(m => string.Concat(m.Value.Select(c => (char)('0' + (int)char.GetNumericValue(c))))).Order(StringComparer.Ordinal);
+        static bool Contains(string value, string pattern) => Regex.IsMatch(value,
+            @"(?<![\p{L}\p{M}])(?:" + pattern + @")(?![\p{L}\p{M}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (!Numbers(input.Source).SequenceEqual(Numbers(result)) ||
+            CalendarWords.Any(p => Contains(input.Source, p) != Contains(result, p)))
+            return "Check dates and numbers. The translation may have changed them. Copy replaces the Windows clipboard.";
+        return "Check names, times and meaning before replacing the Windows clipboard.";
+    }
+
+    void ResetAssistant()
+    {
+        drafting?.Cancel();
+        if (!disposed) dictation.ForgetAssistantInput();
+        proposal = null;
+        response = taskDetail = "";
+    }
+
+    string Prepare(AssistantInput input, AssistantEffect effect, string text, bool truncated = false)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 8192 || text.Contains('\0'))
+            return AssistantError("No usable result. Try a shorter instruction.");
+        proposal = new(Guid.NewGuid().ToString("N"), input, effect, text);
+        response = text;
+        taskDetail = effect switch
+        {
+            AssistantEffect.Copy => (truncated ? "Output limit reached. This draft may be incomplete. " : "") +
+                DraftReview(input, text),
+            AssistantEffect.Note => "Save a new plain text file at " + Path.Combine(actions.NotesDirectory, proposal.Id + ".txt"),
+            _ => "Open " + effect + " on this PC without arguments."
+        };
+        Refresh();
+        return "";
+    }
+
+    string AssistantError(string message)
+    {
+        proposal = null;
+        response = "";
+        taskDetail = message;
+        Refresh();
+        return message;
+    }
+
+    async Task<string> SubmitAsync(AssistantInput input, CancellationToken token)
+    {
+        ResetAssistant();
+        if (string.IsNullOrWhiteSpace(input.Instruction) || input.Instruction.Length > 1500 ||
+            input.Source.Length > 6000 || input.Style.Length > 160 ||
+            input.Instruction.Contains('\0') || input.Source.Contains('\0') || input.Style.Contains('\0'))
+            return AssistantError("Use up to 1,500 characters for the instruction, 6,000 for source text and 160 for style.");
+        string instruction = input.Instruction.Trim();
+        // Never interpret a source, style, model reply or compound instruction as an app launch.
+        var match = OpenApp.Match(instruction);
+        if (match.Success)
+        {
+            if (!string.IsNullOrWhiteSpace(input.Source))
+                return AssistantError("Clear the source text before requesting an app launch.");
+            var app = match.Groups["app"].Value.ToLowerInvariant() switch
+            {
+                "notepad" or "नोटपैड" => AssistantEffect.Notepad,
+                "calculator" or "कैलकुलेटर" => AssistantEffect.Calculator,
+                _ => AssistantEffect.Paint
+            };
+            return Prepare(input, app, "Open " + app);
+        }
+        if (string.IsNullOrWhiteSpace(input.Source) && Regex.IsMatch(instruction,
+            @"^(?:(?:lilt|please) )?(open|launch|start(?! writing\b)|send|delete|run)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+            return AssistantError("I can open Notepad, Calculator or Paint and save a note. For messages, ask for a draft.");
+        match = Note.Match(instruction);
+        if (match.Success)
+        {
+            var body = match.Groups["body"].Value.Trim();
+            if (body.Length > 0 && !string.IsNullOrWhiteSpace(input.Source))
+                return AssistantError("Use “Save note” with the source text, or clear the source and dictate the note.");
+            if (body.Length == 0) body = input.Source;
+            if (string.IsNullOrWhiteSpace(body)) return AssistantError("Add some text to the note first.");
+            return Prepare(input, AssistantEffect.Note, body);
+        }
+        if (string.IsNullOrWhiteSpace(input.Source) && LocalWriter.Language(instruction) != "")
+            return AssistantError("Paste or type the text you want to translate in Source text.");
+        if (!writer.Available)
+            return AssistantError("Install the local writing model with InstallAssistant.ps1. App and note commands still work.");
+        using var op = CancellationTokenSource.CreateLinkedTokenSource(token);
+        drafting = busy = op;
+        try
+        {
+            engine?.ReleaseModel();
+            taskDetail = "Writing on this PC. The first response can take longer while the model loads.";
+            Refresh();
+            var result = await writer.DraftAsync(new(instruction, input.Source, input.Style), op.Token);
+            op.Token.ThrowIfCancellationRequested();
+            return Prepare(input, AssistantEffect.Copy, result.Text, result.Truncated);
+        }
+        catch (OperationCanceledException) when (op.IsCancellationRequested) { return "Draft cancelled."; }
+        catch (ArgumentException) { return AssistantError("The model needs a shorter instruction or source text."); }
+        catch (Exception)
+        {
+            return AssistantError("The local model stopped. Check available memory and the model installation, then retry.");
+        }
+        finally
+        {
+            drafting = busy = null;
+            if (op.IsCancellationRequested) ResetAssistant();
+            if (!disposed) Refresh();
+        }
+    }
+
+    string Approve(AssistantApproval approval, CancellationToken token)
+    {
+        var plan = proposal;
+        if (plan == null || plan.Id != approval.Id || plan.Input != approval.Input)
+            throw new InvalidOperationException("Review the current draft first.");
+        token.ThrowIfCancellationRequested();
+        proposal = null;
+        try
+        {
+            actions.Execute(plan.Effect, plan.Text, plan.Id);
+            taskDetail = plan.Effect switch
+            {
+                AssistantEffect.Copy => "Copied to the Windows clipboard.",
+                AssistantEffect.Note => "Saved to " + Path.Combine(actions.NotesDirectory, plan.Id + ".txt"),
+                _ => "Launch requested for " + plan.Effect + "."
+            };
+        }
+        catch { taskDetail = "The action could not be completed. Check the destination before trying again."; }
+        Refresh();
+        return "";
+    }
+}

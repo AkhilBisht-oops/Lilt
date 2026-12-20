@@ -108,12 +108,45 @@ class Check
         Wait(vm.RunAsync("CloseEditor")); Wait(vm.Dispatch(Request.RemoveEntry, correction));
         vm.Navigate("Snippets"); Assert(vm.Entries.Count() == 1, "snippet");
         vm.Navigate("Assistant");
+        vm.ContextText = "A meeting is scheduled for Monday.";
+        vm.WritingStyle = "Friendly";
+        Wait(vm.RunAsync("Hindi"));
+        Assert(vm.Prompt.Contains("Hindi") && vm.AssistantDraft.Source == vm.ContextText &&
+            vm.AssistantDraft.Style == "Friendly", "assistant context and style");
+        Render("assistant-compact", 760, 560);
+        static AssistantView? FindAssistant(DependencyObject parent)
+        {
+            if (parent is AssistantView match) return match;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+                if (FindAssistant(VisualTreeHelper.GetChild(parent, i)) is AssistantView child) return child;
+            return null;
+        }
+        var assistant = FindAssistant(view) ?? throw new Exception("missing Assistant view");
+        var source = (TextBox)assistant.FindName("SourceText");
+        var highlight = (Button)assistant.FindName("UseHighlight");
+        Assert(source.Text == vm.ContextText, "rendered source text matches the draft");
+        source.Select(2, 7);
+        Assert(highlight.IsEnabled, "highlight action enabled by selection");
+        highlight.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert(vm.ContextText == "meeting", "use only the highlighted source");
+        Wait(vm.RunAsync("SaveAssistantStyle"));
+        Assert(vm.Data.AssistantStyle == "Friendly", "explicit style save");
+        Wait(vm.RunAsync("ClearAssistant"));
+        Assert(vm.Prompt == "" && vm.ContextText == "", "clear instruction and source");
         var prior = vm.Data.History.Count;
         Wait(vm.RunAsync("Record")); Wait(vm.RunAsync("Record"));
         Assert(vm.Prompt.Contains("Mira") && vm.Data.History.Count == prior, "private assistant input");
         Assert(!vm.Run.CanExecute("Authorise"), "no approval before draft");
         Wait(vm.RunAsync("Suggest")); Wait(vm.RunAsync("SendPrompt"));
         Assert(vm.Run.CanExecute("Authorise"), "draft available");
+        Render("assistant-review");
+        var original = vm.Data.Conversation;
+        Wait(vm.RunAsync("UseResult"));
+        Assert(vm.Prompt == "" && vm.ContextText == original && !vm.CanApprove, "chain a result with no pending action");
+        Wait(vm.RunAsync("Explain")); Wait(vm.RunAsync("SendPrompt"));
+        vm.Prompt = "Changed instruction";
+        Assert(!vm.Run.CanExecute("Authorise"), "editing invalidates the approval");
+        Wait(vm.RunAsync("SendPrompt"));
         prompts.OnConfirm = () => Wait(host.RunAsync(new(Request.SendPrompt, "new draft"), CancellationToken.None));
         Wait(vm.RunAsync("Authorise"));
         Assert(vm.Run.CanExecute("Authorise") && vm.Message.Contains("changed"), "stale approval rejected");

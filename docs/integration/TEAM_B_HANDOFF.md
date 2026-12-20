@@ -2,6 +2,10 @@
 
 **Status on 19 December 2026** · Team B's preview is in [frontend/](../../frontend/). Team A should add the production host, contracts and services in [backend/](../../backend/). No production services are connected yet. Shared handoff documents stay in `docs/integration/` at the repository root.
 
+## Integrated Assistant · 20 December 2026
+
+On `team-a/backend`, the Windows host supports `SendPrompt(AssistantInput)`, `SaveAssistantStyle(string)`, `CancelTask` and `Authorise(AssistantApproval)`. The approval includes the proposal ID and the exact instruction, user-supplied text and style. The host checks both and consumes the proposal once. `WriterAvailable` enables model shortcuts. Local app and note requests are available independently. `AssistantPrompt` fills only the instruction field and requires a separate submission. The preview remains simulated and accepts the original string payloads. Routines are still disabled in production. See [installation and limits](../../backend/README.md#offline-assistant).
+
 ## Quick review
 
 The separate unsigned x64 preview archive includes the .NET Windows Desktop runtime. Extract the entire archive and open `UIPreview.exe`. No account or SDK is needed for that build. The preview begins at Home so reviewers can inspect every section. Use Setup for a nine-step walkthrough. F8 starts or stops simulated input, Escape cancels it, F9 shows a sample tray menu and F10 cycles through status examples. Keys work with the preview focused. Changing the displayed shortcut does not register a hotkey. Changes last for the session. Explicit clipboard and file export commands have real local effects. Use fictitious data.

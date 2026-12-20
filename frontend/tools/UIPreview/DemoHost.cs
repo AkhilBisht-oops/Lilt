@@ -32,7 +32,7 @@ public sealed class DemoHost : IPresentationHost
     public event Action<Session>? ActivityChanged;
     CaptureTarget target;
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(90) };
-    public DemoHost() { timer.Tick += (_, _) => { if (Activity.Recording) Publish(new(Phase.SpeechDetected, Random.Shared.NextDouble() * .8 + .2)); }; }
+    public DemoHost() { timer.Tick += (_, _) => { if (Activity.Recording) Publish(new(Phase.SpeechDetected, Random.Shared.NextDouble() * .8 + .2, Target: target)); }; }
     public void Publish(Session value) { Activity = value; ActivityChanged?.Invoke(value); }
     public void Cycle()
     {
@@ -47,13 +47,13 @@ public sealed class DemoHost : IPresentationHost
         {
             case Request.Start:
                 target = p is CaptureTarget requested ? requested : CaptureTarget.External;
-                Publish(new(Phase.Initialising));
+                Publish(new(Phase.Initialising, Target: target));
                 try { await Task.Delay(200, token); } catch (OperationCanceledException) { Publish(new(Phase.Cancelled)); throw; }
-                Publish(new(Phase.Listening)); timer.Start(); return "Simulated input · F8 stops, Esc cancels.";
+                Publish(new(Phase.Listening, Target: target)); timer.Start(); return "Simulated input · F8 stops, Esc cancels.";
             case Request.Stop:
-                timer.Stop(); Publish(new(Phase.Processing)); await Task.Delay(400, token);
+                timer.Stop(); Publish(new(Phase.Processing, Target: target)); await Task.Delay(400, token);
                 string text = s.Options.Language switch { "Hindi" => "मीरा, मैं छह बजे आऊँगा।", "Hinglish" => "Mira, main 6 baje aaunga.", _ => "Hey Mira, I’ll meet you at 6 outside the library." };
-                Publish(new(Phase.Inserting)); await Task.Delay(180, token);
+                Publish(new(Phase.Inserting, Target: target)); await Task.Delay(180, token);
                 if (target == CaptureTarget.External && s.Options.History) Current = s with { History = s.History.Prepend(new Transcript(Guid.NewGuid().ToString(), DateTime.Now, "Preview", text, text)).ToList() };
                 Publish(new(Phase.Completed, Text: text, Target: target)); DataChanged?.Invoke(); return "Sample text · " + text;
             case Request.Cancel: timer.Stop(); Publish(new(Phase.Cancelled)); return "Cancelled.";
@@ -108,7 +108,8 @@ public sealed class DemoHost : IPresentationHost
                 }
                 Current = s with { PendingApprovalId = Guid.NewGuid().ToString(), Conversation = "You · " + p + "\nExample reply · Call at 6 tonight?", TaskInfo = "Review sample draft. No external action." }; break;
             case Request.Authorise: Current = s with { TaskInfo = "Simulated approval only.", PendingApprovalId = null }; break;
-            case Request.CancelTask: Current = s with { TaskInfo = "Simulation cancelled.", TaskPercent = null, PendingApprovalId = null }; break;
+            case Request.CancelTask: Current = s with { Conversation = "", TaskInfo = "Simulation cancelled.", TaskPercent = null, PendingApprovalId = null }; break;
+            case Request.SaveAssistantStyle: Current = s with { AssistantStyle = (string)p!, PendingApprovalId = null, Conversation = "" }; break;
             case Request.SaveRoutine: var routine = (Routine)p!; Current = s with { Routines = s.Routines.Append(routine.Trigger + " → " + string.Join(" → ", routine.Steps.Select(step => step.ToString()))).ToArray(), RoutineLog = "Saved in this preview." }; break;
             case Request.TestRoutine:
                 try

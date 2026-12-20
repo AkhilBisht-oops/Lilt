@@ -192,5 +192,10 @@ public sealed class Dictation : IDictationService, IDisposable
         if (active == null && pending == null) return;
         Release(); Publish(Stage.Cancelled);
     }
+    public void ForgetAssistantInput()
+    {
+        if (target == Destination.Assistant && Current.Stage == Stage.Completed && active == null)
+            Publish(Stage.Idle);
+    }
     public void Dispose() { disposed = true; Release(); }
 }
