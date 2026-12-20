@@ -561,7 +561,9 @@ public sealed class Shell : Observable, IDisposable
         Changed(nameof(Busy)); Message = ""; CommandManager.InvalidateRequerySuggested();
         try
         {
-            Message = await host.RunAsync(new(r, payload), cts.Token);
+            string result = await host.RunAsync(new(r, payload), cts.Token);
+            // Assistant errors already have a dedicated card.
+            Message = Title == "Assistant" && result == Data.TaskInfo ? "" : result;
             if (r == Request.ClearLocal) { ClearAssistantFields(); WritingStyle = ""; Trigger = StepParameter = ""; Sequence.Clear(); RoutineChoice = null; }
             return true;
         }

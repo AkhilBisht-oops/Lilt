@@ -95,6 +95,7 @@ The microphone is active for one request at a time. Lilt cancels after ten secon
 
 | Command | Result |
 | --- | --- |
+| Open the calculator and display the thirty thousand | Enter 30,000 directly into a new Calculator window and verify the value. |
 | Calculate five times one hundred times sixty | Open a fresh Calculator, enter the expression and verify the display against the local answer. |
 | Open Notepad then open Calculator | Launch the two apps in sequence. |
 | Notepad kholo phir Calculator kholo | Plan the same two launches using Hinglish. |
@@ -114,7 +115,7 @@ The microphone is active for one request at a time. Lilt cancels after ten secon
 **Limits and permissions**
 
 - Parsing is local and uses supported phrases. A generated draft, source passage or note body cannot add commands. No arbitrary executable, command line, keystroke injection, app closing, file deletion or automatic sending is supported.
-- **Calculate** supports a chain of up to ten nonnegative numbers with addition and subtraction, or multiplication and division. Use digits for decimals. English number words through nine hundred ninety-nine and Devanagari digits are supported. Parentheses and mixed operator precedence are outside this grammar. Lilt invokes only recognized Calculator buttons in a fresh window and leaves other windows alone. It can stop if a window changes, a control is missing or the display cannot be verified.
+- **Calculate** supports a chain of up to ten nonnegative numbers with addition and subtraction, or multiplication and division. Use digits for decimals. English groups with hundred, thousand, million and billion are supported, as are Devanagari digits. To enter a single value, name Calculator and say “display”, “show” or “enter” with the number. A question such as “How do I display thirty thousand in Calculator?” stays in the Assistant. Parentheses and mixed operator precedence are outside this grammar. Lilt invokes only recognized Calculator buttons in a fresh window and leaves other windows alone. It can stop if a window changes, a control is missing or the display cannot be verified.
 - Window control supports minimize, maximize and restore for a single recognized Notepad, Calculator or Paint window. If opening an app and resizing it in one plan, start with the app closed. If a window is missing, duplicated, replaced or hosted by an unrecognized process, the action stops. A successful launch request only means Windows accepted it.
 - **Open website** takes an HTTPS destination entered in the routine builder. No credentials, queries, fragments or custom ports are accepted. Review the address before approval. This step opens the default browser and can use the network. Lilt does not read the page or control forms.
 - Up to 30 named routines and 30 reminders live in the protected profile. Saved step parameters can include note text and URLs. Each wait accepts 1–30 seconds. Reminder parameters use a number of minutes from 1–1,440 followed by the message. Alerts are checked about every 10 seconds while idle. Use **Done** or remove a scheduled reminder from **Routines**.

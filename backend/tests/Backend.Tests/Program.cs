@@ -350,6 +350,7 @@ static partial class Program
                 await VerifyCalculatorSpeech(folder, assistantProfile, assistantClips, live: true);
                 return;
             }
+            if (args is ["--calculator-examples-live"]) { await CalculatorExamples(folder, true); return; }
             if (args is ["--calculator-live"]) { await VerifyLiveCalculator(folder); return; }
             Simple(); await Lifecycle(); await Integrity(folder); await Persistence(folder);
             await MicrophoneTests(folder);
@@ -359,6 +360,7 @@ static partial class Program
             await IntelligentChecks(folder);
             await AssistantChecks(folder);
             await AutomationChecks(folder);
+            await CalculatorExamples(folder, false);
             if (args is ["--agent-voice", var modelProfile, var syntheticDir])
             {
                 await AgentVoiceChecks(folder, modelProfile, syntheticDir);

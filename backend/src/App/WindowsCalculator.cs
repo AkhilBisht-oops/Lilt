@@ -74,7 +74,7 @@ internal sealed class WindowsCalculator(IWindowControl windows) : ICalculator
         if (target == null) throw new CalculatorFailure("No new Calculator window was available. Existing calculations were left alone.");
         if (root == null || display == null || !Matches(display, 0))
             throw new CalculatorFailure("Use a fresh Calculator window in Standard mode. No buttons were pressed.");
-        string sequence = calculation.Keys + "=";
+        string sequence = calculation.NumberOnly ? calculation.Keys : calculation.Keys + "=";
         var controls = new Dictionary<char, InvokePattern>();
         foreach (char key in sequence.Distinct())
         {

@@ -33,12 +33,19 @@ internal static class CommandParser
     static readonly Regex Reminder = new(@"^(?:remind me in|set a reminder in) (\w+) (minutes?|mins?|hours?)(?: to| for)?[,:]? (.+)$", Flags);
     static readonly Regex Run = new(@"^(?:run routine|start routine|run|चलाओ)\s+(.+)$", Flags);
 
+    // Strip only complete leading hesitation tokens. Never search inside
+    // questions, negations, notes or other text for a command to run.
+    static readonly Regex Hesitation = new(
+        @"^(?:(?:uh+|um+|ah+|erm+|hmm+|अ[ःं]?|आ|उह|उम|हम्म)[\s,:.।…]+)+",
+        Flags, TimeSpan.FromMilliseconds(150));
+    static string WithoutHesitation(string text) => Hesitation.Replace(text.Trim(), "");
+
     // Questions mentioning actions are text only, including quoted commands.
     // A polite imperative such as “Could you open Calculator?” is still a
     // request when the complete sentence matches the command grammar.
     public static bool IsQuestion(string text)
     {
-        string words = Key(text);
+        string words = Key(WithoutHesitation(text));
         return Regex.IsMatch(words,
             @"^(?:(?:(?:hey |hi )?(?:lilt|लिल्ट)|please|can you|could you|will you|would you)[, ]+)*(?:what|which|when|where|who|whose|why|how|tell me|show me how|describe|explain|define|is|are|was|were|does|do|did|can i|can we|could i|should|would it|kya|kaise|kyu|kyun|kaun|kab|क्या|कैसे|क्यों|कब|कौन)(?:\b|[’'])",
             Flags, TimeSpan.FromMilliseconds(150)) ||
@@ -128,7 +135,7 @@ internal static class CommandParser
 
     public static StepDraft[]? Parse(string instruction, Routine[] routines)
     {
-        var normalized = Regex.Replace(instruction.Trim(),
+        var normalized = Regex.Replace(WithoutHesitation(instruction),
             @"^(?:(?:(?:hey |hi )?(?:lilt|लिल्ट)|please|can you|could you|would you|will you|i want you to)[, ]+)+", "", Flags);
         if (Calculation.FromCommand(Key(normalized)) is Calculation math)
             return [new(Calculate, math.Keys)];

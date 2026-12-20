@@ -112,6 +112,30 @@ static partial class Program
                 await Prepare(command);
                 Check(host.Current.Conversation.Contains("5 × 100 × 60 = 30,000"), "equivalent calculator phrase");
             }
+            foreach (var (words, keys, expected) in new[] {
+                (RepeatedCalculator, LongProduct, 383980746240m),
+                ("a open calculator and calculator five multiply by seventy-six multiply by sixty-eight multiply by fifty-four multiply by thirty-six multiply by ninety-eight multiply by seventy-eight", LongProduct, 383980746240m),
+                ("अ: open calculator and calculator 5 times 76 times 68 times 54 times 36 times 98 times 78।", LongProduct, 383980746240m),
+                ("Uh, please open Calculator and calculate thirty thousand divided by six.", "30000/6", 5000m),
+                (ShowNumber, "30000", 30000m),
+                ("Display 30,000 in Calculator.", "30000", 30000m),
+                ("Um, open the calculator and show me the number 30 thousand.", "30000", 30000m),
+                ("Open Calculator and enter thirty-one thousand two hundred and six", "31206", 31206m),
+                ("Open calculator and show one million six thousand and seven", "1006007", 1006007m),
+                ("Calculator kholo aur display ३००००।", "30000", 30000m)
+            })
+            {
+                await Prepare(words);
+                Check(writer.Last == null && host.Current.Conversation.Contains(new Calculation(keys, expected).Display),
+                    "fully parsed Calculator command " + words);
+            }
+            await Block("Open Calculator and display thirty thousand then launch Paint");
+            await Block("Open Calculator and display one thousand thousand");
+            await Block("Uh, open Calculator and calculator 5 times");
+            await Block("Open Calculator and display the number");
+            await Block("Open calculator and display three thousand and");
+            await Block("Open calculator and display one million two billion");
+            await Block("Open calculator and display five thousand apples");
             await Prepare("Calculate 1.25 plus 7 minus 3.");
             Check(host.Current.Conversation.Contains("= 5.25"), "decimal arithmetic");
             await Prepare("Calculate 100 divided by 2.");

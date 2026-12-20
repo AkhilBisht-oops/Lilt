@@ -13,6 +13,40 @@ static partial class Program
 {
     const string CalculatorPrompt = "Open the calculator and calculate 5 multiply by 100 multiply by 60.";
 
+    const string RepeatedCalculator = "अः open calculator and calculator five multiply by seventy six multiply by sixty eight multiply by fifty four multiply by thirty six multiply by ninety eight multiply by seventy eight।";
+    const string ShowNumber = "open the calculator and display the thirty thousand।";
+    const string LongProduct = "5*76*68*54*36*98*78";
+
+    // Local opt-in regression. Exercise complete transcripts without the mic.
+    // The live variant verifies each result in a fresh Windows Calculator.
+    static async Task CalculatorExamples(string folder, bool live)
+    {
+        using var http = new HttpClient(new ModelTraffic { Offline = true });
+        using var models = new Models(Path.Combine(folder, "Models"), http);
+        var input = new Fixture();
+        var writer = new TestWriter();
+        var calc = new TestCalculator();
+        var actions = new ActionRecorder();
+        using var host = new Host(new LocalStore(folder), models, input, input, input, new Immediate(), writer,
+            actions, live ? null : new FakeWindows(), live ? null : calc);
+        int ok = 0;
+        foreach (var (prompt, keys, expected, formatted) in new[] {
+            (RepeatedCalculator, LongProduct, 383980746240m, "383,980,746,240"),
+            (ShowNumber, "30000", 30000m, "30,000") })
+        {
+            writer.Last = null;
+            int before = calc.Completed.Count;
+            await host.RunAsync(new(Request.AskAssistant, new AssistantInput(prompt, "", "")), default);
+            var result = host.Current;
+            bool correct = writer.Last == null && actions.Done.Count == 0 && result.PendingApprovalId == null &&
+                result.TaskInfo.StartsWith("Verified in Windows Calculator") && result.TaskInfo.EndsWith(formatted) &&
+                (live || calc.Completed.Count == before + 1 && calc.Completed.Last() == new Calculation(keys, expected));
+            Console.WriteLine($"Expected {formatted}, writer called = {writer.Last != null}, status = {result.TaskInfo}");
+            if (correct) ok++;
+        }
+        Check(ok == 2, "spoken multiplication chain and direct number display");
+    }
+
     sealed class TestCalculator : ICalculator
     {
         public List<Calculation> Completed { get; } = [];
@@ -127,7 +161,8 @@ static partial class Program
                         host.Current.History.Count == 0, "offline answer without action");
                     return;
                 }
-                for (int index = 0; index < 4; index++)
+                bool includeNumbers = File.Exists(Path.Combine(clips, $"{voice}-4.pcm"));
+                for (int index = 0; index < (includeNumbers ? 6 : 4); index++)
                 {
                     await vm.RunAsync("ClearAssistant");
                     writer.Last = null;
@@ -136,6 +171,10 @@ static partial class Program
                     bool correct = index switch
                     {
                         0 => calc.Completed.Count == before + 1 && calc.Completed.Last().Answer == 30000 && writer.Last == null,
+                        4 => calc.Completed.Count == before + 1 && writer.Last == null &&
+                            calc.Completed.Last() == new Calculation(LongProduct, 383980746240m),
+                        5 => calc.Completed.Count == before + 1 && writer.Last == null &&
+                            calc.Completed.Last() == new Calculation("30000", 30000m),
                         3 => calc.Completed.Count == before && vm.Data.Conversation.Contains("30,000") && writer.Last == null,
                         _ => calc.Completed.Count == before && writer.Last != null && vm.Data.Conversation == writer.Result
                     };

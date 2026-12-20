@@ -8,17 +8,46 @@ namespace Voice.App;
 public sealed record Calculation(string Keys, decimal Answer)
 {
     static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
-    public string Display => Keys.Replace("*", " × ").Replace("/", " ÷ ").Replace("+", " + ").Replace("-", " − ")
-        + " = " + Answer.ToString("#,0.############################", Invariant);
-    const string Hint = "Try “Open Calculator and calculate 5 times 100 times 60”. Use numbers and simple arithmetic only.";
-    static readonly Regex Command = new(
-        @"^(?:(?:open|launch|start|run|ओपन) (?:the |my )?(?:calculator|कैलकुलेटर)(?: app)?[.।,:]?\s+(?:(?:and then|and|then|aur|phir|और|फिर)\s+)?|(?:calculator|कैलकुलेटर) (?:kholo|खोलो|open karo)[.।,:]?\s+(?:(?:and|aur|phir|और|फिर)\s+)?)?(?:calculate|compute|work out|solve|कैलकुलेट|गणना करो)(?:\s+|[,:]\s*)(?:what is |the result of )?(?<body>.+)$",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(150));
+    public bool NumberOnly => Keys.IndexOfAny(['+', '-', '*', '/']) < 0;
+    public string Display => (NumberOnly ? "" :
+        Keys.Replace("*", " × ").Replace("/", " ÷ ").Replace("+", " + ").Replace("-", " − ") + " = ")
+        + Answer.ToString("#,0.############################", Invariant);
+    const string Hint = "I couldn’t read the full calculation. Try “Calculate 5 times 60” or “Open Calculator and display 30,000”.";
+    const RegexOptions Flags = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+    const string App = @"(?:the |my )?(?:calculator|कैलकुलेटर|कैल्कुलेटर)(?: app)?";
+    // Tara may render the leading “uh” as “a”. Resolve that ambiguity
+    // only inside a complete Calculator request.
+    static readonly Regex Launch = new(
+        @"^(?:(?:(?:a[,.:]? )?open|launch|start|run|ओपन) " + App +
+        @"|(?:calculator|कैलकुलेटर) (?:kholo|खोलो|open karo))[.।,:]?\s+(?:(?:and then|and|then|aur|phir|और|फिर)\s+)?",
+        Flags, TimeSpan.FromMilliseconds(150));
+    static readonly Regex Compute = new(
+        @"^(?:calculate|compute|work out|solve|कैलकुलेट|गणना करो)(?:\s+|[,:]\s*)(?:what is |the result of )?(?<body>.+)$",
+        Flags, TimeSpan.FromMilliseconds(150));
+    static readonly Regex Show = new(
+        @"^(?:display|show|enter|type|put)\s+(?:me )?(?:the )?(?:number |value )?(?<body>.+)$",
+        Flags, TimeSpan.FromMilliseconds(150));
+    static readonly Regex OnCalculator = new(@" (?:in|on|into) " + App + "$", Flags, TimeSpan.FromMilliseconds(150));
 
     public static Calculation? FromCommand(string instruction)
     {
-        var m = Command.Match(instruction);
-        return m.Success ? Parse(m.Groups["body"].Value) : null;
+        var launch = Launch.Match(instruction);
+        string tail = instruction[launch.Length..];
+        var calculate = Compute.Match(tail);
+        if (calculate.Success) return Parse(calculate.Groups["body"].Value, allowNumber: false);
+
+        // Speech can turn “calculate” into a repeated “calculator”. Require
+        // the explicit launch and a complete expression with an operator.
+        if (launch.Success && Regex.Match(tail, @"^(?:calculator|कैलकुलेटर|कैल्कुलेटर)[,:]?\s+", Flags)
+            is { Success: true } repeated)
+            return Parse(tail[repeated.Length..], allowNumber: false);
+
+        var show = Show.Match(tail);
+        if (!show.Success) return null;
+        string body = show.Groups["body"].Value;
+        var end = OnCalculator.Match(body);
+        if (!launch.Success && !end.Success) return null;
+        return Parse(end.Success ? body[..end.Index] : body);
     }
 
     // A math question returns the local answer without opening an app.
@@ -28,7 +57,7 @@ public sealed record Calculation(string Keys, decimal Answer)
             @"^(?:what is|what['’]s|how much is|what does)\s+(.+?)(?:\s+equal)?[?.!।]*$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         if (!match.Success) return null;
-        try { return Parse(match.Groups[1].Value); }
+        try { return Parse(match.Groups[1].Value, allowNumber: false); }
         catch (ArgumentException) { return null; }
     }
 
@@ -40,14 +69,46 @@ public sealed record Calculation(string Keys, decimal Answer)
             if (word.Replace(".", "").Length > 15) throw new ArgumentException("Use at most 15 digits per number.");
             return decimal.Parse(word, Invariant).ToString("0.###############", Invariant);
         }
+        // Scale words must descend and every group must be consumed.
+        // “Thirty thousand” and “30 thousand” share the same numeric path.
+        string[] parts = Regex.Replace(word, @"\s+", " ").Split(' ');
+        long total = 0, previousScale = long.MaxValue;
+        int start = 0;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            long scale = parts[i].TrimEnd(',') switch
+            {
+                "billion" => 1_000_000_000, "million" => 1_000_000,
+                "thousand" => 1_000, _ => 0
+            };
+            if (scale == 0) continue;
+            if (scale >= previousScale) throw new ArgumentException(Hint);
+            int group = SmallNumber(parts[start..i]);
+            if (group == 0) throw new ArgumentException(Hint);
+            total += group * scale;
+            previousScale = scale;
+            start = i + 1;
+        }
+        if (start == parts.Length) return total.ToString(Invariant);
+        if (start > 0 && parts[start] == "and") start++;
+        int tail = SmallNumber(parts[start..]);
+        if (total > 0 && tail == 0) throw new ArgumentException(Hint);
+        return (total + tail).ToString(Invariant);
+    }
+
+    static int SmallNumber(string[] parts)
+    {
+        if (parts.Length == 0) throw new ArgumentException(Hint);
+        if (parts.Length == 1 && Regex.IsMatch(parts[0], @"^[0-9]{1,3}$"))
+            return int.Parse(parts[0], Invariant);
         string[] units = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
             "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
         string[] tens = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
-        string[] parts = word.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         int n = 0, i = 0;
         if (parts.Length >= 2 && parts[1] == "hundred" && Array.IndexOf(units, parts[0]) is >= 1 and <= 9)
         {
             n = 100 * Array.IndexOf(units, parts[0]); i = 2;
+            if (parts.Length > 3 && parts[i] == "and") i++;
         }
         if (i < parts.Length)
         {
@@ -66,11 +127,10 @@ public sealed record Calculation(string Keys, decimal Answer)
             }
             else throw new ArgumentException(Hint);
         }
-        if (parts.Length == 0) throw new ArgumentException(Hint);
-        return n.ToString(Invariant);
+        return n;
     }
 
-    public static Calculation Parse(string expression)
+    public static Calculation Parse(string expression, bool allowNumber = true)
     {
         if (expression.Length > 240) throw new ArgumentException("Use a shorter calculation.");
         string s = expression.Trim().TrimEnd('.', '।', '?', '!').ToLowerInvariant();
@@ -81,7 +141,7 @@ public sealed record Calculation(string Keys, decimal Answer)
         s = Regex.Replace(s, @"\b(?:plus|add)\b|प्लस", "+");
         s = Regex.Replace(s, @"\b(?:minus|subtract)\b|माइनस|−", "-");
         var tokens = Regex.Split(s, @"([+*/-])");
-        if (tokens.Length is < 3 or > 19) throw new ArgumentException(Hint);
+        if ((!allowNumber && tokens.Length < 3) || tokens.Length > 19) throw new ArgumentException(Hint);
         if (s.IndexOfAny(['+', '-']) >= 0 && s.IndexOfAny(['*', '/']) >= 0)
             throw new ArgumentException("Use addition and subtraction, or multiplication and division, in one calculation.");
         string keys = ReadNumber(tokens[0].Trim());

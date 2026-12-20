@@ -171,6 +171,18 @@ static partial class Program
                     Check(recorder.Done.Single().Effect == AssistantEffect.Calculator && !assistant.CanApprove, "direct app launch");
                     await Say("Run.");
                     Check(recorder.Done.Count == 1 && mockCalculator.Completed.Count == 1, "no follow-up or stale command");
+                    writer.Last = null;
+                    await Say(RepeatedCalculator, pause: true);
+                    Check(mockCalculator.Completed.Count == 2 && mockCalculator.Completed.Last() == new Calculation(LongProduct, 383980746240m)
+                        && writer.Last == null && !assistant.CanApprove, "repeated calculator after a filler runs the whole product");
+                    await Say(ShowNumber, pause: true);
+                    Check(mockCalculator.Completed.Count == 3 && mockCalculator.Completed.Last() == new Calculation("30000", 30000m)
+                        && writer.Last == null && !assistant.CanApprove, "display words as a single number without approval");
+                    await Say("अ: open the calculator and display five thousand then delete it.");
+                    Check(mockCalculator.Completed.Count == 3 && recorder.Done.Count == 1 && writer.Last == null &&
+                        assistant.Data.TaskInfo != "" && assistant.Message == "", "one error card, no partial launch or writer");
+                    await Say("Um, how do I display thirty thousand in Calculator?");
+                    Check(writer.Last != null && mockCalculator.Completed.Count == 3, "a display question cannot launch Calculator");
                     await Say("Open Notepad then open Paint.");
                     Check(recorder.Done.Count == 3 && recorder.Done.Last().Effect == AssistantEffect.Paint, "direct multi-app command");
                     scripted.ReviewSpeech = true;
