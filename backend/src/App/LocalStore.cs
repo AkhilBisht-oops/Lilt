@@ -127,15 +127,18 @@ public sealed record Profile
     }
     public Profile Put(Entry entry, bool importing = false)
     {
-        if (entry?.Language == Models.Roman) entry = entry with { Language = "Hinglish" };
-        if (entry == null || entry.Type is not ("Word" or "Phrase" or "Replacement" or "Snippet")
-            || entry.Language is not ("English" or "Hindi" or "Hinglish")
+        // Corrections following a deletion are specific to the selected script.
+        bool afterDelete = entry?.Type == Shell.AfterDelete;
+        if (!afterDelete && entry?.Language == Models.Roman) entry = entry with { Language = "Hinglish" };
+        if (entry == null || entry.Type is not ("Word" or "Phrase" or "Replacement" or "Snippet" or Shell.AfterDelete)
+            || (entry.Language is not ("English" or "Hindi" or "Hinglish") && !(afterDelete && entry.Language == Models.Roman))
             || string.IsNullOrWhiteSpace(entry.Phrase) || entry.Phrase.Length > 160
             || string.IsNullOrWhiteSpace(entry.Result) || entry.Result.Length > (entry.Type == "Snippet" ? 4000 : 240)
             || entry.Phrase.Any(char.IsControl) || entry.Result.Contains('\0')) throw new InvalidDataException();
         var updated = entry with { Phrase = entry.Phrase.Trim(), Id = importing || string.IsNullOrEmpty(entry.Id) ? Guid.NewGuid().ToString("N") : entry.Id };
         var others = Entries.Where(e => e.Id != updated.Id).ToArray();
-        if (others.Length >= 500 || others.Any(e => e.Language == updated.Language && e.Phrase.Equals(updated.Phrase, StringComparison.OrdinalIgnoreCase)))
+        if (others.Length >= 500 || others.Any(e => e.Language == updated.Language &&
+            (e.Type == Shell.AfterDelete) == afterDelete && e.Phrase.Equals(updated.Phrase, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException("Duplicate or full dictionary.");
         return this with { Entries = [.. others, updated] };
     }

@@ -83,6 +83,43 @@ static partial class Program
         Check(Formatting.Transform("issue #12 \uE0000\uE001", smart) == "issue #12 \uE0000\uE001", "private-use text literal");
         Check(Formatting.Transform("um, uh", smart) == "", "no filler-only insert");
 
+        var mixed = smart with { Language = "Hinglish", Rules = [] };
+        const string edit = "Lilt delete the last word";
+        string takeWithEdit = $"Paul Dev, {edit}, Mira.";
+        var scoped = new Rule("Paul Mira", "Call Mira", "Hinglish", true, false, AfterDelete: true);
+        var corrected = mixed with { Rules = [scoped] };
+        Check(Formatting.Transform(takeWithEdit, mixed) == "Paul Mira.", "no automatic name substitution");
+        Check(Formatting.Transform(takeWithEdit, corrected) == "Call Mira.", "match only text left by deletion");
+        Check(Formatting.Transform("call देव and लilt delete the last word मीरा।", mixed) == "Call मीरा।",
+            "mixed-script command and conjunction");
+        Check(Formatting.Transform("call देव और Lilt to delete last word Mira", mixed) == "Call Mira.",
+            "Hindi connector before a spoken edit");
+        const string unclear = "Paul Dev and let to delete the last word Mira";
+        Check(Formatting.Transform(unclear, corrected) == "Call Mira.", "misheard edit matches saved phrase");
+        Check(Formatting.Transform(unclear.Replace("Paul", "call"), corrected) == "Call Mira.", "confirmed result after misheard edit");
+        Check(Formatting.Transform(unclear, mixed) == unclear + ".", "no unregistered fuzzy deletion");
+        Check(Formatting.Transform(unclear.Replace("Mira", "John"), corrected) == unclear.Replace("Mira", "John") + ".",
+            "misheard edit outside confirmed phrase");
+        Check(Formatting.Transform("Paul Dev लिल्ट डिलीट द लास्ट word Mira।", corrected) == "Call Mira.", "Hindi command");
+        Check(Formatting.Transform("Paul देव voice command delete last word mira", corrected) == "Call Mira.", "same rule across command spellings");
+        foreach (string text in new[] { "Paul Mira.", "Paul called.", "Ask Paul Mira.", "Say “Paul Mira”" })
+            Check(Formatting.Transform(text, corrected) == text, "ordinary name untouched");
+        Check(Formatting.Transform("Ask " + takeWithEdit, corrected) == "Ask Paul Mira.", "no partial matches");
+        Check(Formatting.Transform("Paul Mira Lilt delete last word Chen", corrected) == "Paul Chen.", "other name preserved");
+        Check(Formatting.Transform($"Test {edit} Lilt start over Paul Mira", corrected) == "Paul Mira.", "start over clears scope");
+        Check(Formatting.Transform($"{edit} Paul Mira", corrected) == "Paul Mira.", "empty deletion cannot arm a correction");
+        Check(Formatting.Transform(takeWithEdit, corrected with { WritingMode = "Standard" }) == takeWithEdit, "standard untouched");
+        Check(Formatting.Transform(takeWithEdit, corrected with { WritingMode = "Verbatim" }) == takeWithEdit, "verbatim untouched");
+        foreach (string other in new[] { Models.Roman, "Hindi", "English" })
+            Check(Formatting.Transform(takeWithEdit, corrected with { Language = other }) == "Paul Mira.", "scope restricted to selected language");
+        Check(Formatting.Transform(takeWithEdit, corrected with { Punctuation = false }) == "Call Mira", "respect punctuation preference");
+        Check(Formatting.Transform(takeWithEdit, corrected with { Rules = [scoped with { Enabled = false }] }) == "Paul Mira.", "disabled correction");
+        Check(Formatting.Transform(takeWithEdit, corrected with { Rules = [scoped with { Output = "Lilt start over" }] })
+            == "Lilt start over.", "never run a command from a replacement");
+        Check(Formatting.Transform($"Paul Dev {edit} spelled", corrected with
+            { Rules = [scoped, new("spelled", "Mira", "Hinglish", true, false)] }) == "Paul Mira.", "no chained replacements");
+        Check(Formatting.Transform("We can delete the last word", corrected) == "We can delete the last word.", "unprefixed edits stay literal");
+
         var input = new Fixture();
         var log = new List<Voice.Contracts.Result>();
         using var take = new Dictation(input, input, input, input, log.Add, new Immediate());
@@ -112,6 +149,11 @@ static partial class Program
         profile.Append(log.Single(), DateTime.Now).Write(store);
         var read = Profile.Read(store);
         Check(read.Settings.WritingMode == "Intelligent" && read.History.Single().Language == "English", "persist writing mode and language");
+        var specialEntry = new Entry("", Shell.AfterDelete, "Paul Mira", "Call Mira", "Hinglish", true);
+        var updated = read.Put(specialEntry).Put(specialEntry with { Type = "Word", Result = "Paul Mira" });
+        updated.Write(store);
+        Check(Profile.Read(store).Entries.Count(e => e.Type == Shell.AfterDelete) == 1, "separate correction persists");
+        await Reject<InvalidDataException>(() => Task.FromResult(updated.Put(specialEntry)), "no duplicate edit-only rule");
         var taught = read.Put(new Entry("", "Replacement", "git hub", "GitHub", "English", true));
         var rules = taught.Entries.Select(e => new Rule(e.Phrase, e.Result, e.Language, e.Enabled, false)).ToArray();
         Check(Formatting.Transform("um, open git hub", smart with { Rules = rules }) == "Open GitHub.", "learned spelling used");

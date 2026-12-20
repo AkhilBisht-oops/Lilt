@@ -154,7 +154,7 @@ public sealed class Host : IPresentationHost, IDisposable
     {
         var s = profile.Settings;
         return new(string.IsNullOrEmpty(s.Microphone) ? "" : profile.DeviceId, s.Model, s.Language, s.Punctuation, s.Format, s.VoiceDetection, s.Performance,
-            profile.Entries.Select(e => new Rule(e.Phrase, e.Result, e.Language, e.Enabled, e.Type == "Snippet")).ToArray(), s.WritingMode);
+            profile.Entries.Select(e => new Rule(e.Phrase, e.Result, e.Language, e.Enabled, e.Type == "Snippet", e.Type == Shell.AfterDelete)).ToArray(), s.WritingMode);
     }
     public async Task OnShortcutAsync(bool release = false)
     {

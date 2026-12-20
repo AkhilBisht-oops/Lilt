@@ -34,12 +34,21 @@ internal static class IntelligentDictation
         "एक","दो","तीन","चार","पाँच","पांच","छह","सात","आठ","नौ","दस","ग्यारह","बारह",
         "ek","do","teen","char","chaar","paanch","panch","chhe","saat","aath","nau","das","gyarah","barah"
     };
+    const string Prefix = @"(?:lilt|लिल्ट|लilt|voice command|वॉइस कमांड)[,:.।]?[ \t]+";
+    const string Delete = @"(?:delete (?:the )?last word|पिछला शब्द हटाओ|pichla shabd hatao|डिलीट (?:द )?लास्ट (?:वर्ड|word))";
     static readonly Regex Cue = Pattern(
-        @"(?<![\p{L}\p{M}\p{N}_-])(?:(?:lilt|लिल्ट|voice command|वॉइस कमांड)[,:]?[ \t]+|lilt(?=bullet point))(?:insert )?"
-      + @"(?<action>new paragraph|new line|next line|bullet point|delete (?:the )?last word|start over|"
+        @"(?<![\p{L}\p{M}\p{N}_-])(?:"
+      // A conjunction immediately introducing the edit is not the word to delete.
+      + @"(?:(?:and|और|aur)[,]?[ \t]+)?" + Prefix + @"(?:to |insert )?(?<delete>" + Delete + ")"
+      + @"|(?:" + Prefix + @"|lilt(?=bullet point))(?:insert )?"
+      + @"(?<action>new paragraph|new line|next line|bullet point|start over|"
       + @"comma|full stop|question mark|exclamation mark|colon|नई लाइन|नया पैराग्राफ़?|नई पंक्ति|"
-      + @"nayi line|nai line|naya paragraph|पिछला शब्द हटाओ|pichla shabd hatao|फिर से शुरू करो|"
-      + @"कॉमा|पूर्ण विराम|प्रश्न चिह्न)(?![\p{L}\p{M}\p{N}_-])[,.!?।:;]?[ \t]*");
+      + @"nayi line|nai line|naya paragraph|फिर से शुरू करो|"
+      + @"कॉमा|पूर्ण विराम|प्रश्न चिह्न))(?![\p{L}\p{M}\p{N}_-])[,.!?।:;]?[ \t]*");
+    // "Let to" can be a misheard prefix. It is never itself an active
+    // command. Consider just one repair, gated by an exact saved phrase.
+    static readonly Regex UnclearDelete = Pattern(
+        @"(?<=\s)(?:and|aur|और) let to (?=delete (?:the )?last word[,.।]?\s+\S)");
     static readonly Regex Start = Pattern(@"(^• |^|[.!?।]\uE002?\s+|\n+)([a-z]+)(?![\p{L}\p{M}\p{N}_-])");
     static readonly Regex EnglishQuestion = Pattern(
         @"^(?:(?:what|where|when|why|how|who|which) (?:is|are|am|was|were|can|did|do|does|will|would|should|time|many|much)|"
@@ -74,8 +83,9 @@ internal static class IntelligentDictation
         bool NumberWord(string word) => word.Length > 0 && Number(word);
     }
 
-    static string Commands(string text)
+    static string Commands(string text, out bool deleted)
     {
+        deleted = false;
         var buffer = new StringBuilder(text.Length);
         int offset = 0;
         foreach (Match match in Cue.Matches(text))
@@ -83,14 +93,19 @@ internal static class IntelligentDictation
             buffer.Append(text, offset, match.Index - offset);
             offset = match.Index + match.Length;
             while (buffer.Length > 0 && buffer[^1] is ' ' or '\t' or ',') buffer.Length--;
+            if (match.Groups["delete"].Success)
+            {
+                int end = buffer.Length;
+                while (buffer.Length > 0 && !char.IsWhiteSpace(buffer[^1])) buffer.Length--;
+                deleted |= end != buffer.Length;
+                continue;
+            }
             string action = match.Groups["action"].Value.ToLowerInvariant();
             switch (action)
             {
                 case "start over": case "फिर से शुरू करो":
                     buffer.Clear();
-                    break;
-                case "delete last word": case "delete the last word": case "पिछला शब्द हटाओ": case "pichla shabd hatao":
-                    while (buffer.Length > 0 && !char.IsWhiteSpace(buffer[^1])) buffer.Length--;
+                    deleted = false;
                     break;
                 case "new paragraph": case "नया पैराग्राफ": case "नया पैराग्राफ़": case "naya paragraph":
                     if (buffer.Length > 0) buffer.Append("\n\n");
@@ -145,7 +160,8 @@ internal static class IntelligentDictation
         return line;
     }
 
-    internal static string Apply(string text, Options options, string? dictionary, Dictionary<string, string> words)
+    internal static string Apply(string text, Options options, string? dictionary, Dictionary<string, string> words,
+        IEnumerable<Rule> corrections)
     {
         if (text.IndexOfAny(['\uE000', '\uE001', '\uE002']) >= 0 || text.Length > 32768) return text;
         List<(string Text, bool IsWord)> literals = [];
@@ -166,7 +182,26 @@ internal static class IntelligentDictation
         }).Trim();
         if (atStart) text = text.TrimStart(' ', '\t', '.', ',', '!', '?', '।', ':', ';');
         text = Correction.Replace(text, m => Correct(m, text, options.Language != "English"));
-        text = Commands(text);
+        string candidate = text;
+        bool uncertain = false;
+        if (corrections.Any() && UnclearDelete.IsMatch(text) && !Cue.IsMatch(text))
+        {
+            candidate = UnclearDelete.Replace(text, "Lilt ", 1);
+            uncertain = true;
+        }
+        var edited = Commands(candidate, out bool deleted);
+        if (!uncertain) text = edited;
+        // An edited phrase can consist of words that weren't adjacent in the
+        // original transcript. Match it exactly, before restoring literal slots.
+        // Neither quoted text nor replacement output can trigger another rule.
+        if (deleted && edited.Length > 0 && !edited.Contains('\uE000') && !edited.Contains('\n'))
+        {
+            var phrase = edited.EndsWith('.') || edited.EndsWith('।') ? edited[..^1].TrimEnd() : edited;
+            var key = Regex.Replace(phrase, @"[ \t]+", " ", Flags, Budget).Normalize();
+            var rule = corrections.FirstOrDefault(r => r.Trigger.Normalize().Equals(key, StringComparison.OrdinalIgnoreCase)
+                || (uncertain && r.Output.Normalize().Equals(key, StringComparison.OrdinalIgnoreCase)));
+            if (rule != null) return Formatting.EndSentence(rule.Output, options);
+        }
         if (options.Format) text = Formatting.LayoutAndSpacing(text, options.Language, options.Punctuation);
         var lines = text.Split('\n');
         for (int i = 0; i < lines.Length; i++)

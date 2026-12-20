@@ -30,7 +30,8 @@
         <StackPanel>
           <StackPanel Visibility="{Binding Title,Converter={StaticResource If},ConverterParameter=Dictionary}">
             <TextBlock Text="Type" Style="{StaticResource Label}"/>
-            <ComboBox AutomationProperties.Name="Type" SelectedItem="{Binding Kind}" ItemsSource="{Binding Kinds}"/>
+            <ComboBox x:Name="EntryKind" AutomationProperties.Name="Type" SelectedItem="{Binding Kind}" ItemsSource="{Binding Kinds}"/>
+            <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Visibility="{Binding SelectedItem,ElementName=EntryKind,Converter={StaticResource If},ConverterParameter='After word deletion'}" Text="In Intelligent mode, match the entire phrase left after “delete last word”. Enter that phrase without the command. This rule applies only to the selected language."/>
           </StackPanel>
           <TextBlock Text="Spoken form" Style="{StaticResource Label}"/>
           <TextBox AutomationProperties.Name="Spoken form" Text="{Binding Phrase,UpdateSourceTrigger=PropertyChanged}"/>

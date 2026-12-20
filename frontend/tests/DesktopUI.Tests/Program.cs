@@ -97,6 +97,15 @@ class Check
         Wait(vm.RunAsync("AddEntry")); Assert(vm.Entries.Any(x => x.Phrase == "test"), "added");
         var test = vm.Entries.Single(x => x.Phrase == "test"); vm.Edit.Execute(test); vm.Enabled = false; Wait(vm.RunAsync("AddEntry")); Assert(!vm.Entries.Single(x => x.Phrase == "test").Enabled, "changed");
         Wait(vm.Dispatch(Request.RemoveEntry, test)); Assert(!vm.Entries.Any(x => x.Phrase == "test"), "deleted");
+        vm.Edit.Execute(null);
+        Assert(vm.Kinds.Contains(Shell.AfterDelete), "edit-specific dictionary option");
+        vm.Kind = Shell.AfterDelete; vm.Phrase = "sample phrase"; vm.Result = "";
+        Wait(vm.RunAsync("AddEntry")); Assert(vm.Editing, "written form required for corrected phrases");
+        vm.Result = "Final wording"; Wait(vm.RunAsync("AddEntry"));
+        var correction = vm.Entries.Single(e => e.Type == Shell.AfterDelete);
+        vm.Edit.Execute(correction); Render("after-delete");
+        Assert(vm.Kind == Shell.AfterDelete && vm.Result == "Final wording", "edit rule retains type");
+        Wait(vm.RunAsync("CloseEditor")); Wait(vm.Dispatch(Request.RemoveEntry, correction));
         vm.Navigate("Snippets"); Assert(vm.Entries.Count() == 1, "snippet");
         vm.Navigate("Assistant");
         var prior = vm.Data.History.Count;

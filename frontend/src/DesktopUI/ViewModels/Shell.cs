@@ -48,7 +48,8 @@ public sealed class Shell : Observable, IDisposable
     public string[] Durations => ["1 day", "7 days", "30 days", "Until cleared"];
     public string[] WritingModes => ["Standard", "Intelligent", "Verbatim"];
     public string[] Profiles => ["Efficient", "Balanced", "Accuracy"];
-    public string[] Kinds => ["Word", "Phrase", "Replacement"];
+    public const string AfterDelete = "After word deletion";
+    public string[] Kinds => ["Word", "Phrase", "Replacement", AfterDelete];
     public string[] Dates => ["All dates", "Today", "Last 7 days", "Last 30 days"];
     public string[] Locales => ["English"];
     public IEnumerable<string> Apps => NoHistory ? ["All apps"] : new[] { "All apps" }.Concat(Data.History.Select(x => x.App).Distinct());
@@ -125,7 +126,7 @@ public sealed class Shell : Observable, IDisposable
         string language = string.IsNullOrEmpty(row.Language) ? Data.Options.Language : row.Language;
         if (language == "Hinglish (Roman)") language = "Hinglish";
         if (!Data.Languages.Contains(language)) language = Data.Options.Language;
-        var existing = Data.Entries.FirstOrDefault(e => e.Language == language &&
+        var existing = Data.Entries.FirstOrDefault(e => e.Type != AfterDelete && e.Language == language &&
             e.Phrase.Equals(phrase, StringComparison.OrdinalIgnoreCase));
         if (existing?.Type == "Snippet")
         {
@@ -251,7 +252,7 @@ public sealed class Shell : Observable, IDisposable
                 if (string.IsNullOrWhiteSpace(Trigger) || Sequence.Count == 0) { Message = "Name the trigger and add a step."; return; }
                 payload = new Routine(Trigger, Sequence.ToArray()); break;
             case Request.AddEntry:
-                if (string.IsNullOrWhiteSpace(Phrase) || ((IsSnippet || Kind == "Replacement") && string.IsNullOrWhiteSpace(Result))) { Message = "Enter a phrase and the required output."; return; }
+                if (string.IsNullOrWhiteSpace(Phrase) || ((IsSnippet || Kind is "Replacement" or AfterDelete) && string.IsNullOrWhiteSpace(Result))) { Message = "Enter a phrase and the required output."; return; }
                 payload = new Entry(id ?? "", IsSnippet ? "Snippet" : Kind, Phrase.Trim(), string.IsNullOrWhiteSpace(Result) ? Phrase.Trim() : Result.Trim(), Language, Enabled); break;
             case Request.ImportEntries:
             case Request.ExportEntries:

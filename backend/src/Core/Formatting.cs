@@ -39,14 +39,15 @@ public static class Formatting
     // Never reinterpret user-supplied replacements as regular expressions or substitute them twice.
     public static string Transform(string raw, Options options)
     {
-        if (options.Language == Models.Roman) options = options with { Language = "Hinglish" };
+        string outputLanguage = options.Language;
+        if (outputLanguage == Models.Roman) options = options with { Language = "Hinglish" };
         var text = raw.Trim();
         if (text.Length == 0 || options.WritingMode == "Verbatim") return text;
         // A dictated nukta consonant and its dictionary spelling can be
         // canonically identical but use different code points. Preserve the
         // user's replacement verbatim and never strip vowel signs or nuktas.
         bool normalize = options.Language is "Hindi" or "Hinglish";
-        var rules = options.Rules.Where(r => r.Enabled && r.Language == options.Language && r.Trigger.Length > 0)
+        var rules = options.Rules.Where(r => r.Enabled && !r.AfterDelete && r.Language == options.Language && r.Trigger.Length > 0)
             .Select(r => normalize ? r with { Trigger = r.Trigger.Normalize() } : r)
             .OrderByDescending(r => r.Trigger.Length).ToArray();
         if (normalize && rules.Length != 0) text = text.Normalize();
@@ -60,7 +61,8 @@ public static class Formatting
             + string.Join("|", words.Keys.Select(Regex.Escape)) + @")(?![\p{L}\p{M}\p{N}_])";
         if (options.WritingMode == "Intelligent")
         {
-            try { return IntelligentDictation.Apply(text, options, pattern, words); }
+            var corrections = options.Rules.Where(r => r.Enabled && r.AfterDelete && !r.Snippet && r.Language == outputLanguage);
+            try { return IntelligentDictation.Apply(text, options, pattern, words, corrections); }
             catch (RegexMatchTimeoutException) { return raw.Trim(); }
         }
         if (options.Format) text = LayoutAndSpacing(text, options.Language, options.Punctuation);

@@ -4,7 +4,7 @@ public enum Destination { External, Setup, Assistant }
 public enum Stage { Idle, Starting, Listening, Speech, Processing, Inserting, Completed, Cancelled, Error, NoInput, NoModel, Review }
 public sealed record State(Stage Stage = Stage.Idle, double Level = 0, string Notice = "", string Text = "",
     Destination Target = Destination.External, long Sequence = 0);
-public sealed record Rule(string Trigger, string Output, string Language, bool Enabled, bool Snippet);
+public sealed record Rule(string Trigger, string Output, string Language, bool Enabled, bool Snippet, bool AfterDelete = false);
 public sealed record Options(string Input, string Model, string Language, bool Punctuation, bool Format,
     bool DetectSilence, string Performance, Rule[] Rules, string WritingMode = "Standard");
 public sealed record Result(string Original, string Text, string Application, TimeSpan Duration, string Language = "");
