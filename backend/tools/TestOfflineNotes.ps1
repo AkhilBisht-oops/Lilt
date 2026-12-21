@@ -53,7 +53,11 @@ function Invoke-NotesChecks([string[]]$options) {
     & $sdk $tests @options | ForEach-Object { Write-Result $_ }
     if ($LASTEXITCODE) { throw 'A local check failed. See the output above.' }
 }
+$previousEncoding = [Console]::OutputEncoding
 try {
+    # The test process inherits the console code page. Preserve both scripts
+    # before stdout is redirected into the UTF-8 report.
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
     Set-Content -LiteralPath $report -Value ("Lilt Notes / " + (Get-Date -Format s)) -Encoding UTF8
     foreach ($file in @($exe,$sdk,$tests,"$clips\4.pcm","$clips\4.txt","$profileDir\NotesAI\ollama.exe")) {
         if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing required test file $file" }
@@ -69,7 +73,7 @@ try {
         Start-Sleep -Seconds 2
     }
     Assert-Disconnected
-    Write-Result '1/3   Restarting Lilt offline...'
+    Write-Result '1/3   Restarting Lilt...'
     Start-DesktopCheck
     Write-Result '2/3   Testing names, numbers, mixed text, fallback and storage...'
     Invoke-NotesChecks @('--notes-model',$profileDir)
@@ -83,4 +87,6 @@ try {
     Write-Result ("STOPPED - " + $_.Exception.Message)
     Write-Result 'You can turn Wi-Fi back on now.'
     exit 1
+} finally {
+    [Console]::OutputEncoding = $previousEncoding
 }
