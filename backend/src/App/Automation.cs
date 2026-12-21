@@ -7,7 +7,7 @@ namespace Voice.App;
 public sealed partial class Host
 {
     sealed record Operation(StepDraft Step, string Id, AppWindow? Bound);
-    sealed record Plan(string Id, AssistantInput Input, Operation[] Steps, string Text, string Preview, ChainOutput? Chain = null);
+    sealed record Plan(string Id, AssistantInput Input, Operation[] Steps, string Text, string Preview, ChainOutput? Chain = null, ApplicationReview? Application = null);
     sealed record RestorePoint(string Id, AppWindow Target, string Before, string After);
     readonly IWindowControl windows;
     readonly ICalculator calculator;
@@ -41,6 +41,7 @@ public sealed partial class Host
 
     static string Describe(StepDraft step) => step.Name switch
     {
+        _ when ServiceOrder.Known(step.Name) => ServiceOrder.Read(step).Preview,
         Draft => "Enter in a new, unsaved Notepad draft · " + step.Parameter,
         _ when BrowserSearch.IsAction(step.Name) => step.Name[7..] + " · " + BrowserSearch.Address(step.Name[7..], step.Parameter),
         Calculate => "Open Calculator and enter " + Calculation.Parse(step.Parameter).Display,
@@ -118,6 +119,12 @@ public sealed partial class Host
         foreach (var step in steps)
         {
             string launch = BrowserSearch.IsAction(step.Name) ? "Open " + BrowserSearch.Handler(step.Name[7..]) : step.Name;
+            if (ServiceOrder.Known(step.Name))
+            {
+                var order = ServiceOrder.Read(step);
+                if (order.NeedsReview) runNow = false;
+                if (order.Browser.Length > 0) launch = "Open " + order.Browser;
+            }
             if (launch == EditorProject.Step && actions is WindowsAssistantActions)
             {
                 launch = EditorProject.Launch;
@@ -195,6 +202,8 @@ public sealed partial class Host
             if (chain.Labels.Length > 0) response = "Prepared locally · " + string.Join(" → ", chain.Labels) + "\n" + response;
             if (!runNow) taskDetail = "Review the apps, destinations and prepared text before running this plan.";
         }
+        if (steps.Any(s => s.Name is ServiceOrder.Mail or ServiceOrder.Chat))
+            taskDetail = "Check the recipient and message. Opening the draft shares the text with the service in a browser URL, which may stay in history. You send it yourself.";
         pendingPlan = new(Guid.NewGuid().ToString("N"), input, planned.ToArray(), text, response, chain);
         if (runNow) return await RunPlanAsync(new(pendingPlan.Id, input), token,
             parallel: chain == null && !RequiresOrder(input.Instruction) && !steps.Any(s => IsControl(s.Name)) &&
@@ -260,11 +269,19 @@ public sealed partial class Host
     {
         token.ThrowIfCancellationRequested();
         var step = op.Step;
-        if (step.Name == Calculate)
+        if (ServiceOrder.Known(step.Name))
+            await actions.LaunchAsync(AssistantEffect.Service, step.Name, step.Parameter, op.Id, token);
+        else if (step.Name == Calculate)
             await calculator.ShowAsync(Calculation.Parse(step.Parameter), token);
         else if (step.Name == Draft)
         {
-            if (!await actions.TryOpenDraftAsync(step.Parameter, token)) throw new DraftUnavailable();
+            try
+            {
+                if (await actions.TryOpenDraftAsync(step.Parameter, token)) return;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception) { /* Lost editor or timed-out control. Do not repeat an insertion. */ }
+            throw new DraftUnavailable();
         }
         else await actions.LaunchAsync(LaunchEffect(step.Name), step.Name, step.Parameter, op.Id, token);
     }
@@ -276,12 +293,34 @@ public sealed partial class Host
             throw new InvalidOperationException("Review the current plan first.");
         token.ThrowIfCancellationRequested();
         pendingPlan = null;
+        if (plan.Application != null) return await FillFormAsync(plan.Application, token);
         using var run = CancellationTokenSource.CreateLinkedTokenSource(token);
         executing = busy = run;
         var ct = run.Token;
         var opened = new Dictionary<string, AppWindow>();
         int completed = 0;
+        var finishedLater = new HashSet<int>();
         string current = "";
+
+        // These destinations do not consume the failed editor or media state.
+        // A message has already been approved as part of this exact plan.
+        // Keep separate receipts so a retry cannot duplicate any launch.
+        async Task ContinueIndependentAsync()
+        {
+            if (plan.Chain == null) return;
+            for (int i = completed + 1; i < plan.Steps.Length && !ct.IsCancellationRequested; i++)
+            {
+                var tail = plan.Steps[i];
+                bool folder = tail.Step.Name is "Open Downloads" or "Open Documents" or "Open Desktop" or "Open Pictures" or "Open Videos" or "Open Music";
+                bool reviewed = current is ServiceOrder.Play or ServiceOrder.Pause &&
+                    tail.Step.Name is ServiceOrder.Mail or ServiceOrder.Chat;
+                if (!folder && !reviewed) break;
+                try { await StartAppAsync(tail, ct); }
+                catch { break; }
+                finishedLater.Add(i);
+                Log("Launch requested · " + tail.Step.Name);
+            }
+        }
         try
         {
             while (completed < plan.Steps.Length)
@@ -345,6 +384,7 @@ public sealed partial class Host
                 else if (current == CommandParser.Note)
                     actions.Execute(AssistantEffect.Note, step.Parameter.Length == 0 ? plan.Text : step.Parameter, op.Id);
                 else if (current == CommandParser.Copy) actions.Execute(AssistantEffect.Copy, plan.Text, op.Id);
+                else if (ServiceOrder.Known(current)) await StartAppAsync(op, ct);
                 else if (!IsWriting(current))
                 {
                     string app = AppTarget(current) ?? throw new InvalidOperationException();
@@ -378,6 +418,8 @@ public sealed partial class Host
                 }
                 taskDetail = PlanStatus(plan, completed) +
                     (plan.Steps.Any(s => s.Step.Name == Draft) ? "\nUse Ctrl+S in Notepad to save." : "");
+                if (ApplyRole.IsMatch(Key(Normalize(plan.Input.Instruction))))
+                    taskDetail += "\nI drafted a letter from your topic. Choose a posting and open its form. Add your details in Writing tools → Source text, then ask “Fill this job application using the last draft”. Nothing submitted.";
             }
             else if (plan.Steps is [{ Step: var only }] && DirectStep(only))
             {
@@ -406,8 +448,15 @@ public sealed partial class Host
         }
         catch (DraftUnavailable)
         {
-            taskDetail = "I couldn’t verify a new blank Notepad draft. Check Notepad before retrying.";
+            await ContinueIndependentAsync();
+            taskDetail = "I couldn’t verify a new blank Notepad draft. Check Notepad before retrying. You can also say “Save it as a note”.";
             Log("Could not verify · Notepad draft");
+        }
+        catch (Exception) when (current is ServiceOrder.Play or ServiceOrder.Pause && !ct.IsCancellationRequested)
+        {
+            await ContinueIndependentAsync();
+            taskDetail = "I couldn’t verify Spotify playback. Open Spotify, sign in and start a track once, then try again.";
+            Log("Unconfirmed · Spotify playback");
         }
         catch (CalculatorFailure error)
         {
@@ -428,17 +477,18 @@ public sealed partial class Host
         {
             if (plan.Chain != null && completed < plan.Steps.Length)
             {
-                taskDetail = PlanStatus(plan, completed) + "\n" + taskDetail;
+                taskDetail = PlanStatus(plan, completed, finishedLater) + "\n" + taskDetail;
                 if (!disposed && !ct.IsCancellationRequested &&
                     plan.Steps[completed].Step.Name is not (CommandParser.Note or CommandParser.Copy or Remind))
                 {
-                    unfinished = new(plan.Steps.Skip(completed).Select(x => x.Step).ToArray(),
+                    unfinished = new(plan.Steps.Where((x, index) => index >= completed && !finishedLater.Contains(index)).Select(x => x.Step).ToArray(),
                         plan.Chain, DateTimeOffset.UtcNow.AddMinutes(3));
                     taskDetail += "\nSay “Retry remaining steps” to review what’s left.";
                 }
                 if (plan.Chain.Kind == "Draft" && plan.Chain.Value.Length > 0)
                 {
                     response = plan.Chain.Value;
+                    Remember(plan.Chain.Prompt, response, "Draft");
                     taskDetail += "\nThe prepared draft is below.";
                     planVisible = false;
                 }

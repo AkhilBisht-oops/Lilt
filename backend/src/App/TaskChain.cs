@@ -12,12 +12,12 @@ public sealed partial class Host
     sealed record ChainOutput(string Value, string Prompt, string Kind, string[] Labels);
     sealed record Remaining(StepDraft[] Steps, ChainOutput Output, DateTimeOffset Expires);
     Remaining? unfinished;
-    sealed record Part(string Text, TaskKind Kind, StepDraft[]? Commands = null);
-    enum TaskKind { Desktop, Workspace, Write, Edit, Deliver, Links, Totals, Copy, Save }
+    sealed record Part(string Text, TaskKind Kind, StepDraft[]? Commands = null, ServiceIntent? Service = null);
+    enum TaskKind { Desktop, Service, Workspace, Write, Edit, Deliver, Links, Totals, Copy, Save }
 
     static Regex TaskPattern(string pattern) => new(pattern, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
         TimeSpan.FromMilliseconds(150));
-    const string NextVerb = @"(?:open|launch|start|go to|visit|bring up|search|look up|find|calculate|compute|solve|wait|remind|set a reminder|set me up|prepare|compose|write|draft|create|generate|brainstorm|plan|list|outline|make|translate|shorten|rewrite|polish|simplify|summari[sz]e|explain|put|add|paste|type|insert|show|place|save|copy|send|post|publish|message|share|delete|email|run|click|select|download|upload|close|install|buy|apply|call|submit|read|extract|isko|ise|इसे)";
+    const string NextVerb = @"(?:open|launch|start|go to|visit|bring up|search|look up|find|calculate|compute|solve|wait|remind|set a reminder|set me up|prepare|compose|write|draft|create|generate|brainstorm|plan|list|outline|make|translate|shorten|rewrite|polish|simplify|summari[sz]e|explain|put|add|paste|type|insert|show|place|save|copy|play|pause|resume|stop|mail|whats ?app|text|tell|send|post|publish|message|share|delete|email|run|click|select|download|upload|close|install|buy|apply|call|submit|read|extract|isko|ise|इसे)";
     static readonly Regex TaskBoundary = TaskPattern(
         @"(?:\s*[,;।.]*\s+(?:and then|and also|and|then|next|after that|aur phir|aur|phir|और फिर|और|फिर)[,:]?\s+|\s*[,;]\s*|[.।]\s+)(?=(?:please )?" + NextVerb + @"\b)");
     static readonly Regex DataBoundary = TaskPattern(@"^(?:save (?:a )?note|take a note|remind me|set a reminder|type |write (?:in|into|on) |note banao|नोट बनाओ)");
@@ -35,6 +35,13 @@ public sealed partial class Host
         {
             string current = text[start..separator.Index].Trim();
             if (DataBoundary.IsMatch(current)) break;
+            if (Regex.IsMatch(current, @"\b(?:e-?mail|mail|text|message|whats ?app|tell)\b.*\b(?:saying|that says|to say)\b",
+                RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(100)))
+            {
+                if (Regex.IsMatch(text[(separator.Index + separator.Length)..], @"^(?:send|post|submit)\b", RegexOptions.IgnoreCase))
+                    throw new ArgumentException("I can prepare a message. Please send it yourself after reviewing it.");
+                break;
+            }
             parts.Add(current);
             start = separator.Index + separator.Length;
         }
@@ -49,7 +56,8 @@ public sealed partial class Host
     {
         if (DataBoundary.IsMatch(text) || IsRoutineRequest(text) || Negated.IsMatch(text)) return null;
         var segments = Segments(text);
-        if (segments.Length < 2) return null;
+        bool hasService = false;
+        string browser = "", channel = "";
         var parts = new List<Part>();
         bool hasDesktop = false, hasText = false, hasWorkspace = false, collect = false;
         var desktop = new List<string>();
@@ -63,6 +71,41 @@ public sealed partial class Host
         for (int i = 0; i < segments.Length; i++)
         {
             string clause = segments[i];
+            if (StartBrowser.Match(clause) is { Success: true } opening) browser = BrowserOf(opening);
+            // An application without a specific posting starts with a job
+            // search and a local letter. Never pick a job or fabricate a submission.
+            if (ApplyRole.Match(clause) is { Success: true } application)
+            {
+                string role = application.Groups["role"].Value;
+                if (Regex.IsMatch(role, @"^(?:this|that|it|these|all|every)\b", RegexOptions.IgnoreCase))
+                    throw new ArgumentException("Open one application form, then ask “Fill this job application”. No application submitted.");
+                desktop.Add("search LinkedIn jobs for " + role);
+                Flush();
+                parts.Add(new("Draft a short application letter for this role", TaskKind.Write));
+                hasText = true;
+                continue;
+            }
+            // Literal Notepad dictation and explicit Notepad destinations
+            // stay local, even when the requested content is an email.
+            if (!(desktop.Count > 0 && SimpleApp.IsMatch(desktop[^1]) && AssistantFlow.IsComposition(clause)) &&
+                ServiceClause(clause, browser, channel) is { } service)
+            {
+                var order = service.Order;
+                if (desktop.Count > 0 && StartBrowser.IsMatch(desktop[^1]) && order.Browser.Length > 0)
+                    desktop.RemoveAt(desktop.Count - 1);
+                Flush();
+                if (order.Browser.Length > 0) browser = order.Browser;
+                if (order.Kind is ServiceOrder.Inbox or ServiceOrder.Chats)
+                    channel = order.Kind == ServiceOrder.Inbox ? ServiceOrder.Mail : ServiceOrder.Chat;
+                if (parts.LastOrDefault()?.Service?.Order.Kind is string before &&
+                    (before == ServiceOrder.Inbox && order.Kind == ServiceOrder.Mail ||
+                     before == ServiceOrder.Chats && order.Kind == ServiceOrder.Chat ||
+                     before == ServiceOrder.Music && order.Kind == ServiceOrder.Play))
+                    parts.RemoveAt(parts.Count - 1);
+                parts.Add(new(clause, TaskKind.Service, Service: service));
+                hasService = true;
+                continue;
+            }
             if (WorkspaceGoal.Match(clause) is { Success: true } workspace)
             {
                 Flush();
@@ -113,8 +156,8 @@ public sealed partial class Host
             desktop.Add(clause);
         }
         Flush();
-        if (!hasWorkspace && !(hasDesktop && hasText) && !collect) return null;
-        if (!hasDesktop && !hasText && parts.Count == 1) return null;
+        if (!hasService && !hasWorkspace && !(hasDesktop && hasText) && !collect) return null;
+        if (!hasService && !hasDesktop && !hasText && parts.Count == 1) return null;
         if (parts.Count > Limit) throw new ArgumentException("Try up to eight steps at a time. No steps ran.");
         for (int i = 0; i < parts.Count; i++)
         {
@@ -170,6 +213,19 @@ public sealed partial class Host
                             fromSearch = false;
                         }
                     }
+                }
+                else if (part.Service is { } serviceRequest)
+                {
+                    var action = await PrepareServiceAsync(serviceRequest, context, text, input.Style, op.Token);
+                    if (action.NeedsReview)
+                    {
+                        review = true;
+                        text = action.Body;
+                        kind = "Draft";
+                        prompt = action.Kind;
+                        fromSearch = false;
+                    }
+                    steps.Add(action.Step());
                 }
                 else if (part.Kind == TaskKind.Workspace)
                 {
@@ -274,7 +330,7 @@ public sealed partial class Host
         return message;
     }
 
-    static string PlanStatus(Plan plan, int completed)
+    static string PlanStatus(Plan plan, int completed, HashSet<int>? finishedLater = null)
     {
         string Outcome(StepDraft step) => step.Name switch
         {
@@ -283,12 +339,13 @@ public sealed partial class Host
             CommandParser.Copy => "Copied the reviewed text",
             CommandParser.Note => "Saved a new note",
             Remind => "Set a local reminder",
+            _ when ServiceOrder.Known(step.Name) => ServiceOrder.Read(step).Outcome,
             _ when BrowserSearch.IsSearch(step.Name) => "Requested search · " + step.Name[7..],
             _ when BrowserSearch.IsPage(step.Name) => "Requested page · " + step.Name[7..],
             _ when step.Name.StartsWith("Open ", StringComparison.Ordinal) => "Requested launch · " + step.Name[5..],
             _ => "Completed · " + step.Name
         };
-        return string.Join("\n", plan.Steps.Select((op, i) => $"{i + 1}. " + (i < completed
+        return string.Join("\n", plan.Steps.Select((op, i) => $"{i + 1}. " + (i < completed || finishedLater?.Contains(i) == true
             ? Outcome(op.Step) : (i == completed ? "Unconfirmed · " : "Skipped · ") + op.Step.Name)));
     }
 

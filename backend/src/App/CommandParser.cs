@@ -174,6 +174,11 @@ internal static class CommandParser
                 _ = BrowserSearch.Address(step.Name[7..], step.Parameter);
                 return step;
             }
+            if (transient && ServiceOrder.Known(step.Name))
+            {
+                _ = ServiceOrder.Read(step);
+                return step;
+            }
             if (transient && step.Name == Draft)
             {
                 if (string.IsNullOrWhiteSpace(step.Parameter) || step.Parameter.Length > 6000 ||

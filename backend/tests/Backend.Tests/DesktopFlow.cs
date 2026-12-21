@@ -311,6 +311,13 @@ static partial class Program
                     Check(recorder.Done.Count == 8 && recorder.Drafts.Count == 6 &&
                         recorder.Drafts.Last() == "https://github.com/search?q=WPF" && recorder.Done.Last().Text == "Open Pictures" &&
                         !assistant.CanApprove, "voice multi-step request delivers the actual search URL");
+                    writer.Result = "Dear Google team, are there any openings?";
+                    await Say("Open Chrome and open mail in a Chrome and write an email to google about job।", pause: true);
+                    Check(assistant.CanApprove && assistant.Data.ApprovalLabel == "Open draft" &&
+                        assistant.Data.Conversation.Contains("Gmail draft via Chrome") &&
+                        assistant.Data.Conversation.Contains(writer.Result) && recorder.Done.Count == 8,
+                        "spoken Gmail request prepares a browser draft without disclosing text before review");
+                    await assistant.RunAsync("ClearAssistant");
                     recorder.BlankAvailable = false;
                     await Say("Open notebook and type a new message.");
                     Check(assistant.CanApprove && recorder.Done.Count == 8 && recorder.Drafts.Count == 6 &&

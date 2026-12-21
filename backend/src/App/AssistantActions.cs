@@ -7,7 +7,7 @@ using Voice.Contracts;
 
 namespace Voice.App;
 
-public enum AssistantEffect { Copy, Note, Notepad, Calculator, Paint, Explorer, Settings, Website, OpenNote, DesktopApp, WebSearch }
+public enum AssistantEffect { Copy, Note, Notepad, Calculator, Paint, Explorer, Settings, Website, OpenNote, DesktopApp, WebSearch, Service }
 public interface IAssistantActions
 {
     string NotesDirectory { get; }
@@ -16,14 +16,18 @@ public interface IAssistantActions
     Task LaunchAsync(AssistantEffect effect, string target, string parameter, string id, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        Execute(effect, effect == AssistantEffect.WebSearch ? BrowserSearch.Address(target[7..], parameter)
+        Execute(effect, effect == AssistantEffect.Service ? ServiceOrder.Read(new(target, parameter)).Address
+            : effect == AssistantEffect.WebSearch ? BrowserSearch.Address(target[7..], parameter)
             : effect == AssistantEffect.DesktopApp ? target : "", id);
         return Task.CompletedTask;
     }
 }
 
-internal sealed class WindowsAssistantActions(string root) : IAssistantActions
+internal sealed class WindowsAssistantActions(string root) : IAssistantActions, IApplicationForm
 {
+    public Task<ApplicationPage> InspectAsync(CancellationToken token) => WindowsJobForm.InspectAsync(token);
+    public Task FillAsync(ApplicationPage page, ApplicationField field, string value, CancellationToken token) =>
+        WindowsJobForm.FillAsync(page, field, value, token);
     public string NotesDirectory { get; } = Path.Combine(root, "Notes");
     public Task<bool> TryOpenDraftAsync(string text, CancellationToken token) =>
         Task.Run(() => NotepadDraft.TryOpenAsync(text, token), token);
@@ -34,6 +38,11 @@ internal sealed class WindowsAssistantActions(string root) : IAssistantActions
         Task.Run(async () =>
         {
             token.ThrowIfCancellationRequested();
+            if (effect == AssistantEffect.Service)
+            {
+                await ServiceOrder.Read(new(target, parameter)).LaunchAsync(token);
+                return;
+            }
             if (effect == AssistantEffect.WebSearch) DesktopApps.Open("Open " + target[7..], parameter);
             else Execute(effect, effect == AssistantEffect.DesktopApp ? target : "", id);
             // Packaged apps may hand off to a different process. A successful
@@ -268,6 +277,8 @@ public sealed partial class Host
             return Answer(input.Instruction, math.Display, kind: "Calculation");
         try
         {
+            if (direct && !question && FormRequest.Match(CommandParser.Key(CommandParser.Normalize(instruction))) is { Success: true } form)
+                return await PrepareFormAsync(input, form.Groups["draft"].Success, token);
             if (direct && input.Source.Length == 0 && RetryRequest(instruction))
                 return await ReviewRemainingAsync(input, retry, token);
             if (destination is { } current && !question &&

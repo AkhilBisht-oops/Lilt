@@ -28,8 +28,21 @@ static partial class Program
         public void Dispose() { }
     }
 
-    sealed class ActionRecorder : IAssistantActions
+    sealed class ActionRecorder : IAssistantActions, IApplicationForm
     {
+        public ApplicationPage Page = new("tab-1", "https://jobs.lever.co/example/abc123/apply", "Example job",
+            [new("1", "Full name *"), new("2", "Email"), new("3", "Phone"), new("4", "Cover letter"),
+             new("5", "Password"), new("6", "Phone"), new("7", "Upload")]);
+        public List<(string Id, string Value)> Filled = [];
+        public Task<ApplicationPage> InspectAsync(CancellationToken token) => Task.FromResult(Page);
+        public Task FillAsync(ApplicationPage page, ApplicationField field, string value, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (page != Page || !Page.Fields.Contains(field) || Filled.Any(f => f.Id == field.Id))
+                throw new InvalidOperationException();
+            Filled.Add((field.Id, value));
+            return Task.CompletedTask;
+        }
         public string NotesDirectory => "Test notes";
         public bool BlankAvailable = true;
         public List<string> Drafts { get; } = [];
@@ -40,10 +53,10 @@ static partial class Program
             return Task.FromResult(BlankAvailable);
         }
         public List<(AssistantEffect Effect, string Text, string Id)> Done { get; } = [];
-        public bool Fail;
+        public bool Fail, NoPlayback;
         public void Execute(AssistantEffect effect, string text, string id)
         {
-            if (Fail) throw new IOException();
+            if (Fail || NoPlayback && effect == AssistantEffect.Service && text == "") throw new IOException();
             Done.Add((effect, text, id));
         }
     }

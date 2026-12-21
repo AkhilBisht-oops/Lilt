@@ -128,15 +128,15 @@ static partial class Program
         writer.Results.Enqueue("Keep this draft");
         effects.BlankAvailable = false;
         await Ask("Open Paint then draft an introduction in Notepad then open Downloads");
-        Check(effects.Done.Count == 1 && effects.Done[0].Effect == AssistantEffect.Paint && effects.Drafts.Count == 0 &&
-            host.Current.Conversation == "Keep this draft" && host.Current.TaskInfo.Contains("Skipped") &&
+        Check(effects.Done.Count == 2 && effects.Done[0].Effect == AssistantEffect.Paint && effects.Drafts.Count == 0 &&
+            host.Current.Conversation == "Keep this draft" && host.Current.TaskInfo.Contains("Requested launch · Downloads") &&
             host.Current.TaskInfo.Contains("Unconfirmed") && !host.Active, "preserve draft and report unfinished steps");
         effects.BlankAvailable = true;
         int priorWrites = writer.Inputs.Count;
         const string retry = "Retry remaining steps";
         await Ask(retry);
-        Check(host.Current.PendingApprovalId != null && effects.Done.Count == 1 && effects.Drafts.Count == 0 &&
-            !host.Current.Conversation.Contains("Open Paint") && host.Current.Conversation.Contains("Keep this draft"),
+        Check(host.Current.PendingApprovalId != null && effects.Done.Count == 2 && effects.Drafts.Count == 0 &&
+            !host.Current.Conversation.Contains("Open Downloads") && !host.Current.Conversation.Contains("Open Paint") && host.Current.Conversation.Contains("Keep this draft"),
             "review only unfinished steps");
         var resume = new AssistantApproval(host.Current.PendingApprovalId!, new(retry, "", ""));
         await host.RunAsync(new(Request.Authorise, resume), default);

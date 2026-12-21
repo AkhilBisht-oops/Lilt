@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Voice.App;
 
@@ -33,12 +34,18 @@ internal static class NotepadDraft
         return found;
     }
 
+    // Tabbed Notepad can number a second untitled document. A title alone
+    // never qualifies an editor: require a freshly created, empty control too.
+    internal static bool BlankTitle(string title) => Regex.IsMatch(title,
+        @"\AUntitled(?: (?:[1-9]\d{0,4}|\([1-9]\d{0,4}\)))? [-–—] Notepad\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     static bool Empty(AppWindow window, nint editor)
     {
         if (!IsChild(window.Handle, editor) || !IsWindowVisible(editor)) return false;
         var title = new StringBuilder(128);
         GetWindowText(window.Handle, title, title.Capacity);
-        if (!title.ToString().Equals("Untitled - Notepad", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!BlankTitle(title.ToString())) return false;
         return SendMessageTimeout(editor, 0x000E, 0, null, 2, 500, out var length) != 0 && length == 0;
     }
 
@@ -56,7 +63,7 @@ internal static class NotepadDraft
         using var process = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "notepad.exe"))
             { UseShellExecute = false, WorkingDirectory = Environment.SystemDirectory });
         if (process == null) return false;
-        for (int i = 0; i < 35; i++)
+        for (int i = 0; i < 60; i++)
         {
             await Task.Delay(150, token);
             var candidates = (from win in windows.Find("Notepad")
@@ -68,7 +75,7 @@ internal static class NotepadDraft
             var (target, field) = candidates.Single();
             await Task.Delay(150, token);
             windows.State(target);
-            if (!Editors(target).Contains(field) || !Empty(target, field)) return false;
+            if (!Editors(target).Contains(field) || !Empty(target, field)) continue;
             token.ThrowIfCancellationRequested();
             // EM_REPLACESEL in an empty control. Set the undo flag and do not
             // retry a timed-out insertion because it might already have landed.

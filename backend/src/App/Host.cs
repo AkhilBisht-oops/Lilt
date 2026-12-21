@@ -131,7 +131,9 @@ public sealed partial class Host : IPresentationHost, IDisposable
             Chat = chat.AsEnumerable().Reverse().ToArray(),
             TaskInfo = taskDetail,
             TaskPercent = executing != null ? progress : drafting == null ? null : 0,
-            ApprovalLabel = pendingPlan != null ? "Run plan" : proposal?.Effect switch
+            ApprovalLabel = pendingPlan?.Application != null ? "Fill reviewed fields" :
+                pendingPlan?.Steps.Any(s => s.Step.Name is ServiceOrder.Mail or ServiceOrder.Chat) == true ? "Open draft" :
+                pendingPlan != null ? "Run plan" : proposal?.Effect switch
             {
                 AssistantEffect.Note => "Save note",
                 AssistantEffect.Copy => "Copy result",

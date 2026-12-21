@@ -99,6 +99,12 @@ The desktop host parses a mixed request into typed actions and local writing ope
 
 Run `--chain-test` on the backend test executable for mixed actions, generated text boundaries, review, failure and retry. Run `--chain-model <profile>` with the local writer to check real drafts and workspace suggestions with simulated app launches. The optional `--chain-live` test opens Calculator and enters the verified result in a new unsaved Notepad document. Run it only during supervised testing.
 
+## Service actions and job forms
+
+The assistant can prepare Gmail and WhatsApp drafts, target a Spotify session, and review supported job form fields. The service layer keeps recipient selection separate from generated text. An approved draft uses a browser URL. No automatic send or submission is implemented. A form preview expires after three minutes. The host checks the same browser process, document, URL, field and empty state again before each write. Tested browser effects are simulated unless explicitly noted.
+
+Run `--service-test` to exercise both reported failures and recipient, session and application safeguards. Use `--service-model <profile>` for synthetic topics with the offline writer and simulated apps. Only in a supervised session, `--notepad-pair` adds two unsaved test drafts and `--spotify-test` attempts playback followed by pause. Those two options stay outside the automatic suite.
+
 ## Next acceptance work
 
 1. Run two physical microphone tests with English, Hindi and mixed speech. Measure short-phrase latency, check silence in noisy rooms and confirm device disconnect recovery. Check both mixed-script and Roman settings with Tara.
