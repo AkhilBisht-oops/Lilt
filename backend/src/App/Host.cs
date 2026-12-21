@@ -33,7 +33,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
 
     public Host(ILocalStore store, Models models, IAudioDeviceService devices, ISpeechService speech,
         ITextInsertion insertion, SynchronizationContext context, IAssistantService? assistant = null,
-        IAssistantActions? assistantActions = null, IWindowControl? windowControl = null, ICalculator? calculatorService = null)
+        IAssistantActions? assistantActions = null, IWindowControl? windowControl = null, ICalculator? calculatorService = null, IAgentBrain? agentBrain = null)
     {
         windows = windowControl ?? new WindowControl();
         calculator = calculatorService ?? new WindowsCalculator(windows);
@@ -41,6 +41,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
         actions = assistantActions ?? new WindowsAssistantActions(models.ProfileRoot);
         notesRuntime = new NotesRuntime(models.ProfileRoot);
         Notes = new(notesRuntime, store as INoteStore, insertion);
+        agent = agentBrain ?? new AgentBrain(notesRuntime);
         this.store = store; this.models = models; this.devices = devices; this.insertion = insertion; ui = context;
         engine = speech as WindowsSpeech;
         if (engine != null) engine.ResolveProbe = ct => models.ResolveAsync(Models.Tiny.Name, ct);
@@ -117,6 +118,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
         {
             AssistantStyle = profile.AssistantStyle,
             WriterAvailable = writer.Available,
+            AgentAvailable = agent.Available,
             PendingApprovalId = pendingPlan?.Id ?? proposal?.Id,
             Routines = profile.Routines.Select(r => r.Trigger).ToArray(),
             Steps = CommandParser.Steps.Where(DesktopApps.Available).ToArray(),

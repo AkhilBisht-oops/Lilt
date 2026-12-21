@@ -141,6 +141,7 @@ public sealed class Shell : Observable, IDisposable
         : Generating ? "Working on this PC" : Preview ? "Simulated input"
         : HasAnswer && !Data.IsPlan && !CanApprove ? "Try “Make it shorter” or “Show my first answer”."
         : HasChat ? "Ask a follow-up or open Conversation to revisit an earlier turn."
+        : Data.AgentAvailable ? "Local agent · Describe a goal or name the apps you want to use."
         : "Tap the microphone once, speak, then pause.";
     public string MicName => RecordingInstruction ? "Cancel listening" : "Talk to Lilt";
     bool toolsExpanded;

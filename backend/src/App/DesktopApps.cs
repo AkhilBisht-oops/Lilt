@@ -74,6 +74,27 @@ internal static class DesktopApps
         return Names.GetValueOrDefault(text.Trim());
     }
 
+    // Match capabilities, independent of sentence order or phrasing. An alias
+    // must be a complete word, so "edge" does not match "knowledge".
+    internal static string[] Mentioned(string goal)
+    {
+        // Prefer the longest match at each location. "Google Chrome" is
+        // one destination, while "Chrome and Google" names two.
+        string text = goal.Normalize();
+        var hits = Names.SelectMany(pair => Regex.Matches(text, @"(?<![\p{L}\p{M}\d])" + Regex.Escape(pair.Key) +
+            @"(?![\p{L}\p{M}\d])", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
+            TimeSpan.FromMilliseconds(100)).Select(m => (m.Index, m.Length, pair.Value)));
+        var result = new List<string>();
+        int end = 0;
+        foreach (var hit in hits.OrderBy(h => h.Index).ThenByDescending(h => h.Length))
+        {
+            if (hit.Index < end) continue;
+            result.Add(hit.Value);
+            end = hit.Index + hit.Length;
+        }
+        return result.Distinct().ToArray();
+    }
+
     static string? InstalledPath(App app)
     {
         foreach (var folder in new[] { Environment.SpecialFolder.ProgramFiles,

@@ -40,6 +40,35 @@ For the D-drive development install, exit Lilt from its tray and run `pwsh -NoPr
 
 For a manual editor check, start Lilt again. Try “कल Priya Sharma को 10:30 AM पर call करना” in an empty field. Verify that nothing changes before confirmation. Test Discard, Paste and Save separately. Reopen Notes after a restart and confirm only the saved version appears.
 
+## Local agent in Assistant
+
+Ask by voice or type a goal in **Assistant**. The local agent uses the same private Ollama installation as Notes. The Notes hotkey, its preview and the regular dictation path stay separate. Simple commands and saved routines keep their existing handlers. When the model is missing, the older command and writing paths remain available.
+
+Try a goal in your own words.
+
+- “I need 37 times 19 worked out in Calculator, with the result in Notepad and Documents open afterwards.”
+- “Get Paint and Calculator ready for me alongside Downloads.”
+- “Find out which supported windows are open and put the list into Notepad.”
+- “Chrome mein LinkedIn par designer jobs dhundo aur Notepad mein ek short application likho.”
+
+The host scopes the tools to the request and asks the model for up to eight structured steps. It validates the proposal and can request one correction before dispatch. Calculator computes the value, and the window tool can count visible Notepad, Paint and Calculator windows. Other apps may report only that Windows accepted a launch request. Generated drafts and source text are data. They cannot grant permission for actions. Chat context stays in memory until you clear it or exit.
+
+A named local destination can run directly. Review model-planned searches, media, message drafts, clipboard changes, window controls and inferred destinations before they run. Searches and external apps can use the internet. The model itself uses loopback only. Searches supply a topic, not the contents of a page. Delivering a draft to an external compose window shares it with that service. Lilt does not send messages, submit applications or run arbitrary code.
+
+You can stop a running plan. Completed steps remain in place. If Notepad delivery is uncertain, check the app first. “Retry remaining steps” offers a review of eligible unfinished steps for three minutes. Notepad uses a fresh blank editor and verifies the inserted text without using your clipboard. Review generated text and calculations before relying on them.
+
+### Agent checks
+
+From the repository root after a Release build, run the following with the local model installed. Adjust the profile path for a different installation.
+
+```powershell
+$tests = 'backend\tests\Backend.Tests\bin\Release\net10.0-windows\Backend.Tests.dll'
+dotnet $tests --local-agent-test
+dotnet $tests --agent-examples 'D:\Lilt\.local\profile'
+```
+
+The first check uses a simulated planner. The second uses the real local model with simulated app actions. The separate opt-in `--agent-local-live` switch takes the same profile path and opens Calculator, an unsaved Notepad draft and Documents for the fixed arithmetic example.
+
 ## Build and run
 
 Use a Windows 11 x64 machine with a .NET 10 SDK. Run these commands from the repository root. The first restore uses NuGet.

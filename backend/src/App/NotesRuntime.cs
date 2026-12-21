@@ -1,11 +1,12 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 
 namespace Voice.App;
 
-// One private local server per cleanup. Neither an existing daemon nor a user-defined
+// One private local server per request. Neither an existing daemon nor a user-defined
 // endpoint may receive a transcript. No CLI prompts, pulls, plug-ins or arbitrary paths.
 public sealed class NotesRuntime(string profileRoot) : INoteCleaner, IDisposable
 {
@@ -13,14 +14,21 @@ public sealed class NotesRuntime(string profileRoot) : INoteCleaner, IDisposable
     readonly string root = Path.Combine(profileRoot, "NotesAI");
     Process? owned;
 
-    public async Task<string> CleanAsync(string transcript, CancellationToken ct)
+    string Executable => Path.Combine(root, "ollama.exe");
+    public bool Available => File.Exists(Executable) && File.Exists(Path.Combine(root, "models",
+        "manifests-v2", "ollama.com", "library", "lilt-notes", "q5"));
+
+    public Task<string> CleanAsync(string transcript, CancellationToken ct) =>
+        WithLocalModelAsync((client, token) => OllamaNoteClient.RequestAsync(client, transcript, token), ct);
+
+    internal async Task<string> WithLocalModelAsync(Func<HttpClient, CancellationToken, Task<string>> operation, CancellationToken ct)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token, ct);
         limit.CancelAfter(TimeSpan.FromSeconds(65));
         var token = limit.Token;
         token.ThrowIfCancellationRequested();
-        string exe = Path.Combine(root, "ollama.exe");
-        if (!File.Exists(exe) || !File.Exists(Path.Combine(root, "models", "manifests-v2", "ollama.com", "library", "lilt-notes", "q5")))
+        string exe = Executable;
+        if (!Available)
             throw new FileNotFoundException("Install the local Notes model.");
         await using var verified = File.OpenRead(exe);
         var digest = await SHA256.HashDataAsync(verified, token).ConfigureAwait(false);
@@ -64,7 +72,7 @@ public sealed class NotesRuntime(string profileRoot) : INoteCleaner, IDisposable
                 }
                 catch (System.Net.Http.HttpRequestException) { continue; }
                 if (server.HasExited) throw new InvalidOperationException();
-                return await OllamaNoteClient.RequestAsync(http, transcript, token).ConfigureAwait(false);
+                return await operation(http, token).ConfigureAwait(false);
             }
             throw new TimeoutException();
         }

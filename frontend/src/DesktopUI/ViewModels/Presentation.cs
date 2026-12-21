@@ -95,6 +95,7 @@ public record Snapshot(Preferences Options, string User, string Version, string 
     public string Licences { get; init; } = "";
     public string Permissions { get; init; } = "";
     public bool WriterAvailable { get; init; }
+    public bool AgentAvailable { get; init; }
     public string AssistantStyle { get; init; } = "";
     public string ApprovalLabel { get; init; } = "Approve action";
     public string? PendingApprovalId { get; init; }

@@ -19,6 +19,10 @@ internal static class NotepadDraft
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern nint SendMessageTimeout(
         nint hwnd, uint message, nint wParam, string? value, uint flags, uint timeout, out nuint result);
 
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode)]
+    static extern nint ReadBack(nint hwnd, uint message, nint wParam, StringBuilder value,
+        uint flags, uint timeout, out nuint result);
+
     static IEnumerable<nint> Editors(AppWindow window)
     {
         var found = new List<nint>();
@@ -49,6 +53,22 @@ internal static class NotepadDraft
         return SendMessageTimeout(editor, 0x000E, 0, null, 2, 500, out var length) != 0 && length == 0;
     }
 
+    static bool StartNotepad()
+    {
+        using var process = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "notepad.exe"))
+            { UseShellExecute = false, WorkingDirectory = Environment.SystemDirectory });
+        return process != null;
+    }
+
+    static bool RestoredDocument(AppWindow window, nint editor)
+    {
+        if (!IsWindowVisible(editor) || !IsChild(window.Handle, editor)) return false;
+        var title = new StringBuilder(128);
+        GetWindowText(window.Handle, title, title.Capacity);
+        return title.Length > 0 && !BlankTitle(title.ToString()) &&
+            SendMessageTimeout(editor, 0x000E, 0, null, 2, 500, out var length) != 0 && length > 0;
+    }
+
     public static async Task<bool> TryOpenAsync(string text, CancellationToken token)
     {
         if (string.IsNullOrWhiteSpace(text) || text.Length > 6000 ||
@@ -60,18 +80,38 @@ internal static class NotepadDraft
         var before = windows.Find("Notepad");
         var priorEditors = before.SelectMany(Editors).ToHashSet();
         token.ThrowIfCancellationRequested();
-        using var process = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "notepad.exe"))
-            { UseShellExecute = false, WorkingDirectory = Environment.SystemDirectory });
-        if (process == null) return false;
+        if (!StartNotepad()) return false;
+        bool canRequestFresh = before.Length == 0;
+        nint restored = 0;
+        int stable = 0;
         for (int i = 0; i < 60; i++)
         {
             await Task.Delay(150, token);
-            var candidates = (from win in windows.Find("Notepad")
+            var visible = windows.Find("Notepad");
+            var candidates = (from win in visible
                               from editor in Editors(win)
                               where !priorEditors.Contains(editor) && Empty(win, editor)
                               select (win, editor)).ToArray();
             if (candidates.Length > 1) return false;
-            if (candidates.Length == 0) continue;
+            if (candidates.Length == 0)
+            {
+                // On a cold launch tabbed Notepad can restore a nonempty session
+                // without creating a blank editor. Exclude the entire restored
+                // session and request one new launch before any insertion.
+                if (!canRequestFresh) continue;
+                var occupied = (from win in visible
+                                from editor in Editors(win)
+                                where RestoredDocument(win, editor)
+                                select editor).FirstOrDefault();
+                if (occupied == 0 || occupied != restored) stable = 0;
+                restored = occupied;
+                if (occupied == 0 || ++stable < 10) continue;
+                priorEditors.UnionWith(visible.SelectMany(Editors));
+                canRequestFresh = false;
+                token.ThrowIfCancellationRequested();
+                if (!StartNotepad()) return false;
+                continue;
+            }
             var (target, field) = candidates.Single();
             await Task.Delay(150, token);
             windows.State(target);
@@ -79,9 +119,15 @@ internal static class NotepadDraft
             token.ThrowIfCancellationRequested();
             // EM_REPLACESEL in an empty control. Set the undo flag and do not
             // retry a timed-out insertion because it might already have landed.
-            return SendMessageTimeout(field, 0x00C2, 1, text, 2, 1500, out _) != 0 &&
-                SendMessageTimeout(field, 0x000E, 0, null, 2, 500, out var count) != 0 &&
-                (count == (nuint)text.Length || count == (nuint)richLength);
+            if (SendMessageTimeout(field, 0x00C2, 1, text, 2, 1500, out _) == 0 ||
+                SendMessageTimeout(field, 0x000E, 0, null, 2, 500, out var count) == 0 ||
+                (count != (nuint)text.Length && count != (nuint)richLength)) return false;
+            // Read back at most the expected length from this new control.
+            // A different value is an uncertain delivery, never a reason to retype.
+            var check = new StringBuilder(text.Length + 1);
+            return IsChild(target.Handle, field) &&
+                ReadBack(field, 0x000D, check.Capacity, check, 2, 500, out _) != 0 &&
+                check.ToString().ReplaceLineEndings("\r\n") == text;
         }
         return false;
     }

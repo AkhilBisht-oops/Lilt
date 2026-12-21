@@ -110,7 +110,7 @@ public sealed partial class Host
         string text = chain?.Value ?? input.Source;
         if (needsSource && string.IsNullOrWhiteSpace(text))
             return AssistantError("Add source text in Assistant, then prepare this plan again.");
-        if (!needsSource && !string.IsNullOrWhiteSpace(input.Source))
+        if (chain == null && !needsSource && !string.IsNullOrWhiteSpace(input.Source))
             return AssistantError("Clear the source before preparing an unrelated command.");
         if (profile.Reminders.Length + steps.Count(s => s.Name == Remind) > 30)
             return AssistantError("Remove an earlier reminder first. The limit is 30.");
@@ -327,6 +327,14 @@ public sealed partial class Host
             {
                 ct.ThrowIfCancellationRequested();
                 var op = plan.Steps[completed];
+                if (op.Step.Name == Draft && plan.Chain is { ObserveAtDraft: true } observed)
+                {
+                    // The observation is local data for this draft only. Never parse it as another action.
+                    string counts = WindowCounts();
+                    op = op with { Step = new(Draft, counts) };
+                    plan.Steps[completed] = op;
+                    plan = plan with { Chain = observed with { Value = counts, ObserveAtDraft = false } };
+                }
                 var step = op.Step;
                 current = step.Name;
                 progress = completed * 100 / plan.Steps.Length;
@@ -363,6 +371,9 @@ public sealed partial class Host
                     continue;
                 }
                 taskDetail = $"Step {completed + 1} of {plan.Steps.Length}  ·  {current}";
+                if (plan.Chain != null)
+                    response = string.Join("\n", plan.Steps.Select((item, index) =>
+                        $"{(index < completed ? "✓" : index == completed ? "›" : "·")}  {item.Step.Name}"));
                 Refresh();
                 if (!parallel) await Task.Delay(200, ct);
                 ct.ThrowIfCancellationRequested();
@@ -417,6 +428,7 @@ public sealed partial class Host
                     planVisible = false;
                     planText = "";
                 }
+                if (plan.Chain.Value.Length == 0) { response = ""; planVisible = false; }
                 taskDetail = PlanStatus(plan, completed) +
                     (plan.Steps.Any(s => s.Step.Name == Draft) ? "\nUse Ctrl+S in Notepad to save." : "");
                 if (ApplyRole.IsMatch(Key(Normalize(plan.Input.Instruction))))
@@ -483,6 +495,8 @@ public sealed partial class Host
         {
             if (plan.Chain != null && completed < plan.Steps.Length)
             {
+                response = "";
+                planVisible = false;
                 taskDetail = PlanStatus(plan, completed, finishedLater) + "\n" + taskDetail;
                 if (!disposed && !ct.IsCancellationRequested &&
                     plan.Steps[completed].Step.Name is not (CommandParser.Note or CommandParser.Copy or Remind))

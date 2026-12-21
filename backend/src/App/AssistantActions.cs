@@ -272,6 +272,7 @@ public sealed partial class Host
             catch (ArgumentException e) { return AssistantError(e.Message); }
             catch (RegexMatchTimeoutException) { return AssistantError("Try a shorter reference to an earlier turn."); }
         }
+        bool chatOnly = false;
         bool question = CommandParser.IsQuestion(instruction);
         if (question && string.IsNullOrWhiteSpace(input.Source) && Calculation.FromQuestion(instruction) is { } math)
             return Answer(input.Instruction, math.Display, kind: "Calculation");
@@ -284,13 +285,20 @@ public sealed partial class Host
             if (destination is { } current && !question &&
                 BrowserSearch.Continue(CommandParser.Key(CommandParser.Normalize(instruction)), current.Target, current.Clarifying) is StepDraft next)
                 return await PreparePlanAsync(input, CommandParser.ValidateAll([next], transient: true), token, runNow: true);
+            if (direct && !question && UseAgent(instruction))
+            {
+                if (await TryAgentAsync(input, instruction, previous, token) is string agentResult)
+                    return agentResult;
+                // A knowledge classification must never fall through into a second action parser.
+                chatOnly = question = true;
+            }
             if (direct && input.Source.Length == 0 && !question &&
                 await TryChainAsync(input, instruction, previous, token) is string chainResult)
                 return chainResult;
             if (direct && input.Source.Length == 0 && !question &&
                 WorkspaceGoal.Match(CommandParser.Key(CommandParser.Normalize(instruction))) is { Success: true } goal)
                 return await SuggestWorkspaceAsync(input, goal.Groups["goal"].Value, token);
-            if (direct && (!question || previous.Length > 0) && AssistantFlow.Read(instruction, question) is { } flow &&
+            if (direct && !chatOnly && (!question || previous.Length > 0) && AssistantFlow.Read(instruction, question) is { } flow &&
                 (input.Source.Length == 0 || (flow is { Initial.Length: 0, Math: null } &&
                     flow.Target != AssistantFlow.Output.Answer)))
                 return await RunFlowAsync(input, flow, input.Source.Length > 0 ? input.Source : previous, token);

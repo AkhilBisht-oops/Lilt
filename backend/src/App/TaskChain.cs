@@ -9,7 +9,7 @@ public sealed partial class Host
 {
     // Only the user's own clauses choose operations. A result can be consumed
     // as text but is never fed back to the parser or used as an app argument.
-    sealed record ChainOutput(string Value, string Prompt, string Kind, string[] Labels);
+    sealed record ChainOutput(string Value, string Prompt, string Kind, string[] Labels, bool ObserveAtDraft = false);
     sealed record Remaining(StepDraft[] Steps, ChainOutput Output, DateTimeOffset Expires);
     Remaining? unfinished;
     sealed record Part(string Text, TaskKind Kind, StepDraft[]? Commands = null, ServiceIntent? Service = null);
