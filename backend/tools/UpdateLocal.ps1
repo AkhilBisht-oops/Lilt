@@ -26,6 +26,7 @@ $files = @(
     'frontend/src/DesktopUI/Notes/NotePreview.xaml.cs',
     'backend/tests/Backend.Tests/OfflineNoteTests.cs',
     'backend/tools/InstallNotes.ps1',
+    'backend/tools/TestOfflineNotes.ps1',
     'backend/tools/convert_notes.py',
     'backend/src/App/NotesRuntime.cs',
     'backend/src/App/YouTubePlayer.cs',

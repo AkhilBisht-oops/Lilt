@@ -36,7 +36,9 @@ dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- --note
 dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- --notes-speech $env:LILT_DATA_DIR $clipDirectory
 ```
 
-For an offline restart check, exit Lilt, disconnect Wi-Fi, start Lilt again and run the model checks. Try “कल Priya Sharma को 10:30 AM पर call करना” in an empty field. Verify that nothing changes before confirmation. Test Discard, Paste and Save separately. Reopen Notes after a restart and confirm only the saved version appears.
+For the D-drive development install, exit Lilt from its tray and run `pwsh -NoProfile -File D:\Lilt\backend\tools\TestOfflineNotes.ps1`. This requires the built app and tests, the local Notes model and public HiACC fixture 4 in `.local\tara-check`. Wait for READY, disconnect Wi-Fi, and reconnect when the window says PASS or STOPPED. The script only reads adapter and route status. It starts the desktop in an isolated smoke-test profile, then runs the separate model and speech checks. See `.local\notes-offline-check.txt` for the result. The report contains fixture output only.
+
+For a manual editor check, start Lilt again. Try “कल Priya Sharma को 10:30 AM पर call करना” in an empty field. Verify that nothing changes before confirmation. Test Discard, Paste and Save separately. Reopen Notes after a restart and confirm only the saved version appears.
 
 ## Build and run
 
