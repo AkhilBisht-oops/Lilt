@@ -105,6 +105,12 @@ The assistant can prepare Gmail and WhatsApp drafts, target a Spotify session, a
 
 Run `--service-test` to exercise both reported failures and recipient, session and application safeguards. Use `--service-model <profile>` for synthetic topics with the offline writer and simulated apps. Only in a supervised session, `--notepad-pair` adds two unsaved test drafts and `--spotify-test` attempts playback followed by pause. Those two options stay outside the automatic suite.
 
+## YouTube playback
+
+YouTube playback accepts a named browser and creator or title. The desktop host sends only the requested query to YouTube. The player adapter verifies the new window, the search query, the selected HTTPS watch URL and the player’s active state. It uses accessibility control actions with no global keystrokes. Results below the fold remain eligible.
+
+Run `--youtube-test` for simulated routing, language, context, URL and failure checks. The opt-in `--youtube-local` test opens a temporary Chrome fixture and verifies offscreen link selection and a local pause control. The separate supervised `--youtube-live` test searches YouTube for a sample creator, attempts playback and tries to pause it. It may affect browser and watch history. Neither browser test runs automatically.
+
 ## Next acceptance work
 
 1. Run two physical microphone tests with English, Hindi and mixed speech. Measure short-phrase latency, check silence in noisy rooms and confirm device disconnect recovery. Check both mixed-script and Roman settings with Tara.

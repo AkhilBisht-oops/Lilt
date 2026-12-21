@@ -398,8 +398,9 @@ public sealed partial class Host
             if (plan.Steps is [{ Step.Name: Calculate } result])
                 Remember(plan.Input.Instruction, Calculation.Parse(result.Step.Parameter).Display, "Calculation");
             else RememberAction(plan.Steps.Select(s => s.Step.Name));
-            var destinations = plan.Steps.Where(s => BrowserSearch.IsAction(s.Step.Name))
-                .Select(s => BrowserSearch.Context(s.Step.Name[7..])).Distinct().ToArray();
+            var destinations = plan.Steps.Where(s => BrowserSearch.IsAction(s.Step.Name) || s.Step.Name == ServiceOrder.Video)
+                .Select(s => s.Step.Name == ServiceOrder.Video ? "YouTube" + ServiceOrder.Read(s.Step).Via :
+                    BrowserSearch.Context(s.Step.Name[7..])).Distinct().ToArray();
             if (destinations.Length == 1) RememberDestination(destinations[0]);
             else if (destinations.Length > 1) searchContext = null;
             taskDetail = plan.Steps is [{ Step.Name: Calculate } math]
@@ -457,6 +458,11 @@ public sealed partial class Host
             await ContinueIndependentAsync();
             taskDetail = "I couldn’t verify Spotify playback. Open Spotify, sign in and start a track once, then try again.";
             Log("Unconfirmed · Spotify playback");
+        }
+        catch (YouTubeFailure failure)
+        {
+            taskDetail = failure.Message;
+            Log("Unconfirmed · YouTube playback");
         }
         catch (CalculatorFailure error)
         {

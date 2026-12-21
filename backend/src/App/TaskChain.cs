@@ -17,7 +17,7 @@ public sealed partial class Host
 
     static Regex TaskPattern(string pattern) => new(pattern, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
         TimeSpan.FromMilliseconds(150));
-    const string NextVerb = @"(?:open|launch|start|go to|visit|bring up|search|look up|find|calculate|compute|solve|wait|remind|set a reminder|set me up|prepare|compose|write|draft|create|generate|brainstorm|plan|list|outline|make|translate|shorten|rewrite|polish|simplify|summari[sz]e|explain|put|add|paste|type|insert|show|place|save|copy|play|pause|resume|stop|mail|whats ?app|text|tell|send|post|publish|message|share|delete|email|run|click|select|download|upload|close|install|buy|apply|call|submit|read|extract|isko|ise|इसे)";
+    const string NextVerb = @"(?:open|launch|start|go to|visit|bring up|search|look up|find|calculate|compute|solve|wait|remind|set a reminder|set me up|prepare|compose|write|draft|create|generate|brainstorm|plan|list|outline|make|translate|shorten|rewrite|polish|simplify|summari[sz]e|explain|put|add|paste|type|insert|show|place|save|copy|play|watch|प्ले|चलाओ|pause|resume|stop|mail|whats ?app|text|tell|send|post|publish|message|share|delete|email|run|click|select|download|upload|close|install|buy|apply|call|submit|read|extract|isko|ise|इसे)";
     static readonly Regex TaskBoundary = TaskPattern(
         @"(?:\s*[,;।.]*\s+(?:and then|and also|and|then|next|after that|aur phir|aur|phir|और फिर|और|फिर)[,:]?\s+|\s*[,;]\s*|[.।]\s+)(?=(?:please )?" + NextVerb + @"\b)");
     static readonly Regex DataBoundary = TaskPattern(@"^(?:save (?:a )?note|take a note|remind me|set a reminder|type |write (?:in|into|on) |note banao|नोट बनाओ)");
@@ -72,6 +72,14 @@ public sealed partial class Host
         {
             string clause = segments[i];
             if (StartBrowser.Match(clause) is { Success: true } opening) browser = BrowserOf(opening);
+            if (VideoRequest(segments, ref i, browser) is { } video)
+            {
+                if (desktop.Count > 0 && StartBrowser.IsMatch(desktop[^1])) desktop.RemoveAt(desktop.Count - 1);
+                Flush();
+                parts.Add(new(clause, TaskKind.Service, Service: new(video)));
+                hasService = true;
+                continue;
+            }
             // An application without a specific posting starts with a job
             // search and a local letter. Never pick a job or fabricate a submission.
             if (ApplyRole.Match(clause) is { Success: true } application)

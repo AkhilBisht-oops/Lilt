@@ -14,10 +14,10 @@ internal sealed record ServiceOrder(string Kind, string Browser = "", string To 
 {
     public const string Mail = "Gmail draft", Chat = "WhatsApp draft", Inbox = "Gmail inbox",
         Chats = "WhatsApp Web", Music = "Spotify app", Play = "Resume Spotify", Pause = "Pause Spotify",
-        Tracks = "Spotify search";
+        Tracks = "Spotify search", Video = "Play YouTube";
     public bool NeedsReview => Kind is Mail or Chat;
     public string Via => Browser.Length > 0 ? " via " + Browser : "";
-    public static bool Known(string name) => name is Mail or Chat or Inbox or Chats or Music or Play or Pause or Tracks;
+    public static bool Known(string name) => name is Mail or Chat or Inbox or Chats or Music or Play or Pause or Tracks or Video;
     public static bool EmailAddress(string value) => Regex.IsMatch(value,
         @"\A[A-Za-z0-9_+%-]+(?:\.[A-Za-z0-9_+%-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}\z",
         RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
@@ -26,7 +26,7 @@ internal sealed record ServiceOrder(string Kind, string Browser = "", string To 
     {
         var order = JsonSerializer.Deserialize<ServiceOrder>(step.Parameter) ?? throw new ArgumentException("Missing action.");
         if (order.Kind != step.Name || !Known(order.Kind) || order.Browser is not ("" or "Chrome" or "Edge" or "Brave" or "Firefox") ||
-            order.To.Length > 254 || order.Person.Length > 100 || order.Subject.Length > 180 ||
+            order.To.Length > 254 || order.Person.Length > 100 || order.Subject.Length > (order.Kind == Video ? 400 : 180) ||
             (order.Person + order.Subject + order.To).Any(char.IsControl) ||
             order.Body.Length > 4000 || order.Body.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) ||
             order.NeedsReview && string.IsNullOrWhiteSpace(order.Body) ||
@@ -41,6 +41,7 @@ internal sealed record ServiceOrder(string Kind, string Browser = "", string To 
     static string Encode(string text) => Uri.EscapeDataString(text);
     public string Address => Kind switch
     {
+        Video => BrowserSearch.Address("YouTube", Subject),
         Mail => "https://mail.google.com/mail/?view=cm&fs=1&to=" + Encode(To) + "&su=" + Encode(Subject) + "&body=" + Encode(Body),
         Chat => "https://wa.me/" + To + "?text=" + Encode(Body),
         Inbox => "https://mail.google.com/mail/",
@@ -53,9 +54,10 @@ internal sealed record ServiceOrder(string Kind, string Browser = "", string To 
         (Kind == Chat ? "Choose the WhatsApp contact" : "Enter the email address") +
         (Person.Length == 0 ? "" : " for " + Person);
     public string Preview => Kind + Via + (NeedsReview ? " · " + Recipient +
-        (Kind == Mail ? "\nSubject · " + Subject : "") + "\n" + Body : Kind == Tracks ? " · " + Subject : "");
+        (Kind == Mail ? "\nSubject · " + Subject : "") + "\n" + Body : Kind is Tracks or Video ? " · " + Subject : "");
     public string Outcome => Kind switch
     {
+        Video => "YouTube player active · " + Subject,
         Play => "Verified Spotify playback",
         Pause => "Verified Spotify is paused",
         Mail or Chat => "Requested " + Kind + Via + " · " + Recipient + ". Review and send in the app. Nothing sent by Lilt.",
@@ -66,6 +68,7 @@ internal sealed record ServiceOrder(string Kind, string Browser = "", string To 
     public async Task LaunchAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        if (Kind == Video) { await YouTubePlayer.PlayAsync(Browser, Subject, token); return; }
         if (Kind is Play or Pause) { await SpotifyPlayer.SetPlayingAsync(Kind == Play, token); return; }
         if (Kind == Music) { SpotifyPlayer.Open(); return; }
         var start = Browser.Length == 0 ? new ProcessStartInfo(Address) { UseShellExecute = true }

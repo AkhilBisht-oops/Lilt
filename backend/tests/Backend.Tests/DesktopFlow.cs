@@ -318,13 +318,18 @@ static partial class Program
                         assistant.Data.Conversation.Contains(writer.Result) && recorder.Done.Count == 8,
                         "spoken Gmail request prepares a browser draft without disclosing text before review");
                     await assistant.RunAsync("ClearAssistant");
+                    await Say("open YouTube and play सौरभ जोशी।", pause: true);
+                    Check(!assistant.CanApprove && recorder.Done.Count == 9 && recorder.Done.Last().Effect == AssistantEffect.Service &&
+                        recorder.Done.Last().Text == "https://www.youtube.com/results?search_query=" + Uri.EscapeDataString("सौरभ जोशी"),
+                        "voice creator request becomes one YouTube player action");
+                    await assistant.RunAsync("ClearAssistant");
                     recorder.BlankAvailable = false;
                     await Say("Open notebook and type a new message.");
-                    Check(assistant.CanApprove && recorder.Done.Count == 8 && recorder.Drafts.Count == 6 &&
+                    Check(assistant.CanApprove && recorder.Done.Count == 9 && recorder.Drafts.Count == 6 &&
                         assistant.Data.TaskInfo.Contains("blank Notepad"), "no unverified editor or automatic save");
                     await assistant.RunAsync("Talk");
                     assistant.Navigate("Home");
-                    Check(!assistant.Live.Active && recorder.Done.Count == 8, "leaving Assistant cancels capture");
+                    Check(!assistant.Live.Active && recorder.Done.Count == 9, "leaving Assistant cancels capture");
                 }
                 catch (Exception ex) { error = ex; }
                 finally { window.Close(); }
