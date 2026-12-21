@@ -105,6 +105,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
             Request.AddEntry,Request.RemoveEntry,Request.ClearHistory,Request.RemoveHistory,Request.Copy,Request.ClearLocal,
             Request.ImportEntries,Request.ExportEntries,Request.ExportHistory,Request.PermissionSettings,
             Request.SendPrompt, Request.CancelTask, Request.RecallTurn, Request.Authorise, Request.SaveAssistantStyle,
+            Request.ConnectOnline, Request.DisconnectOnline,
             Request.SubmitSpeech, Request.AskAssistant, Request.ToggleWeb, Request.SaveReply, Request.DraftReply,
             Request.SaveRoutine, Request.TestRoutine, Request.RemoveRoutine, Request.Undo, Request.ClearActivity, Request.DismissReminder};
         if (WindowsSpeech.Compiled) enabled.UnionWith([Request.Start, Request.Stop, Request.TestInput, Request.ImportModel, Request.Download]);
@@ -119,7 +120,8 @@ public sealed partial class Host : IPresentationHost, IDisposable
         {
             AssistantStyle = profile.AssistantStyle,
             WriterAvailable = writer.Available,
-            AgentAvailable = agent.Available,
+            AgentAvailable = agent.Available || Cloud.Connected,
+            OnlineConnected = Cloud.Connected,
             OfflineOnly = offlineOnly,
             CanDeliverReply = CanDeliverReply,
             PendingApprovalId = pendingPlan?.Id ?? proposal?.Id,
@@ -402,8 +404,13 @@ public sealed partial class Host : IPresentationHost, IDisposable
             return "Finish or cancel the active session first.";
         switch (action.Kind)
         {
+            case Request.ConnectOnline:
+                return await ConnectOnlineAsync(p, token);
+            case Request.DisconnectOnline:
+                DisconnectOnline();
+                return "";
             case Request.ToggleWeb:
-                if (!agent.Available && !offlineOnly) return "Install the local agent first.";
+                if (!Cloud.Connected && !agent.Available && !offlineOnly) return "Install the local agent first.";
                 ResetAssistant();
                 unfinished = null;
                 searchContext = null;
@@ -512,6 +519,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
             case Request.RemoveHistory: Save(profile with { History = profile.History.Where(t => t.Id != ((Transcript)p!).Id).ToArray() }); return "Removed.";
             case Request.ClearHistory: Save(profile with { History = [] }); return "History cleared.";
             case Request.ClearLocal:
+                DisconnectOnline();
                 if (profile.Settings.AutoStart) SetStartup(false);
                 ResetAssistant(keepReply: false); activityLog.Clear(); undo = null; dryRun = ""; writer.RemoveModel();
                 engine?.ReleaseModel(); models.RemoveInstalled(); installed.Clear();
@@ -625,6 +633,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
     {
         if (disposed) return;
         disposed = true; ResetAssistant(keepReply: false); Current = Current with { Chat = [], Conversation = "", TaskInfo = "" }; writer.Dispose(); busy?.Cancel(); dictation.Changed -= Forward;
+        Cloud.Dispose();
         Notes.Cancel(); notesRuntime.Dispose();
         dictation.Dispose();
         if (engine != null) { engine.ResolveProbe = null; engine.ReleaseModel(); }

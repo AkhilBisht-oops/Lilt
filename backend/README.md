@@ -40,6 +40,27 @@ For the D-drive development install, exit Lilt from its tray and run `pwsh -NoPr
 
 For a manual editor check, start Lilt again. Try “कल Priya Sharma को 10:30 AM पर call करना” in an empty field. Verify that nothing changes before confirmation. Test Discard, Paste and Save separately. Reopen Notes after a restart and confirm only the saved version appears.
 
+## Optional OpenAI Assistant
+
+Lilt starts with a local Assistant. The regular dictation shortcut, microphone recognition and the separate Notes preview keep their local processing when you connect. You need your own [OpenAI API key](https://platform.openai.com/api-keys) with billing and access to [GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini).
+
+1. Open **Assistant → Use online assistant**. Enter the key only in the masked field. Choose **Test and connect**. This sends a fixed test prompt to the OpenAI Responses API. Both the test and subsequent requests can incur API charges.
+2. Speak once and pause, or type a goal. Try “Use Calculator for 37 times 19, write a project total in Notepad and bring up Documents.” Try a follow-up such as “Turn that into a short email for the team.” Check names and amounts before using generated text.
+3. **Web actions off** controls browser and media actions independently of the model connection. Enable it to try “Search LinkedIn for data analyst jobs in Chrome, draft an inquiry in Gmail and open Documents.” Review the destinations, search terms and draft before approval. Sites can see the query or draft when opened. Finish sending or submitting yourself.
+4. Use **Clear chat** to forget local chat context. Use **Online · OpenAI connected → Disconnect** or exit from the tray to discard the session key and online planning context. Disconnecting keeps the visible local conversation until you clear it or exit. Closing the main window can leave Lilt in the tray.
+
+### What the online Assistant shares
+
+After connection, requests can include Assistant text or a locally transcribed Assistant request, writing style, an explicitly approved source, local date, up to six recent online turns, and relevant calculation results or requested counts of supported windows. The tool list describes supported capabilities. Lilt does not attach audio, ordinary dictation, earlier offline chat, screen captures, file contents, saved notes or clipboard contents automatically. Text you include yourself is part of your request. The client requests `store: false`. See [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data) for provider retention. Clearing local chat only affects Lilt.
+
+### Execution and verification
+
+The model can answer, clarify, request a bounded observation or propose up to eight tool calls using [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs). The host validates the plan before any app action. It can request one correction within a three-request limit per turn. The approved plan runs locally once. A partial failure stops subsequent steps and shows what happened. Use “Retry remaining steps” to review outstanding work.
+
+Low-risk, named local actions can run directly. Web destinations, clipboard writes, window changes, inferred app choices and attached sources require review before execution. Searches open results. To analyze a page, supply the relevant text for review. Mail and WhatsApp actions prepare drafts. There is no unrestricted shell, filesystem tool, auto-send or application submission. If the connection fails, disconnect to return to the local Assistant.
+
+The backend test executable accepts `--online-assistant-test` for isolated simulated API checks. The Windows desktop suite also covers Assistant speech, source consent and ordinary hotkey insertion while connected. Neither suite needs an API key. To verify a live account, use **Test and connect** in the app.
+
 ## Local agent in Assistant
 
 Ask by voice or type a goal in **Assistant**. The local agent uses the same private Ollama installation as Notes. The Notes hotkey, its preview and the regular dictation path stay separate. Simple commands and saved routines keep their existing handlers. When the model is missing, the older command and writing paths remain available.

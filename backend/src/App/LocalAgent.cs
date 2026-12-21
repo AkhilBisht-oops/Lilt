@@ -11,7 +11,7 @@ internal static class AgentPlan
 {
     // The instruction alone controls the available destinations. Never look
     // inside a source, a draft, a search result or chat history for permissions.
-    static bool Mentions(string goal, string pattern) =>
+    internal static bool Mentions(string goal, string pattern) =>
         Regex.IsMatch(goal, @"(?<![\p{L}\p{M}\d])(?:" + pattern + @")(?![\p{L}\p{M}\d])",
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(120));
 
@@ -35,6 +35,18 @@ internal static class AgentPlan
     }
     internal static string[] AllowedTools(AgentGoal request)
     {
+        if (request.Cloud)
+        {
+            // Offer capabilities, not canned phrases. Permissions stay with the host.
+            var available = new List<string> { "open", "calculate", "compose", "inspect_apps", "notepad",
+                "use_previous", "maximize", "minimize", "restore", "copy" };
+            if (request.HasInput) available.Add("use_source");
+            if (!request.Offline)
+                available.AddRange(["search_jobs", "search_linkedin", "search_web", "search_github", "search_youtube",
+                    "play_youtube", "search_spotify", "pause_spotify", "resume_spotify", "gmail_draft",
+                    "whatsapp_draft", "open_gmail", "open_whatsapp", "open_spotify"]);
+            return available.ToArray();
+        }
         string goal = request.Goal;
         var names = DesktopApps.Mentioned(goal);
         bool named = names.Length != 0;
@@ -74,7 +86,7 @@ internal static class AgentPlan
 
     internal static AgentStep[] Read(string json, AgentGoal goal)
     {
-        if (string.IsNullOrWhiteSpace(json) || json.Length > 10000) throw new InvalidDataException();
+        if (string.IsNullOrWhiteSpace(json) || json.Length > (goal.Cloud ? 48000 : 10000)) throw new InvalidDataException();
         using var data = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 5 });
         var root = data.RootElement;
         if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 1 ||
@@ -89,9 +101,15 @@ internal static class AgentPlan
                 !step.TryGetProperty("value", out var value) || value.ValueKind != JsonValueKind.String)
                 throw new InvalidDataException();
             string name = tool.GetString()!, arg = value.GetString()!.Trim();
-            if (!allowed.Contains(name) || arg.Length > 1000 ||
-                arg.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format))
+            bool draft = goal.Cloud && name == "compose";
+            if (!allowed.Contains(name) || arg.Length > (draft ? 6000 : 1000) ||
+                arg.Any(c => char.IsControl(c) && !(draft && c is '\r' or '\n' or '\t') ||
+                    char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format))
                 throw new ArgumentException("Choose only the permitted tools for this request.");
+            if (draft && arg.Length == 0) throw new ArgumentException("Compose requires the complete written text.");
+            if (goal.Cloud && (name is "notepad" or "gmail_draft" or "whatsapp_draft" or "use_previous" or "use_source"
+                or "open_gmail" or "open_whatsapp" or "open_spotify") && arg.Length != 0)
+                throw new ArgumentException("Use an empty value for this destination.");
             if (name is "answer" or "clarify" && list.GetArrayLength() != 1)
                 throw new ArgumentException("Ask for clarification separately.");
             if (name == "open")
@@ -124,7 +142,7 @@ internal static class AgentPlan
             var item = new AgentStep(name, arg);
             // A repeated producer or the same output sink is a single dependency.
             // Never execute a model-generated duplicate action.
-            if (items.Contains(item) && name is "calculate" or "compose" or "notepad") continue;
+            if (!goal.Cloud && items.Contains(item) && name is "calculate" or "compose" or "notepad") continue;
             if (items.Contains(item)) throw new ArgumentException("Remove duplicate steps.");
             items.Add(item);
         }
@@ -132,7 +150,7 @@ internal static class AgentPlan
         // A request for a new draft needs its producer before the destination.
         int output = items.FindIndex(i => i.Tool is "notepad" or "gmail_draft" or "whatsapp_draft");
         int producer = items.FindIndex(i => i.Tool == "compose");
-        if (!goal.HasInput && output >= 0 && producer > output && !items.Take(output).Any(i => i.Tool is "calculate" or "inspect_apps"))
+        if (!goal.Cloud && !goal.HasInput && output >= 0 && producer > output && !items.Take(output).Any(i => i.Tool is "calculate" or "inspect_apps"))
         {
             var compose = items[producer];
             items.RemoveAt(producer);

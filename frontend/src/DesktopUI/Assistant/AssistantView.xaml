@@ -75,6 +75,31 @@
         </WrapPanel>
       </StackPanel>
     </Border>
+    <Expander x:Name="OnlinePanel" Collapsed="ClearKey" Header="{Binding OnlineLabel}" Foreground="{DynamicResource Muted}"
+              Visibility="{Binding CanConfigureOnline,Converter={StaticResource Bool}}" Margin="0,0,0,12">
+      <Border Style="{StaticResource Panel}" Padding="14,12" Margin="0,8,0,0">
+        <StackPanel>
+          <StackPanel Visibility="{Binding Data.OnlineConnected,Converter={StaticResource If},ConverterParameter=False}">
+            <TextBlock Text="OpenAI · GPT-5.4 mini" FontWeight="SemiBold"/>
+            <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,10" TextWrapping="Wrap"
+                       Text="Connect for this session with your personal API key. The test and requests use paid API credits. OpenAI receives Assistant prompts or transcripts, writing style, recent online turns, approved source text and requested calculations or supported window counts. Audio and regular dictation stay local."/>
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Content="Test and connect" Click="ConnectOnline"
+                      Margin="10,0,0,0" Style="{StaticResource Primary}" Padding="12,6"/>
+              <PasswordBox x:Name="PrivateKey" MaxLength="512" Padding="8,6" ToolTip="OpenAI API key for this session"
+                           AutomationProperties.Name="Private OpenAI API key" Unloaded="ClearKey"/>
+            </DockPanel>
+            <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0" TextWrapping="Wrap"
+                       Text="Only a fixed sample is sent for the test. Disconnect or exit to remove the key."/>
+          </StackPanel>
+          <DockPanel Visibility="{Binding Data.OnlineConnected,Converter={StaticResource Bool}}">
+            <Button DockPanel.Dock="Right" Content="Disconnect" Command="{Binding Run}" CommandParameter="DisconnectOnline" Padding="10,5"/>
+            <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" VerticalAlignment="Center"
+                       Text="GPT-5.4 mini · Session only. Windows checks each step before execution."/>
+          </DockPanel>
+        </StackPanel>
+      </Border>
+    </Expander>
     <DockPanel LastChildFill="True">
       <Button DockPanel.Dock="Right" VerticalAlignment="Top" Content="Clear chat" ToolTip="Forget this conversation and its remembered details" Margin="0" Padding="10,5" Command="{Binding Run}" CommandParameter="ClearAssistant" Visibility="{Binding HasInput,Converter={StaticResource Bool}}"/>
       <Button DockPanel.Dock="Right" Content="{Binding WebActionLabel}" ToolTip="{Binding WebActionHint}"

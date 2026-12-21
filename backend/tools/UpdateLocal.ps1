@@ -17,7 +17,11 @@ $revisions += '370b82863263688aa4746830e4122a3a337a3f9d'
 $revisions += '1934a71d3444441f72725c039460cc51e0acd917'
 $revisions += 'fc7befb2294d8fea186cc3bdfabc2e4d2b815659'
 $revisions += 'f111a5dfc76749892938caaabf06f4bb4cf63807'
+$revisions += '73ca9c6f30446bf70e00c61938c38f9a3b3f2f68'
 $files = @(
+    'backend/src/App/OnlineModel.cs',
+    'backend/src/App/OnlineAgent.cs',
+    'backend/tests/Backend.Tests/OnlineAgentTests.cs',
     'backend/src/App/OfflineAssistant.cs',
     'backend/tests/Backend.Tests/OfflineAssistantTests.cs',
     'backend/src/App/LocalConversation.cs',

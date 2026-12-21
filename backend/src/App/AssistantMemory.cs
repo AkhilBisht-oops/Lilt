@@ -20,6 +20,7 @@ public sealed partial class Host
     void ClearConversation()
     {
         chat.Clear();
+        onlineHistory.Clear();
         selectedReply = "";
         searchContext = null;
     }

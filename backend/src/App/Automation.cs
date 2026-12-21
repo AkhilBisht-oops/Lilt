@@ -200,7 +200,7 @@ public sealed partial class Host
             : "Review every step before running. Stopping leaves completed actions in place.";
         if (chain != null)
         {
-            if (chain.Labels.Length > 0) response = "Prepared locally · " + string.Join(" → ", chain.Labels) + "\n" + response;
+            if (chain.Labels.Length > 0) response = (chain.Cloud ? "Online plan · " : "Prepared locally · ") + string.Join(" → ", chain.Labels) + "\n" + response;
             if (!runNow) taskDetail = "Review the apps, destinations and prepared text before running this plan.";
         }
         if (steps.Any(s => s.Name is ServiceOrder.Mail or ServiceOrder.Chat))
@@ -423,6 +423,9 @@ public sealed partial class Host
             if (plan.Steps.Any(op => op.Step.Name == Draft)) taskDetail += " Use Ctrl+S in Notepad to save.";
             if (plan.Chain != null)
             {
+                if (plan.Chain.Cloud)
+                    RememberOnline(plan.Chain.Prompt, plan.Chain.Kind == "Draft" || plan.Chain.Kind == "Calculation"
+                        ? plan.Chain.Value : "", plan.Steps.Select(op => op.Step.Name).ToArray());
                 if (plan.Chain.Kind is "Draft" or "Calculation" && plan.Chain.Value.Length > 0)
                     Remember(plan.Chain.Prompt, plan.Chain.Value, plan.Chain.Kind);
                 if (plan.Chain.Value.Length > 0)

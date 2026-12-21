@@ -367,6 +367,7 @@ static partial class Program
                 Console.WriteLine($"{checks} desktop checks passed.");
                 return;
             }
+            if (args is ["--online-assistant-test"]) { await OnlineChecks(folder); return; }
             if (args is ["--offline-assistant-test"]) { await OfflineAssistantChecks(folder); return; }
             if (args is ["--offline-writer-examples", var localRoot]) { await OfflineWriterExamples(localRoot); return; }
             if (args is ["--local-agent-test"]) { await LocalAgentChecks(folder); return; }
@@ -414,6 +415,7 @@ static partial class Program
             await NoteChecks(folder);
             await LocalAgentChecks(folder);
             await OfflineAssistantChecks(folder);
+            await OnlineChecks(folder);
             if (args is ["--agent-voice", var modelProfile, var syntheticDir])
             {
                 await AgentVoiceChecks(folder, modelProfile, syntheticDir);

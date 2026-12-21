@@ -13,7 +13,7 @@ public sealed partial class Host
         step.Name == Site || ServiceOrder.Known(step.Name) ||
         step.Name.StartsWith("Open ", StringComparison.Ordinal) && IsOnlineApp(step.Name[5..]);
 
-    bool CanDeliverReply => agent.Available && busy == null && proposal == null && pendingPlan == null &&
+    bool CanDeliverReply => (agent.Available || Cloud.Connected) && busy == null && proposal == null && pendingPlan == null &&
         !planVisible && response == selectedReply && UsableDraft(response);
     async Task<string> DeliverReplyAsync(AssistantInput input, string value, bool save, CancellationToken token)
     {

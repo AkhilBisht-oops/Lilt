@@ -148,15 +148,15 @@ public sealed partial class Host
     };
 
     static bool Online(string tool) => tool.StartsWith("search_", StringComparison.Ordinal) ||
-        tool is "gmail_draft" or "whatsapp_draft" or "play_youtube";
+        tool is "gmail_draft" or "whatsapp_draft" or "play_youtube" or "open_gmail" or "open_whatsapp";
 
     async Task<AgentWork> BindAgentAsync(AssistantInput input, AgentStep[] calls, AgentGoal goal,
         string[] named, string source, CancellationToken ct)
     {
         List<StepDraft> steps = [];
-        List<string> prepared = ["Local agent"];
+        List<string> prepared = [goal.Cloud ? "OpenAI" : "Local agent"];
         string text = source, kind = "", topic = "";
-        bool review = input.Source.Length > 0;
+        bool review = input.Source.Length > 0 || goal.Cloud && calls.Any(c => c.Tool is "open_gmail" or "open_spotify" or "open_whatsapp");
         var openedByTools = calls.Where(c => c.Tool is not ("open" or "maximize" or "minimize" or "restore"))
             .Select(AgentDestination).Where(name => name.Length > 0).ToHashSet();
         bool observeAtDraft = false;
@@ -164,6 +164,7 @@ public sealed partial class Host
         int compositions = 0;
         async Task Compose(string task)
         {
+            if (goal.Cloud) throw new ArgumentException("Use compose or select an existing result before delivery.");
             if (++compositions > 2) throw new ArgumentException("Use at most two writing passes.");
             taskDetail = "Writing locally…";
             Refresh();
@@ -214,7 +215,28 @@ public sealed partial class Host
                     steps.Add(new(Calculate, math.Keys));
                     if (!named.Contains("Calculator") || !goal.Goal.Any(char.IsDigit)) review = true;
                     break;
+                case "use_source":
+                    text = input.Source;
+                    if (!UsableDraft(text)) throw new ArgumentException("No source was attached.");
+                    kind = "Draft";
+                    break;
+                case "use_previous":
+                    text = onlineHistory.LastOrDefault(t => t.Result.Length > 0)?.Result ?? "";
+                    if (!UsableDraft(text)) throw new ArgumentException("There is no previous online answer. Ask for the text.");
+                    kind = "Draft";
+                    break;
                 case "compose":
+                    if (goal.Cloud)
+                    {
+                        if (value.Contains("{{result}}") && !UsableDraft(text))
+                            throw new ArgumentException("Produce a result before using it.");
+                        if (value.Split("{{result}}").Length > 5) throw new ArgumentException("Use fewer substitutions.");
+                        text = value.Replace("{{result}}", text, StringComparison.Ordinal);
+                        if (!UsableDraft(text)) throw new ArgumentException("Write a shorter draft.");
+                        prepared.Add("Draft");
+                        kind = "Draft";
+                        break;
+                    }
                     await Compose("Write only the requested content for the user's task: " + goal.Goal);
                     break;
                 case "notepad":
@@ -258,6 +280,11 @@ public sealed partial class Host
                     steps.Add(new ServiceOrder(call.Tool == "resume_spotify" ? ServiceOrder.Play : ServiceOrder.Pause).Step());
                     review = true;
                     break;
+                case "open_gmail": case "open_whatsapp": case "open_spotify":
+                    var destination = call.Tool == "open_gmail" ? ServiceOrder.Inbox :
+                        call.Tool == "open_whatsapp" ? ServiceOrder.Chats : ServiceOrder.Music;
+                    steps.Add(new ServiceOrder(destination, destination == ServiceOrder.Music ? "" : goal.Browser).Step());
+                    break;
                 case "gmail_draft": case "whatsapp_draft":
                     bool mail = call.Tool == "gmail_draft";
                     if (!UsableDraft(text)) await Compose("Write only a short " + (mail ? "email" : "message") + " for this task: " + goal.Goal);
@@ -278,7 +305,7 @@ public sealed partial class Host
         }
         if (steps.Count == 0 && !UsableDraft(text)) throw new InvalidDataException();
         var checkedSteps = steps.Count == 0 ? [] : ValidateAll(steps.ToArray(), transient: true);
-        var output = new ChainOutput(text, input.Instruction, kind, prepared.ToArray(), observeAtDraft);
+        var output = new ChainOutput(text, input.Instruction, kind, prepared.ToArray(), observeAtDraft, goal.Cloud);
         return new(checkedSteps, output, !review);
     }
 

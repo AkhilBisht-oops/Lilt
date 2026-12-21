@@ -130,13 +130,13 @@ public sealed partial class Host
         CommandParser.Calculate or CommandParser.Wait or CommandParser.Remind or
         CommandParser.Min or CommandParser.Max or CommandParser.Restore;
 
-    string Answer(string request, string text, bool truncated = false, string? kind = null)
+    string Answer(string request, string text, bool truncated = false, string? kind = null, string status = "")
     {
         if (string.IsNullOrWhiteSpace(text) || text.Length > 8192 || text.Contains('\0'))
             return AssistantError("Try asking a shorter question.");
         response = text.Trim();
         if (!truncated) Remember(request, response, kind);
-        taskDetail = truncated ? "Answer cut short. Try a narrower question." : "";
+        taskDetail = truncated ? "Answer cut short. Try a narrower question." : status;
         Refresh();
         return "";
     }
@@ -285,6 +285,34 @@ public sealed partial class Host
                 return await PrepareFormAsync(input, form.Groups["draft"].Success, token);
             if (direct && input.Source.Length == 0 && RetryRequest(instruction))
                 return await ReviewRemainingAsync(input, retry, token);
+            if (direct && Cloud.Connected)
+            {
+                var words = CommandParser.Key(CommandParser.Normalize(instruction));
+                // Local data stays local. A saved note, a routine and literal
+                // dictation are never part of an online planning request.
+                if (StoredSource.IsMatch(words))
+                {
+                    if (agent is ILocalConversation && agent.Available)
+                        return await OfflineTaskAsync(input, instruction, previous, question, token) ??
+                            AssistantError("Use the local assistant to work with a saved note.");
+                    return AssistantError("The local model is needed to work with a saved note.");
+                }
+                if (!question && ExplicitSave.IsMatch(words))
+                {
+                    string value = input.Source.Length == 0 ? previous : input.Source;
+                    return await DeliverReplyAsync(input, value, true, token);
+                }
+                bool local = CommandParser.IsRoutineRequest(words) || Note.IsMatch(words) ||
+                    DataBoundary.IsMatch(words) || CommandParser.TryNotepadText(instruction, out _) ||
+                    EditorProject.Matches(words, false);
+                if (!local)
+                {
+                    if (offlineOnly && !question && (NetworkAction.IsMatch(words) ||
+                        CommandStart.IsMatch(words) && DesktopApps.Mentioned(words).Any(IsOnlineApp)))
+                        return AssistantError(WebDisabled);
+                    return await OnlineTaskAsync(input, instruction, question, token);
+                }
+            }
             if (offlineOnly && direct && await OfflineTaskAsync(input, instruction, previous, question, token) is string localResult)
                 return localResult;
             if (destination is { } current && !question &&

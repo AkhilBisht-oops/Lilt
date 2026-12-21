@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Voice.App;
 
-public sealed record AgentGoal(string Goal, string[] Apps, bool HasInput, string Browser = "", string Correction = "", bool Offline = false);
+public sealed record AgentGoal(string Goal, string[] Apps, bool HasInput, string Browser = "", string Correction = "", bool Offline = false, bool Cloud = false);
 
 public interface IAgentBrain
 {

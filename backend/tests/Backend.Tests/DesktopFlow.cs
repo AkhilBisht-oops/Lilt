@@ -346,8 +346,9 @@ static partial class Program
                     var offlineVoice = new Fixture();
                     var offlineEffects = new ActionRecorder();
                     var localBrain = new OfflineFixtureBrain();
+                    var api = new SimulatedOpenAI();
                     using var third = new Host(new LocalStore(folder), models, offlineVoice, offlineVoice, offlineVoice, ui,
-                        new TestWriter { Installed = false }, offlineEffects, new FakeWindows(), new TestCalculator(), localBrain);
+                        new TestWriter { Installed = false }, offlineEffects, new FakeWindows(), new TestCalculator(), localBrain) { Cloud = new OnlineModel(api) };
                     await third.InitializeAsync(default);
                     var localDialogs = new LocalImport(model) { Approve = true };
                     using var local = new Shell(third, localDialogs);
@@ -376,6 +377,34 @@ static partial class Program
                     Check(!local.Data.OfflineOnly, "opt into web actions");
                     await local.RunAsync("ToggleWeb");
                     Check(local.Data.OfflineOnly && offlineEffects.Done.Count == 0, "return to offline mode");
+                    api.Return("reply", "OK");
+                    using var secret = FixtureKey();
+                    await local.Dispatch(Request.ConnectOnline, secret);
+                    Check(local.Data.OnlineConnected && local.Data.OfflineOnly && local.OnlineLabel.Contains("OpenAI"),
+                        "WPF starts a private online assistant session");
+                    api.Plan(("calculate","12*13"), ("notepad",""), ("open","Documents"));
+                    await DictateLocal("Use Calculator for 12 times 13, put that in Notepad then open Documents.");
+                    Check(api.Inputs.Count == 2 && offlineEffects.Drafts.Last().Contains("156") &&
+                        offlineEffects.Done.Single().Text == "Open Documents" && offlineVoice.Inserted == 0,
+                        "voice submission uses the planner and the validated multi-app executor");
+                    local.ContextText = "Only with approval";
+                    local.Prompt = "Rewrite this in Hindi";
+                    localDialogs.Approve = false;
+                    await local.RunAsync("Ask");
+                    Check(api.Inputs.Count == 2, "declining source sharing blocks submission");
+                    localDialogs.Approve = true;
+                    api.Return("reply", "केवल अनुमति से");
+                    await local.RunAsync("Ask");
+                    Check(api.Inputs.Count == 3 && local.Data.Conversation.Contains("अनुमति") &&
+                        api.Inputs.Last().Contains("Only with approval"), "typed submission shares an explicitly approved source");
+                    offlineVoice.Pending = new();
+                    offlineVoice.Pending.SetResult("ordinary private words");
+                    await third.OnShortcutAsync();
+                    await third.OnShortcutAsync(release: true);
+                    Check(api.Inputs.Count == 3 && offlineVoice.Inserted == 1 && local.Data.OnlineConnected,
+                        "ordinary dictation still inserts privately while Assistant is connected");
+                    await local.RunAsync("DisconnectOnline");
+                    Check(!local.Data.OnlineConnected && local.Data.OfflineOnly && api.ValidRequests, "WPF disconnects");
                 }
                 catch (Exception ex) { error = ex; }
                 finally { window.Close(); }

@@ -138,7 +138,8 @@ public sealed class Shell : Observable, IDisposable
     } : Generating ? Data.RunningPlan ? "Working…" : "Thinking…" : "How can I help?";
     public string AssistantHint => RecordingInstruction
         ? "Pause when you’re done. Tap again to cancel."
-        : Generating ? "Working on this PC" : Preview ? "Simulated input"
+        : Generating ? Data.OnlineConnected && !Data.RunningPlan ? "Online assistant" : "Working on this PC" : Preview ? "Simulated input"
+        : Data.OnlineConnected ? "OpenAI connected · Only Assistant text goes online. Dictation stays on this PC."
         : HasAnswer && !Data.IsPlan && !CanApprove ? "Try “Make it shorter” or “Show my first answer”."
         : HasChat ? "Ask a follow-up or open Conversation to revisit an earlier turn."
         : Data.OfflineOnly ? "Offline · Ask a question, write a draft or work across local apps."
@@ -161,9 +162,11 @@ public sealed class Shell : Observable, IDisposable
     public bool HasReminders => Data.Reminders.Count > 0;
     public bool HasRunLog => Data.RoutineLog != "";
     public bool HasDryRun => Data.DryRun != "";
+    public bool CanConfigureOnline => !Preview && Data.Enabled.Contains(Request.ConnectOnline);
+    public string OnlineLabel => Data.OnlineConnected ? "Online · OpenAI connected" : "Use online assistant";
     public string WebActionLabel => Data.OfflineOnly ? "Web actions off" : "Web actions on";
     public string WebActionHint => Data.OfflineOnly
-        ? "Allow web and media actions for this session. The AI still runs on this PC."
+        ? "Allow browser and media actions. This setting is separate from the AI connection."
         : "Disable online services and browser launches. Resets when Lilt exits.";
     public bool CanReuse => HasAnswer && !Data.IsPlan && !Generating && Data.Conversation.Length <= 6000;
     public bool HasPlanText => Data.PlanText != "";
@@ -337,6 +340,7 @@ public sealed class Shell : Observable, IDisposable
         if (key == "ClearAssistant") return !Data.RunningPlan && (!Busy || Generating) && !Live.Active && !Live.NeedsReview;
         if (key == "SendPrompt") return !Busy && !Live.Active && !Live.NeedsReview && Data.Enabled.Contains(Request.SendPrompt);
         if (key == "UseResult") return CanReuse && !Busy && !Live.Active && !Live.NeedsReview;
+        if (key == "DisconnectOnline") return Data.OnlineConnected && !Busy && !Live.Active && !Live.NeedsReview;
         if (key is "DraftReply" or "SaveReply" or "ToggleWeb")
             return !Busy && !Live.Active && !Live.NeedsReview &&
                 (key == "ToggleWeb" ? Data.AgentAvailable : Data.CanDeliverReply) && Data.Enabled.Contains(Enum.Parse<Request>(key));
@@ -560,6 +564,13 @@ public sealed class Shell : Observable, IDisposable
     {
         bool cancellation = r is Request.Cancel or Request.CancelTask;
         if (disposed || !Data.Enabled.Contains(r) || (Busy && !cancellation)) return false;
+        if (r is Request.AskAssistant or Request.SubmitSpeech && Data.OnlineConnected &&
+            payload is AssistantInput { Source.Length: > 0 } attached)
+        {
+            if (!dialogs.Confirm("Include the " + attached.Source.Length +
+                " characters in Writing tools with this request to OpenAI? Cancel keeps the text on this PC.")) return false;
+            if (!Data.OnlineConnected || AssistantDraft != attached) return false;
+        }
         if (r == Request.Authorise && Data.PendingApprovalId == null) return false;
         if (r == Request.Confirm && !Live.NeedsReview) return false;
         if (r is Request.ClearHistory or Request.ClearLocal or Request.RemoveEntry or Request.RemoveHistory or Request.Authorise or Request.Confirm or Request.Undo or Request.RemoveRoutine)
