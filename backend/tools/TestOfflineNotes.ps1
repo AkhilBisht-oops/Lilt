@@ -1,6 +1,6 @@
 # Offline verification for the D-drive development install. Never changes network settings.
 [CmdletBinding()]
-param([string]$Root = 'D:\Lilt', [int]$WaitSeconds = 300)
+param([string]$Root = 'D:\Lilt', [int]$WaitSeconds = 600, [switch]$DryRun)
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path -LiteralPath $Root).Path
 Set-Location -LiteralPath $Root
@@ -17,20 +17,32 @@ $sdk = Join-Path $env:DOTNET_ROOT 'dotnet.exe'
 $tests = Join-Path $Root 'backend\tests\Backend.Tests\bin\Release\net10.0-windows\Backend.Tests.dll'
 $clips = Join-Path $localDir 'tara-check'
 $report = Join-Path $localDir 'notes-offline-check.txt'
+if ($DryRun) { $report = Join-Path $localDir 'notes-rehearsal.txt' }
 function Write-Result([string]$message) {
     Write-Host $message
     Add-Content -LiteralPath $report -Value $message -Encoding UTF8
 }
 function Test-Disconnected {
-    $links = @(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Status -eq 'Up')
-    if ($links.Count) { return $false }
-    $routes = @(Get-NetRoute -PolicyStore ActiveStore -ErrorAction Stop |
-        Where-Object { $_.DestinationPrefix -in '0.0.0.0/0','::/0' -and $_.State -eq 'Alive' })
-    return $routes.Count -eq 0
+    # An inactive adapter can retain default routes. Virtual switches can also
+    # report "Up" without a physical link. Require the physical links to be down.
+    $adapters = @(Get-NetAdapter -Physical -ErrorAction Stop)
+    if ($adapters.Count -eq 0) { throw 'Cannot determine physical adapter state.' }
+    $statusText = ($adapters | ForEach-Object { "$($_.MediaType) $($_.Status)" }) -join ', '
+    if ($script:lastState -ne $statusText) {
+        Write-Result ("{0:T}   {1}" -f (Get-Date),$statusText)
+        $script:lastState = $statusText
+    }
+    foreach ($adapter in $adapters) {
+        if ([string]$adapter.Status -notin 'Disconnected','Disabled','Not Present','Down','LowerLayerDown') {
+            return $false
+        }
+    }
+    return $true
 }
 function Assert-Disconnected {
+    if ($DryRun) { Write-Result 'Rehearsal only. Network state is not being certified.'; return }
     if (!(Test-Disconnected)) { throw 'Network active. This run cannot certify offline behavior.' }
-    Write-Result 'Offline check OK. No active physical adapter or live default route.'
+    Write-Result 'Offline check OK. Physical network adapters are disconnected.'
 }
 function Start-DesktopCheck {
     $p = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -WorkingDirectory $Root -PassThru -WindowStyle Hidden
@@ -48,10 +60,11 @@ try {
     }
     if (Get-Process -Name Lilt.Desktop -ErrorAction SilentlyContinue) { throw 'Exit Lilt from its tray menu before running the restart check.' }
     Start-DesktopCheck
-    Write-Result 'READY - Turn Wi-Fi off now. Leave this window open.'
+    if (!$DryRun) { Write-Result 'READY - Turn Wi-Fi off now. Leave this window open.' }
     Write-Host 'The test starts automatically. It uses a public speech clip and synthetic notes.'
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
-    while (!(Test-Disconnected)) {
+    if ($DryRun) { $null = Test-Disconnected }
+    while (!$DryRun -and !(Test-Disconnected)) {
         if ((Get-Date) -gt $deadline) { throw 'Timed out waiting for offline mode.' }
         Start-Sleep -Seconds 2
     }
@@ -64,7 +77,8 @@ try {
     Write-Result '3/3   Testing Tara and Ollama on public mixed-language speech...'
     Invoke-NotesChecks @('--notes-speech',$profileDir,$clips)
     Assert-Disconnected
-    Write-Result 'PASS - Please turn Wi-Fi back on now.'
+    if ($DryRun) { Write-Result 'Rehearsal finished. No offline certification.' }
+    else { Write-Result 'PASS - Please turn Wi-Fi back on now.' }
 } catch {
     Write-Result ("STOPPED - " + $_.Exception.Message)
     Write-Result 'You can turn Wi-Fi back on now.'
