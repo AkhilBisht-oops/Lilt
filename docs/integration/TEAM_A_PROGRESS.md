@@ -93,6 +93,12 @@ The first verified Qwen3 run changed the timing of a Hindi message. Translation 
 - Browser page selection uses a site-specific list from `BrowserPages.cs`. The host resolves and validates every page before launching any step. Model output can only select an offered identifier. Test the exact browser arguments separately from a live signed-in session.
 - Run `--flow-test` with the backend test executable for simulated follow-ups, review, launch selection, folders and site searches. `--model-tasks <profile>` runs fixed synthetic inputs against the local Qwen model and intercepts all actions. Run the full speech and desktop checks separately. A successful response in the target script alone does not establish translation accuracy.
 
+## Cross-app tasks
+
+The desktop host parses a mixed request into typed actions and local writing operations. Only the user’s instructions select the destination. A locally generated draft cannot supply an executable command. Dependent operations run in order and stop on a failed verification. The assistant distinguishes requested launches from verified calculations and draft insertions. After an eligible failure a single-use retry preview can include only the unfinished portion of the plan.
+
+Run `--chain-test` on the backend test executable for mixed actions, generated text boundaries, review, failure and retry. Run `--chain-model <profile>` with the local writer to check real drafts and workspace suggestions with simulated app launches. The optional `--chain-live` test opens Calculator and enters the verified result in a new unsaved Notepad document. Run it only during supervised testing.
+
 ## Next acceptance work
 
 1. Run two physical microphone tests with English, Hindi and mixed speech. Measure short-phrase latency, check silence in noisy rooms and confirm device disconnect recovery. Check both mixed-script and Roman settings with Tara.

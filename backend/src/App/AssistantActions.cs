@@ -172,7 +172,7 @@ public sealed partial class Host
 
     void ResetAssistant(bool keepReply = true)
     {
-        if (!keepReply) ClearConversation();
+        if (!keepReply) { ClearConversation(); unfinished = null; }
         if (executing != null) { executing.Cancel(); return; }
         pendingPlan = null;
         planVisible = false;
@@ -241,6 +241,8 @@ public sealed partial class Host
 
     async Task<string> SubmitAsync(AssistantInput input, CancellationToken token, bool direct = false)
     {
+        var retry = unfinished;
+        unfinished = null;
         var destination = direct && input.Source.Length == 0 ? searchContext : null;
         var previous = direct ? selectedReply : "";
         if (searchContext is { Clarifying: true }) searchContext = null;
@@ -266,9 +268,14 @@ public sealed partial class Host
             return Answer(input.Instruction, math.Display, kind: "Calculation");
         try
         {
+            if (direct && input.Source.Length == 0 && RetryRequest(instruction))
+                return await ReviewRemainingAsync(input, retry, token);
             if (destination is { } current && !question &&
                 BrowserSearch.Continue(CommandParser.Key(CommandParser.Normalize(instruction)), current.Target, current.Clarifying) is StepDraft next)
                 return await PreparePlanAsync(input, CommandParser.ValidateAll([next], transient: true), token, runNow: true);
+            if (direct && input.Source.Length == 0 && !question &&
+                await TryChainAsync(input, instruction, previous, token) is string chainResult)
+                return chainResult;
             if (direct && input.Source.Length == 0 && !question &&
                 WorkspaceGoal.Match(CommandParser.Key(CommandParser.Normalize(instruction))) is { Success: true } goal)
                 return await SuggestWorkspaceAsync(input, goal.Groups["goal"].Value, token);
@@ -306,6 +313,7 @@ public sealed partial class Host
             return AssistantError(missing.Message);
         }
         catch (ArgumentException ex) { return AssistantError(ex.Message); }
+        catch (RegexMatchTimeoutException) { return AssistantError("Try a shorter request. No steps ran."); }
         if (!question && string.IsNullOrWhiteSpace(input.Source) && Regex.IsMatch(instruction,
             @"^(?:(?:lilt|please) )?(open|launch|start(?! writing\b)|send|delete|run)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
             return AssistantError("Use the actions listed in Routines. For messages, ask for a draft.");

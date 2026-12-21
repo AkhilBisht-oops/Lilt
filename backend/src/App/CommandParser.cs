@@ -174,7 +174,13 @@ internal static class CommandParser
                 _ = BrowserSearch.Address(step.Name[7..], step.Parameter);
                 return step;
             }
-            if (transient && step.Name == Draft) return Validate(new(Note, step.Parameter)) with { Name = Draft };
+            if (transient && step.Name == Draft)
+            {
+                if (string.IsNullOrWhiteSpace(step.Parameter) || step.Parameter.Length > 6000 ||
+                    step.Parameter.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')))
+                    throw new ArgumentException("Use a draft of up to 6,000 characters.");
+                return step;
+            }
             return Validate(step);
         }).ToArray();
         for (int i = 0; i < checkedSteps.Length; i++)

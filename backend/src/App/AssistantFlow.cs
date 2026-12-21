@@ -46,7 +46,10 @@ internal sealed record AssistantFlow(string Initial, string[] Revisions, Calcula
         return null;
     }
 
-    static string Revision(string part)
+    internal static bool IsRevision(string part) => Transform.IsMatch(part);
+    internal static bool IsComposition(string part) => Content.IsMatch(part) ||
+        (Write.IsMatch(part) && !part.StartsWith("write ", StringComparison.OrdinalIgnoreCase));
+    internal static string Revision(string part)
     {
         var match = Translate.Match(part);
         if (!match.Success) return part;

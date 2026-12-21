@@ -7,7 +7,7 @@ namespace Voice.App;
 public sealed partial class Host
 {
     sealed record Operation(StepDraft Step, string Id, AppWindow? Bound);
-    sealed record Plan(string Id, AssistantInput Input, Operation[] Steps, string Text, string Preview);
+    sealed record Plan(string Id, AssistantInput Input, Operation[] Steps, string Text, string Preview, ChainOutput? Chain = null);
     sealed record RestorePoint(string Id, AppWindow Target, string Before, string After);
     readonly IWindowControl windows;
     readonly ICalculator calculator;
@@ -103,16 +103,16 @@ public sealed partial class Host
         catch (ArgumentException e) { return e.Message; }
     }
 
-    async Task<string> PreparePlanAsync(AssistantInput input, StepDraft[] steps, CancellationToken token, bool runNow = false)
+    async Task<string> PreparePlanAsync(AssistantInput input, StepDraft[] steps, CancellationToken token, bool runNow = false, ChainOutput? chain = null)
     {
         bool needsSource = steps.Any(UsesSource);
-        if (needsSource && string.IsNullOrWhiteSpace(input.Source))
+        string text = chain?.Value ?? input.Source;
+        if (needsSource && string.IsNullOrWhiteSpace(text))
             return AssistantError("Add source text in Assistant, then prepare this plan again.");
         if (!needsSource && !string.IsNullOrWhiteSpace(input.Source))
             return AssistantError("Clear the source before preparing an unrelated command.");
         if (profile.Reminders.Length + steps.Count(s => s.Name == Remind) > 30)
             return AssistantError("Remove an earlier reminder first. The limit is 30.");
-        string text = input.Source;
         var planned = new List<Operation>();
         var launching = new HashSet<string>();
         foreach (var step in steps)
@@ -190,9 +190,14 @@ public sealed partial class Host
         taskDetail = steps is [{ Name: Calculate }]
             ? "Check the numbers below. Lilt will open a new Calculator window and verify the result."
             : "Review every step before running. Stopping leaves completed actions in place.";
-        pendingPlan = new(Guid.NewGuid().ToString("N"), input, planned.ToArray(), text, response);
+        if (chain != null)
+        {
+            if (chain.Labels.Length > 0) response = "Prepared locally · " + string.Join(" → ", chain.Labels) + "\n" + response;
+            if (!runNow) taskDetail = "Review the apps, destinations and prepared text before running this plan.";
+        }
+        pendingPlan = new(Guid.NewGuid().ToString("N"), input, planned.ToArray(), text, response, chain);
         if (runNow) return await RunPlanAsync(new(pendingPlan.Id, input), token,
-            parallel: !RequiresOrder(input.Instruction) && !steps.Any(s => IsControl(s.Name)) &&
+            parallel: chain == null && !RequiresOrder(input.Instruction) && !steps.Any(s => IsControl(s.Name)) &&
                 !IsRoutineRequest(input.Instruction));
         Refresh();
         return "";
@@ -361,7 +366,20 @@ public sealed partial class Host
                 ? "Verified in Windows Calculator · " + Calculation.Parse(math.Step.Parameter).Display
                 : $"Finished all {completed} steps.";
             if (plan.Steps.Any(op => op.Step.Name == Draft)) taskDetail += " Use Ctrl+S in Notepad to save.";
-            if (plan.Steps is [{ Step: var only }] && DirectStep(only))
+            if (plan.Chain != null)
+            {
+                if (plan.Chain.Kind is "Draft" or "Calculation" && plan.Chain.Value.Length > 0)
+                    Remember(plan.Chain.Prompt, plan.Chain.Value, plan.Chain.Kind);
+                if (plan.Chain.Value.Length > 0)
+                {
+                    response = plan.Chain.Value;
+                    planVisible = false;
+                    planText = "";
+                }
+                taskDetail = PlanStatus(plan, completed) +
+                    (plan.Steps.Any(s => s.Step.Name == Draft) ? "\nUse Ctrl+S in Notepad to save." : "");
+            }
+            else if (plan.Steps is [{ Step: var only }] && DirectStep(only))
             {
                 if (only.Name == Calculate) response = "";
                 else if (only.Name == EditorProject.Step)
@@ -408,6 +426,23 @@ public sealed partial class Host
         }
         finally
         {
+            if (plan.Chain != null && completed < plan.Steps.Length)
+            {
+                taskDetail = PlanStatus(plan, completed) + "\n" + taskDetail;
+                if (!disposed && !ct.IsCancellationRequested &&
+                    plan.Steps[completed].Step.Name is not (CommandParser.Note or CommandParser.Copy or Remind))
+                {
+                    unfinished = new(plan.Steps.Skip(completed).Select(x => x.Step).ToArray(),
+                        plan.Chain, DateTimeOffset.UtcNow.AddMinutes(3));
+                    taskDetail += "\nSay “Retry remaining steps” to review what’s left.";
+                }
+                if (plan.Chain.Kind == "Draft" && plan.Chain.Value.Length > 0)
+                {
+                    response = plan.Chain.Value;
+                    taskDetail += "\nThe prepared draft is below.";
+                    planVisible = false;
+                }
+            }
             progress = 0;
             executing = busy = null;
             if (!disposed) Refresh();

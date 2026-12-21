@@ -307,13 +307,17 @@ static partial class Program
                     Check(!assistant.HasChat && assistant.Data.Chat.Count == 0, "clear conversation list");
                     await Say("Put that in Notepad.");
                     Check(recorder.Drafts.Count == 5 && assistant.Data.TaskInfo.Contains("no recent"), "clear erases follow-up memory");
+                    await Say("Open Chrome and search GitHub for WPF then put the link in Notepad then open Pictures.", pause: true);
+                    Check(recorder.Done.Count == 8 && recorder.Drafts.Count == 6 &&
+                        recorder.Drafts.Last() == "https://github.com/search?q=WPF" && recorder.Done.Last().Text == "Open Pictures" &&
+                        !assistant.CanApprove, "voice multi-step request delivers the actual search URL");
                     recorder.BlankAvailable = false;
                     await Say("Open notebook and type a new message.");
-                    Check(assistant.CanApprove && recorder.Done.Count == 6 && recorder.Drafts.Count == 5 &&
+                    Check(assistant.CanApprove && recorder.Done.Count == 8 && recorder.Drafts.Count == 6 &&
                         assistant.Data.TaskInfo.Contains("blank Notepad"), "no unverified editor or automatic save");
                     await assistant.RunAsync("Talk");
                     assistant.Navigate("Home");
-                    Check(!assistant.Live.Active && recorder.Done.Count == 6, "leaving Assistant cancels capture");
+                    Check(!assistant.Live.Active && recorder.Done.Count == 8, "leaving Assistant cancels capture");
                 }
                 catch (Exception ex) { error = ex; }
                 finally { window.Close(); }
