@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Voice.App;
 
-public sealed record AgentGoal(string Goal, string[] Apps, bool HasInput, string Browser = "", string Correction = "");
+public sealed record AgentGoal(string Goal, string[] Apps, bool HasInput, string Browser = "", string Correction = "", bool Offline = false);
 
 public interface IAgentBrain
 {
@@ -15,7 +15,7 @@ public interface IAgentBrain
 
 // This model receives no functions, shell, paths, URLs or credentials. It can
 // propose a data structure. The independent host owns validation and dispatch.
-public sealed class AgentBrain(NotesRuntime runtime) : IAgentBrain
+public sealed partial class AgentBrain(NotesRuntime runtime) : IAgentBrain, ILocalConversation
 {
     public bool Available => runtime.Available;
     static object PlanSchema(string[] allowed, string[] apps)

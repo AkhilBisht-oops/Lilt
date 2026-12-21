@@ -16,7 +16,11 @@ $revisions = @($base, $mic, $accuracy, $warm, $mixed, $layout, $turbo, 'd55ae3dc
 $revisions += '370b82863263688aa4746830e4122a3a337a3f9d'
 $revisions += '1934a71d3444441f72725c039460cc51e0acd917'
 $revisions += 'fc7befb2294d8fea186cc3bdfabc2e4d2b815659'
+$revisions += 'f111a5dfc76749892938caaabf06f4bb4cf63807'
 $files = @(
+    'backend/src/App/OfflineAssistant.cs',
+    'backend/tests/Backend.Tests/OfflineAssistantTests.cs',
+    'backend/src/App/LocalConversation.cs',
     'backend/src/App/LocalAgent.cs',
     'backend/src/App/AgentExecution.cs',
     'backend/src/App/AgentBrain.cs',

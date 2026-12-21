@@ -44,16 +44,22 @@ For a manual editor check, start Lilt again. Try “कल Priya Sharma को 1
 
 Ask by voice or type a goal in **Assistant**. The local agent uses the same private Ollama installation as Notes. The Notes hotkey, its preview and the regular dictation path stay separate. Simple commands and saved routines keep their existing handlers. When the model is missing, the older command and writing paths remain available.
 
+With the local model installed, **Web actions off** is the default at startup. Ask for an answer, a draft or a revision without naming an app. Try “I need a polite email requesting a day off on Friday” followed by “Warmer, just one sentence.” Enter text under **Writing tools** to work on a specific source. Keep important names, numbers, languages and deadlines in the request and check the result.
+
+**Open in Notepad** puts the reply in a fresh unsaved editor. **Review for Notes** shows a preview. Only an approved save adds it to the local SQLite Notes list. “Summarize my latest saved note” uses that note as source data. Clearing chat removes session context and leaves saved notes intact. The separate Notes shortcut still previews transcription cleanup.
+
+The model can request up to two local arithmetic or date calculations before finishing a reply. The writing loop has no desktop, account or filesystem tools. Responses can still be inaccurate. Local apps launched separately may use their own network connections. This mode restricts Assistant web actions and does not change networking on Windows.
+
 Try a goal in your own words.
 
 - “I need 37 times 19 worked out in Calculator, with the result in Notepad and Documents open afterwards.”
 - “Get Paint and Calculator ready for me alongside Downloads.”
 - “Find out which supported windows are open and put the list into Notepad.”
-- “Chrome mein LinkedIn par designer jobs dhundo aur Notepad mein ek short application likho.”
+- “Turn my latest saved note into a short checklist in Notepad.”
 
 The host scopes the tools to the request and asks the model for up to eight structured steps. It validates the proposal and can request one correction before dispatch. Calculator computes the value, and the window tool can count visible Notepad, Paint and Calculator windows. Other apps may report only that Windows accepted a launch request. Generated drafts and source text are data. They cannot grant permission for actions. Chat context stays in memory until you clear it or exit.
 
-A named local destination can run directly. Review model-planned searches, media, message drafts, clipboard changes, window controls and inferred destinations before they run. Searches and external apps can use the internet. The model itself uses loopback only. Searches supply a topic, not the contents of a page. Delivering a draft to an external compose window shares it with that service. Lilt does not send messages, submit applications or run arbitrary code.
+A named local destination can run directly. Click **Web actions off** to allow connected tasks for the current session, such as “Chrome mein LinkedIn par designer jobs dhundo aur Notepad mein ek short application likho.” The indicator changes to **Web actions on**. Review model-planned searches, media, message drafts, clipboard changes, window controls and inferred destinations before they run. Searches and external apps can use the internet. The model itself uses loopback only. Searches supply a topic, not the contents of a page. Delivering a draft to an external compose window shares it with that service. Lilt does not send messages, submit applications or run arbitrary code.
 
 You can stop a running plan. Completed steps remain in place. If Notepad delivery is uncertain, check the app first. “Retry remaining steps” offers a review of eligible unfinished steps for three minutes. Notepad uses a fresh blank editor and verifies the inserted text without using your clipboard. Review generated text and calculations before relying on them.
 
@@ -63,11 +69,13 @@ From the repository root after a Release build, run the following with the local
 
 ```powershell
 $tests = 'backend\tests\Backend.Tests\bin\Release\net10.0-windows\Backend.Tests.dll'
+dotnet $tests --offline-assistant-test
+dotnet $tests --offline-writer-examples 'D:\Lilt\.local\profile'
 dotnet $tests --local-agent-test
 dotnet $tests --agent-examples 'D:\Lilt\.local\profile'
 ```
 
-The first check uses a simulated planner. The second uses the real local model with simulated app actions. The separate opt-in `--agent-local-live` switch takes the same profile path and opens Calculator, an unsaved Notepad draft and Documents for the fixed arithmetic example.
+The first pair checks offline routing and real local writing. The second pair runs the planner with fixtures and the real model. These checks use simulated app actions and temporary profiles. The separate opt-in `--agent-local-live` switch takes the same profile path and opens Calculator, an unsaved Notepad draft and Documents for the fixed arithmetic example.
 
 ## Build and run
 

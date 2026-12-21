@@ -342,6 +342,40 @@ static partial class Program
                     await assistant.RunAsync("Talk");
                     assistant.Navigate("Home");
                     Check(!assistant.Live.Active && recorder.Done.Count == 9, "leaving Assistant cancels capture");
+
+                    var offlineVoice = new Fixture();
+                    var offlineEffects = new ActionRecorder();
+                    var localBrain = new OfflineFixtureBrain();
+                    using var third = new Host(new LocalStore(folder), models, offlineVoice, offlineVoice, offlineVoice, ui,
+                        new TestWriter { Installed = false }, offlineEffects, new FakeWindows(), new TestCalculator(), localBrain);
+                    await third.InitializeAsync(default);
+                    var localDialogs = new LocalImport(model) { Approve = true };
+                    using var local = new Shell(third, localDialogs);
+                    local.Navigate("Assistant");
+                    async Task DictateLocal(string words)
+                    {
+                        offlineVoice.Pending = new();
+                        offlineVoice.Pending.SetResult(words);
+                        await SpeakOnce(local, offlineVoice);
+                    }
+                    await DictateLocal("I need a short invitation for Friday.");
+                    Check(local.Data.OfflineOnly && local.Data.CanDeliverReply && local.Data.Conversation == localBrain.Next,
+                        "voice enters local writer");
+                    localBrain.Next = "Please join us on Friday.";
+                    await DictateLocal("Warmer, much shorter.");
+                    Check(localBrain.Turns.Last().Last == "A fresh offline draft." && local.Data.CanDeliverReply,
+                        "follow-up survives new microphone capture");
+                    await local.RunAsync("DraftReply");
+                    Check(offlineEffects.Drafts.Single() == localBrain.Next && offlineVoice.Inserted == 0,
+                        "WPF hands off the reviewed reply");
+                    await local.RunAsync("SaveReply");
+                    Check(local.CanApprove && third.RecentNotes().Count == 0, "WPF requires the save button");
+                    await local.RunAsync("Authorise");
+                    Check(third.RecentNotes().Single().Text == localBrain.Next, "WPF confirms a single local save");
+                    await local.RunAsync("ToggleWeb");
+                    Check(!local.Data.OfflineOnly, "opt into web actions");
+                    await local.RunAsync("ToggleWeb");
+                    Check(local.Data.OfflineOnly && offlineEffects.Done.Count == 0, "return to offline mode");
                 }
                 catch (Exception ex) { error = ex; }
                 finally { window.Close(); }

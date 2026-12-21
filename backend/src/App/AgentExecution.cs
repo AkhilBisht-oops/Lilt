@@ -47,7 +47,8 @@ public sealed partial class Host
             s != Site && s != OpenNote && s != EditorProject.Step && DesktopApps.Resolve(s[5..]) != null &&
             (actions is not WindowsAssistantActions || DesktopApps.Available(s))).Select(s => s[5..]).Distinct().ToArray();
         string source = input.Source.Length > 0 ? input.Source : AgentPlan.UsesPrior(instruction) ? previous : "";
-        var request = AgentPlan.Goal(instruction, source.Length > 0, available);
+        if (offlineOnly) available = available.Where(a => !IsOnlineApp(a)).ToArray();
+        var request = AgentPlan.Goal(instruction, source.Length > 0, available) with { Offline = offlineOnly };
         using var op = CancellationTokenSource.CreateLinkedTokenSource(token);
         drafting = busy = op;
         AgentWork? work = null;
@@ -64,7 +65,7 @@ public sealed partial class Host
                 try
                 {
                     var calls = AgentPlan.Read(proposal, request);
-                    if (calls is [{ Tool: "answer" }]) return null;
+                    if (calls is [{ Tool: "answer" }] && !(offlineOnly && named.Length > 0)) return null;
                     if (calls is [{ Tool: "clarify" }])
                         return AssistantError("I need a clearer goal. Which app should receive the result? Nothing ran.");
                     ValidateCoverage(calls, named, request);
@@ -167,7 +168,14 @@ public sealed partial class Host
             taskDetail = "Writing locally…";
             Refresh();
             string context = text.Length == 0 && topic.Length > 0 ? "Search topic only: " + topic : text;
-            string answer = await agent.ComposeAsync(task, context, input.Style, ct);
+            string answer;
+            if (offlineOnly && agent is ILocalConversation local)
+            {
+                var reply = await local.RespondAsync(TurnFor(task, context, input.Style, selectedReply), ct);
+                if (reply.Original) throw new ArgumentException("The writer omitted a requested detail. Review the source first.");
+                answer = reply.Text;
+            }
+            else answer = await agent.ComposeAsync(task, context, input.Style, ct);
             ct.ThrowIfCancellationRequested();
             if (!UsableDraft(answer)) throw new InvalidDataException();
             text = answer;

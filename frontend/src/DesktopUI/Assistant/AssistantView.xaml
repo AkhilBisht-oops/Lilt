@@ -38,7 +38,7 @@
           <Path Data="M 2,9 L 9,2 L 16,9 M 9,2 L 9,17" Stroke="{DynamicResource Inverse}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
         </Button>
         <Grid>
-          <TextBlock Text="Ask a question or give a command" Foreground="{DynamicResource Muted}" Margin="5,0" VerticalAlignment="Center" Visibility="{Binding HasPrompt,Converter={StaticResource If},ConverterParameter=False}" IsHitTestVisible="False"/>
+          <TextBlock Text="Ask a question or describe what you need" Foreground="{DynamicResource Muted}" Margin="5,0" VerticalAlignment="Center" Visibility="{Binding HasPrompt,Converter={StaticResource If},ConverterParameter=False}" IsHitTestVisible="False"/>
           <TextBox x:Name="RequestText" Text="{Binding Prompt,UpdateSourceTrigger=PropertyChanged}" Background="Transparent" BorderThickness="0" Margin="0" Padding="3,6" TextWrapping="Wrap" MinHeight="42" MaxHeight="104" VerticalScrollBarVisibility="Auto" MaxLength="1500" FontSize="16" IsReadOnly="{Binding EditingRequest}" AutomationProperties.Name="Your request">
             <TextBox.InputBindings>
               <KeyBinding Key="Enter" Command="{Binding Run}" CommandParameter="Ask"/>
@@ -66,6 +66,10 @@
         </StackPanel>
         <WrapPanel>
           <Button Content="{Binding Data.ApprovalLabel}" Command="{Binding Run}" CommandParameter="Authorise" Visibility="{Binding CanApprove,Converter={StaticResource Bool}}" Style="{StaticResource Primary}"/>
+          <Button Content="Open in Notepad" Command="{Binding Run}" CommandParameter="DraftReply"
+                  ToolTip="Put this reply in a new unsaved draft" Visibility="{Binding Data.CanDeliverReply,Converter={StaticResource Bool}}"/>
+          <Button Content="Review for Notes" Command="{Binding Run}" CommandParameter="SaveReply"
+                  ToolTip="Preview the reply before saving on this PC" Visibility="{Binding Data.CanDeliverReply,Converter={StaticResource Bool}}"/>
           <Button Content="Use as source" Command="{Binding Run}" CommandParameter="UseResult" Visibility="{Binding CanReuse,Converter={StaticResource Bool}}"/>
           <Button Content="Cancel" Command="{Binding Run}" CommandParameter="CancelTask" Visibility="{Binding Generating,Converter={StaticResource Bool}}"/>
         </WrapPanel>
@@ -73,6 +77,9 @@
     </Border>
     <DockPanel LastChildFill="True">
       <Button DockPanel.Dock="Right" VerticalAlignment="Top" Content="Clear chat" ToolTip="Forget this conversation and its remembered details" Margin="0" Padding="10,5" Command="{Binding Run}" CommandParameter="ClearAssistant" Visibility="{Binding HasInput,Converter={StaticResource Bool}}"/>
+      <Button DockPanel.Dock="Right" Content="{Binding WebActionLabel}" ToolTip="{Binding WebActionHint}"
+              Command="{Binding Run}" CommandParameter="ToggleWeb" VerticalAlignment="Top" Padding="10,5" Margin="0,0,8,0"
+              Visibility="{Binding Data.AgentAvailable,Converter={StaticResource Bool}}"/>
       <Expander x:Name="WritingTools" IsExpanded="{Binding ToolsExpanded}" Foreground="{DynamicResource Muted}" VerticalAlignment="Top" Margin="0,4,8,0" Header="{Binding ToolsLabel}">
         <StackPanel Margin="0,10,0,0">
           <DockPanel>

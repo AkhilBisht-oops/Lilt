@@ -18,7 +18,7 @@ public record Product(string Name, string Platform)
 }
 public enum Phase { Idle, Initialising, Listening, SpeechDetected, Processing, Inserting, Completed, Cancelled, Error, MicrophoneUnavailable, ModelUnavailable, AwaitingConfirmation }
 public enum CaptureTarget { External, SetupSample, AssistantPrompt, Note }
-public enum Request { Start, Stop, Cancel, Review, Confirm, Pause, TestInput, Apply, Download, ImportModel, AddEntry, RemoveEntry, ClearHistory, RemoveHistory, ImportEntries, ExportEntries, ExportHistory, ClearLocal, Copy, Finish, OpenGuide, Update, SignIn, Register, Subscription, SignOut, Activate, Devices, SendPrompt, Authorise, CancelTask, SaveRoutine, TestRoutine, Undo, PermissionSettings, SaveAssistantStyle, RemoveRoutine, ClearActivity, DismissReminder, SubmitSpeech, AskAssistant, RecallTurn, Notes }
+public enum Request { Start, Stop, Cancel, Review, Confirm, Pause, TestInput, Apply, Download, ImportModel, AddEntry, RemoveEntry, ClearHistory, RemoveHistory, ImportEntries, ExportEntries, ExportHistory, ClearLocal, Copy, Finish, OpenGuide, Update, SignIn, Register, Subscription, SignOut, Activate, Devices, SendPrompt, Authorise, CancelTask, SaveRoutine, TestRoutine, Undo, PermissionSettings, SaveAssistantStyle, RemoveRoutine, ClearActivity, DismissReminder, SubmitSpeech, AskAssistant, RecallTurn, Notes, ToggleWeb, SaveReply, DraftReply }
 public record ActionRequest(Request Kind, object? Payload = null);
 public sealed record AssistantInput(string Instruction, string Source, string Style)
 {
@@ -96,6 +96,8 @@ public record Snapshot(Preferences Options, string User, string Version, string 
     public string Permissions { get; init; } = "";
     public bool WriterAvailable { get; init; }
     public bool AgentAvailable { get; init; }
+    public bool OfflineOnly { get; init; }
+    public bool CanDeliverReply { get; init; }
     public string AssistantStyle { get; init; } = "";
     public string ApprovalLabel { get; init; } = "Approve action";
     public string? PendingApprovalId { get; init; }

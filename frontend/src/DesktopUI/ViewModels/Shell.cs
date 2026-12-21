@@ -141,6 +141,7 @@ public sealed class Shell : Observable, IDisposable
         : Generating ? "Working on this PC" : Preview ? "Simulated input"
         : HasAnswer && !Data.IsPlan && !CanApprove ? "Try “Make it shorter” or “Show my first answer”."
         : HasChat ? "Ask a follow-up or open Conversation to revisit an earlier turn."
+        : Data.OfflineOnly ? "Offline · Ask a question, write a draft or work across local apps."
         : Data.AgentAvailable ? "Local agent · Describe a goal or name the apps you want to use."
         : "Tap the microphone once, speak, then pause.";
     public string MicName => RecordingInstruction ? "Cancel listening" : "Talk to Lilt";
@@ -160,6 +161,10 @@ public sealed class Shell : Observable, IDisposable
     public bool HasReminders => Data.Reminders.Count > 0;
     public bool HasRunLog => Data.RoutineLog != "";
     public bool HasDryRun => Data.DryRun != "";
+    public string WebActionLabel => Data.OfflineOnly ? "Web actions off" : "Web actions on";
+    public string WebActionHint => Data.OfflineOnly
+        ? "Allow web and media actions for this session. The AI still runs on this PC."
+        : "Disable online services and browser launches. Resets when Lilt exits.";
     public bool CanReuse => HasAnswer && !Data.IsPlan && !Generating && Data.Conversation.Length <= 6000;
     public bool HasPlanText => Data.PlanText != "";
     public bool CanUndoWindow => Data.UndoLabel != "";
@@ -332,6 +337,9 @@ public sealed class Shell : Observable, IDisposable
         if (key == "ClearAssistant") return !Data.RunningPlan && (!Busy || Generating) && !Live.Active && !Live.NeedsReview;
         if (key == "SendPrompt") return !Busy && !Live.Active && !Live.NeedsReview && Data.Enabled.Contains(Request.SendPrompt);
         if (key == "UseResult") return CanReuse && !Busy && !Live.Active && !Live.NeedsReview;
+        if (key is "DraftReply" or "SaveReply" or "ToggleWeb")
+            return !Busy && !Live.Active && !Live.NeedsReview &&
+                (key == "ToggleWeb" ? Data.AgentAvailable : Data.CanDeliverReply) && Data.Enabled.Contains(Enum.Parse<Request>(key));
         if (key == "SaveAssistantStyle") return !Busy && !Live.Active && !Live.NeedsReview && Data.Enabled.Contains(Request.SaveAssistantStyle);
         if (Busy) return false;
         if (key == "ExampleRoutine") return !Live.Active && Sequence.Count == 0 && string.IsNullOrWhiteSpace(Trigger);
@@ -514,6 +522,9 @@ public sealed class Shell : Observable, IDisposable
                 if (string.IsNullOrWhiteSpace(Prompt)) { Message = "Enter a value first."; return; }
                 payload = Preview ? Prompt : AssistantDraft;
                 break;
+            case Request.DraftReply:
+            case Request.SaveReply:
+                payload = AssistantDraft; break;
             case Request.SaveAssistantStyle:
                 payload = WritingStyle; break;
             case Request.TestRoutine:

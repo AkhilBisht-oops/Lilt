@@ -106,6 +106,7 @@ public sealed partial class Host
 
     async Task<string> PreparePlanAsync(AssistantInput input, StepDraft[] steps, CancellationToken token, bool runNow = false, ChainOutput? chain = null)
     {
+        if (offlineOnly && steps.Any(UsesWeb)) return AssistantError(WebDisabled);
         bool needsSource = steps.Any(UsesSource);
         string text = chain?.Value ?? input.Source;
         if (needsSource && string.IsNullOrWhiteSpace(text))
@@ -293,6 +294,8 @@ public sealed partial class Host
             throw new InvalidOperationException("Review the current plan first.");
         token.ThrowIfCancellationRequested();
         pendingPlan = null;
+        if (offlineOnly && (plan.Application != null || plan.Steps.Any(s => UsesWeb(s.Step))))
+            return AssistantError(WebDisabled);
         if (plan.Application != null) return await FillFormAsync(plan.Application, token);
         using var run = CancellationTokenSource.CreateLinkedTokenSource(token);
         executing = busy = run;

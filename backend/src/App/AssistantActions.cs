@@ -7,7 +7,7 @@ using Voice.Contracts;
 
 namespace Voice.App;
 
-public enum AssistantEffect { Copy, Note, Notepad, Calculator, Paint, Explorer, Settings, Website, OpenNote, DesktopApp, WebSearch, Service }
+public enum AssistantEffect { Copy, Note, Notepad, Calculator, Paint, Explorer, Settings, Website, OpenNote, DesktopApp, WebSearch, Service, SavedNote }
 public interface IAssistantActions
 {
     string NotesDirectory { get; }
@@ -202,6 +202,7 @@ public sealed partial class Host
         {
             AssistantEffect.Copy => (truncated ? "Output limit reached. This draft may be incomplete. " : "") +
                 DraftReview(input, text),
+            AssistantEffect.SavedNote => "Review this text before adding it to your local Notes.",
             AssistantEffect.Note => "Save a new plain text file at " + Path.Combine(actions.NotesDirectory, proposal.Id + ".txt"),
             _ => "Open " + effect + " on this PC without arguments."
         };
@@ -278,10 +279,14 @@ public sealed partial class Host
             return Answer(input.Instruction, math.Display, kind: "Calculation");
         try
         {
+            if (offlineOnly && !question && FormRequest.IsMatch(CommandParser.Key(CommandParser.Normalize(instruction))))
+                return AssistantError(WebDisabled);
             if (direct && !question && FormRequest.Match(CommandParser.Key(CommandParser.Normalize(instruction))) is { Success: true } form)
                 return await PrepareFormAsync(input, form.Groups["draft"].Success, token);
             if (direct && input.Source.Length == 0 && RetryRequest(instruction))
                 return await ReviewRemainingAsync(input, retry, token);
+            if (offlineOnly && direct && await OfflineTaskAsync(input, instruction, previous, question, token) is string localResult)
+                return localResult;
             if (destination is { } current && !question &&
                 BrowserSearch.Continue(CommandParser.Key(CommandParser.Normalize(instruction)), current.Target, current.Clarifying) is StepDraft next)
                 return await PreparePlanAsync(input, CommandParser.ValidateAll([next], transient: true), token, runNow: true);
@@ -305,6 +310,7 @@ public sealed partial class Host
             var commands = question ? null : CommandParser.Parse(instruction, profile.Routines, direct && string.IsNullOrWhiteSpace(input.Source));
             if (commands != null)
             {
+                if (offlineOnly && commands.Any(UsesWeb)) return AssistantError(WebDisabled);
                 if (commands.Any(s => BrowserSearch.IsChoice(s.Name)))
                 {
                     if (input.Source.Length != 0) return AssistantError("Clear the source before opening a page.");
@@ -389,10 +395,16 @@ public sealed partial class Host
         proposal = null;
         try
         {
-            actions.Execute(plan.Effect, plan.Text, plan.Id);
+            if (plan.Effect == AssistantEffect.SavedNote)
+            {
+                if (store is not INoteStore notes) return AssistantError("Local Notes storage is unavailable.");
+                notes.SaveNote(new(Guid.ParseExact(plan.Id, "N"), DateTimeOffset.Now, plan.Text));
+            }
+            else actions.Execute(plan.Effect, plan.Text, plan.Id);
             Log("Completed · " + plan.Effect);
             taskDetail = plan.Effect switch
             {
+                AssistantEffect.SavedNote => "Saved to Notes on this PC.",
                 AssistantEffect.Copy => "Copied to the Windows clipboard.",
                 AssistantEffect.Note => "Saved to " + Path.Combine(actions.NotesDirectory, plan.Id + ".txt"),
                 _ => "Launch requested for " + plan.Effect + "."

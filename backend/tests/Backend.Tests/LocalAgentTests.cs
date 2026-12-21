@@ -64,6 +64,7 @@ static partial class Program
             using var host = new Host(new LocalStore(Path.Combine(folder, $"Agent{i}")), models,
                 device, device, device, new Immediate(), new TestWriter(),
                 live ? null : effects, live ? null : new FakeWindows(), live ? null : calc, planner);
+            if (!live && i is 3 or 4 or 5) await host.RunAsync(new(Request.ToggleWeb), default);
             int before = planner.Requests.Count;
             await host.RunAsync(new(Request.AskAssistant, request), default);
             bool reviewed = host.Current.PendingApprovalId != null;
@@ -122,6 +123,7 @@ static partial class Program
         var brain = new ObservedBrain();
         using var host = new Host(new LocalStore(Path.Combine(folder, "AgentTests")), models, input, input, input,
             new Immediate(), new TestWriter(), actions, new FakeWindows(), calc, brain);
+        await host.RunAsync(new(Request.ToggleWeb), default);
         Task<string> Ask(string goal, string source = "") =>
             host.RunAsync(new(Request.AskAssistant, new AssistantInput(goal, source, "")), default);
         void ResetEffects() { actions.Done.Clear(); actions.Drafts.Clear(); calc.Completed.Clear(); }

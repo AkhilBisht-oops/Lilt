@@ -63,6 +63,11 @@ internal static class AgentPlan
         if (mail) tools.Add("gmail_draft");
         if (social) tools.Add("whatsapp_draft");
         if (Mentions(goal, "copy|clipboard|कॉपी")) tools.Add("copy");
+        if (request.Offline)
+        {
+            tools.RemoveAll(t => t.StartsWith("search_", StringComparison.Ordinal) ||
+                t is "gmail_draft" or "whatsapp_draft" or "play_youtube" or "resume_spotify" or "pause_spotify");
+        }
         tools.AddRange(["answer", "clarify"]);
         return tools.ToArray();
     }

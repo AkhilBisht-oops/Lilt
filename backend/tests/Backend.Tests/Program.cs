@@ -361,6 +361,14 @@ static partial class Program
             if (args is ["--editor-test"]) { await EditorChecks(folder); return; }
             if (args is ["--agent-examples", var agentAssets]) { await AgentExamples(folder, agentAssets, false); return; }
             if (args is ["--agent-local-live", var liveAssets]) { await AgentExamples(folder, liveAssets, true); return; }
+            if (args is ["--offline-desktop", var audioSample, var tinyModel])
+            {
+                await DesktopFlow(audioSample, tinyModel);
+                Console.WriteLine($"{checks} desktop checks passed.");
+                return;
+            }
+            if (args is ["--offline-assistant-test"]) { await OfflineAssistantChecks(folder); return; }
+            if (args is ["--offline-writer-examples", var localRoot]) { await OfflineWriterExamples(localRoot); return; }
             if (args is ["--local-agent-test"]) { await LocalAgentChecks(folder); return; }
             if (args is ["--notes-test"]) { await NoteChecks(folder); Console.WriteLine($"{checks} offline note checks passed."); return; }
             if (args is ["--notes-speech", var noteRoot, var noteClips]) { await NoteSpeechCheck(folder, noteRoot, noteClips); return; }
@@ -405,6 +413,7 @@ static partial class Program
             await YouTubeChecks(folder);
             await NoteChecks(folder);
             await LocalAgentChecks(folder);
+            await OfflineAssistantChecks(folder);
             if (args is ["--agent-voice", var modelProfile, var syntheticDir])
             {
                 await AgentVoiceChecks(folder, modelProfile, syntheticDir);

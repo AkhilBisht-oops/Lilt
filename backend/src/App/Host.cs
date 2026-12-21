@@ -42,6 +42,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
         notesRuntime = new NotesRuntime(models.ProfileRoot);
         Notes = new(notesRuntime, store as INoteStore, insertion);
         agent = agentBrain ?? new AgentBrain(notesRuntime);
+        offlineOnly = agent.Available;
         this.store = store; this.models = models; this.devices = devices; this.insertion = insertion; ui = context;
         engine = speech as WindowsSpeech;
         if (engine != null) engine.ResolveProbe = ct => models.ResolveAsync(Models.Tiny.Name, ct);
@@ -104,7 +105,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
             Request.AddEntry,Request.RemoveEntry,Request.ClearHistory,Request.RemoveHistory,Request.Copy,Request.ClearLocal,
             Request.ImportEntries,Request.ExportEntries,Request.ExportHistory,Request.PermissionSettings,
             Request.SendPrompt, Request.CancelTask, Request.RecallTurn, Request.Authorise, Request.SaveAssistantStyle,
-            Request.SubmitSpeech, Request.AskAssistant,
+            Request.SubmitSpeech, Request.AskAssistant, Request.ToggleWeb, Request.SaveReply, Request.DraftReply,
             Request.SaveRoutine, Request.TestRoutine, Request.RemoveRoutine, Request.Undo, Request.ClearActivity, Request.DismissReminder};
         if (WindowsSpeech.Compiled) enabled.UnionWith([Request.Start, Request.Stop, Request.TestInput, Request.ImportModel, Request.Download]);
         if (WindowsSpeech.Compiled && engine != null && (s.Language is "Hinglish" or Models.Roman) && installed.Contains(s.Model))
@@ -119,6 +120,8 @@ public sealed partial class Host : IPresentationHost, IDisposable
             AssistantStyle = profile.AssistantStyle,
             WriterAvailable = writer.Available,
             AgentAvailable = agent.Available,
+            OfflineOnly = offlineOnly,
+            CanDeliverReply = CanDeliverReply,
             PendingApprovalId = pendingPlan?.Id ?? proposal?.Id,
             Routines = profile.Routines.Select(r => r.Trigger).ToArray(),
             Steps = CommandParser.Steps.Where(DesktopApps.Available).ToArray(),
@@ -140,6 +143,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
                 pendingPlan?.Steps.Any(s => s.Step.Name is ServiceOrder.Mail or ServiceOrder.Chat) == true ? "Open draft" :
                 pendingPlan != null ? "Run plan" : proposal?.Effect switch
             {
+                AssistantEffect.SavedNote => "Save to Notes",
                 AssistantEffect.Note => "Save note",
                 AssistantEffect.Copy => "Copy result",
                 _ => "Open app"
@@ -398,6 +402,19 @@ public sealed partial class Host : IPresentationHost, IDisposable
             return "Finish or cancel the active session first.";
         switch (action.Kind)
         {
+            case Request.ToggleWeb:
+                if (!agent.Available && !offlineOnly) return "Install the local agent first.";
+                ResetAssistant();
+                unfinished = null;
+                searchContext = null;
+                offlineOnly = !offlineOnly;
+                Refresh();
+                return "";
+            case Request.SaveReply:
+            case Request.DraftReply:
+                if (!CanDeliverReply || p is not AssistantInput original)
+                    return "Choose a reply first.";
+                return await DeliverReplyAsync(original, response, action.Kind == Request.SaveReply, token);
             case Request.Notes: OpenNotes?.Invoke(); return "";
             case Request.RecallTurn:
                 if (p is not int number) return "Choose a turn from this conversation.";
