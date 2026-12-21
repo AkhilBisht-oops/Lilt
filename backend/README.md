@@ -2,6 +2,42 @@
 
 This development branch connects the Windows application to Team B’s [WPF library](../frontend/src/DesktopUI). It includes the production host, local speech path and tests. The separate UI preview still uses simulated inputs.
 
+## Offline Hinglish notes
+
+Use **Ctrl+Shift+F9** to record and press it again to review. Start in the field where you want to paste. The regular dictation shortcut keeps its existing behavior. **Notes** in the header shows the shortcut status and the last 100 saved notes. If another program owns the shortcut, free it and restart Lilt.
+
+The preview shows a single editable paragraph. Expand **Original transcript** to compare or restore Tara's output. **Save note** writes only the reviewed text, a host-generated ID and the timestamp to the notes table in the existing voice.db. Windows protects each payload for the current user. Clearing dictation history or resetting the profile keeps saved notes. **Paste** uses the original verified field with no clipboard fallback. A focus change, an unsupported field or an uncertain delivery leaves the preview available for saving. **Discard** and closing the preview abandon it. No action is selected by default.
+
+### Local setup
+
+Install Tara and the existing Qwen3-1.7B Assistant weights first. From the repository root, run the following once in PowerShell 7 with Lilt closed. Supply `-ProfileDir` if using a custom Lilt data folder.
+
+```powershell
+./backend/tools/InstallNotes.ps1
+```
+
+This setup fetches the pinned CPU portion of the [Ollama Windows release](https://github.com/ollama/ollama/releases/tag/v0.40.25) and the pure Python [GGUF wheel](https://pypi.org/project/gguf/0.19.0/). It verifies hashes and Windows signatures, converts the pinned local weights in a temporary directory, and imports a separate Q5 copy. Allow roughly 6 GB of free disk space during conversion. It leaves the system Ollama installation and Python packages alone.
+
+### Data flow and limits
+
+- The dedicated hotkey routes Tara through `Destination.Note` in Verbatim mode. It uses mixed-script Hinglish unless the selected language is Roman Hinglish. This path bypasses formatting rules, dictation history, chat, routines and automated actions.
+- For each note, Lilt launches its own Ollama server on a temporary IPv4 loopback port with [cloud features disabled](https://docs.ollama.com/faq), no proxy and no redirects. It requests one JSON string and shuts down the process. The application never pulls a missing model. While ordinary Lilt features can access the network, Notes works disconnected after installation.
+- Cleanup is conservative. Changes to ordered words, script, digits and protected symbols cause a return to the original text. Case, sentence punctuation, spacing and removal of a few filler sounds are allowed. A model cannot correct an incorrectly recognized name reliably. Review important details before confirming.
+- Uncertain recognition, input over 1,600 characters, timeout, missing runtime, invalid JSON or rejected output return the transcript for review. The final reviewed text may be up to 4,096 characters. This feature does not recover speech when Tara produces no transcript.
+- The only write tool in this flow is `saveNote` (the typed `INoteStore.SaveNote` method). It requires a matching, current preview decision. The model is given no tool, file, SQL or shell interface. Notes stay separate from the existing Assistant's other features.
+
+### Verification
+
+Run the tests after building. The default suite includes isolated storage, rejection, cancellation, fallback, speech routing and WPF checks. The optional checks accept a local profile for model assets and use temporary storage. They use synthetic text or the existing public HiACC fixture. No microphone or real editor is used.
+
+```powershell
+dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- --notes-test
+dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- --notes-model $env:LILT_DATA_DIR
+dotnet run --project backend/tests/Backend.Tests -c Release --no-build -- --notes-speech $env:LILT_DATA_DIR $clipDirectory
+```
+
+For an offline restart check, exit Lilt, disconnect Wi-Fi, start Lilt again and run the model checks. Try “कल Priya Sharma को 10:30 AM पर call करना” in an empty field. Verify that nothing changes before confirmation. Test Discard, Paste and Save separately. Reopen Notes after a restart and confirm only the saved version appears.
+
 ## Build and run
 
 Use a Windows 11 x64 machine with a .NET 10 SDK. Run these commands from the repository root. The first restore uses NuGet.

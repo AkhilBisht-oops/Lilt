@@ -58,6 +58,18 @@ static partial class Program
                 try
                 {
                     await host.InitializeAsync(default);
+                    var review = new NotePreview("Dark", new NoteDraft(Guid.NewGuid(), "आज", "आज।", "", null),
+                        (_, choice, _) => { Check(choice == NoteDecision.Discard, "close discards preview"); return ""; })
+                        { Opacity = 0, ShowInTaskbar = false };
+                    review.Show();
+                    Check(!review.ShowActivated && review.FindName("PasteButton") is System.Windows.Controls.Button { IsEnabled: false },
+                        "preview never steals the field and disables missing paste target");
+                    review.Close();
+                    var library = new NotePreview("Light", [new SavedNote(Guid.NewGuid(), DateTimeOffset.Now, "नोट")], "Test")
+                        { Opacity = 0, ShowInTaskbar = false, ShowActivated = false };
+                    library.Show();
+                    Check(library.FindName("Library") is System.Windows.Controls.ListBox { Items.Count: 1 }, "recent notes view");
+                    library.Close();
                     Check(vm.Title == "Setup" && !vm.Preview && host.NeedsSetup, "first run is genuine setup");
                     for (int step = 1; step <= 5; step++)
                     {

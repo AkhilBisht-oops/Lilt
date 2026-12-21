@@ -1,6 +1,6 @@
 namespace Voice.Contracts;
 
-public enum Destination { External, Setup, Assistant }
+public enum Destination { External, Setup, Assistant, Note }
 public enum Stage { Idle, Starting, Listening, Speech, Processing, Inserting, Completed, Cancelled, Error, NoInput, NoModel, Review }
 public sealed record State(Stage Stage = Stage.Idle, double Level = 0, string Notice = "", string Text = "",
     Destination Target = Destination.External, long Sequence = 0);

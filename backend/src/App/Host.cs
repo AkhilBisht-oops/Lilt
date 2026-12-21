@@ -39,6 +39,8 @@ public sealed partial class Host : IPresentationHost, IDisposable
         calculator = calculatorService ?? new WindowsCalculator(windows);
         writer = assistant ?? new LocalWriter(models.ProfileRoot);
         actions = assistantActions ?? new WindowsAssistantActions(models.ProfileRoot);
+        notesRuntime = new NotesRuntime(models.ProfileRoot);
+        Notes = new(notesRuntime, store as INoteStore, insertion);
         this.store = store; this.models = models; this.devices = devices; this.insertion = insertion; ui = context;
         engine = speech as WindowsSpeech;
         if (engine != null) engine.ResolveProbe = ct => models.ResolveAsync(Models.Tiny.Name, ct);
@@ -51,7 +53,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
         Current = Snapshot();
     }
     public bool NeedsSetup => !profile.Ready;
-    public bool Active => Activity.Active || Activity.NeedsReview || busy != null;
+    public bool Active => Notes.Active || Activity.Active || Activity.NeedsReview || busy != null;
     public void RefreshDevices()
     {
         try { inputs = devices.Enumerate(); } catch { inputs = []; }
@@ -64,6 +66,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
         foreach (var spec in Models.Catalog)
             if (await models.ResolveAsync(spec.Name, ct) != null) installed.Add(spec.Name);
         if (profile.Ready && Shortcut != null) shortcutUnavailable = !Shortcut.Set(profile.Settings.Shortcut, profile.Settings.Hold);
+        RegisterNotes();
         Refresh();
         if (shortcutUnavailable) Report(new(Phase.Error, Notice: "Shortcut in use. Choose another in Settings → Dictation."));
     }
@@ -96,7 +99,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
             if (m == Models.Hinglish) status += " · Hindi + English in Roman letters";
             return new ModelItem(m.Name, m.DisplaySize, status, true, ready);
         }).ToArray();
-        var enabled = new HashSet<Request>{Request.Apply,Request.Finish,Request.Pause,Request.Cancel,Request.Review,Request.Confirm,
+        var enabled = new HashSet<Request>{Request.Notes,Request.Apply,Request.Finish,Request.Pause,Request.Cancel,Request.Review,Request.Confirm,
             Request.AddEntry,Request.RemoveEntry,Request.ClearHistory,Request.RemoveHistory,Request.Copy,Request.ClearLocal,
             Request.ImportEntries,Request.ExportEntries,Request.ExportHistory,Request.PermissionSettings,
             Request.SendPrompt, Request.CancelTask, Request.RecallTurn, Request.Authorise, Request.SaveAssistantStyle,
@@ -173,6 +176,11 @@ public sealed partial class Host : IPresentationHost, IDisposable
     void Report(Session value) { if (disposed) return; Activity = value; ActivityChanged?.Invoke(value); }
     void Forward(State state)
     {
+        if (state.Target == Destination.Note)
+        {
+            if (state.Stage == Stage.Completed) { _ = PrepareNoteAsync(state); return; }
+            if (state.Stage is Stage.Error or Stage.NoInput or Stage.NoModel or Stage.Cancelled) Notes.Cancel();
+        }
         var phase = state.Stage switch
         {
             Stage.Starting => Phase.Initialising,
@@ -188,7 +196,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
             Stage.Cancelled => Phase.Cancelled,
             _ => Phase.Idle
         };
-        var target = state.Target switch { Destination.Setup => CaptureTarget.SetupSample, Destination.Assistant => CaptureTarget.AssistantPrompt, _ => CaptureTarget.External };
+        var target = state.Target switch { Destination.Note => CaptureTarget.Note, Destination.Setup => CaptureTarget.SetupSample, Destination.Assistant => CaptureTarget.AssistantPrompt, _ => CaptureTarget.External };
         Report(new(phase, state.Level, null, state.Notice, state.Text, paused, target));
         if (phase == Phase.AwaitingConfirmation) OpenWindow?.Invoke();
     }
@@ -200,6 +208,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
     }
     public async Task OnShortcutAsync(bool release = false)
     {
+        if (Notes.Active || (Activity.Active && Activity.Target == CaptureTarget.Note)) return;
         if (!profile.Ready || shortcutUnavailable || paused || busy != null || disposed || !WindowsSpeech.Compiled) return;
         if (release && Activity.Phase == Phase.Initialising) { dictation.Cancel(); return; }
         if (Activity.Recording) { if (release || Shortcut?.Hold != true) await dictation.StopAsync(default); return; }
@@ -263,6 +272,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
             if (s.AutoStart != old.AutoStart) SetStartup(s.AutoStart);
             shortcutUnavailable = false;
             Save(profile with { Settings = s with { Diagnostics = false }, DeviceId = input?.Id ?? profile.DeviceId, Ready = profile.Ready || finish });
+            RegisterNotes();
         }
         catch
         {
@@ -373,12 +383,20 @@ public sealed partial class Host : IPresentationHost, IDisposable
             Refresh();
             return "";
         }
-        if (action.Kind == Request.Cancel) { busy?.Cancel(); dictation.Cancel(); return "Cancelled."; }
+        if (action.Kind == Request.Cancel)
+        {
+            busy?.Cancel();
+            dictation.Cancel();
+            if (Notes.Active) { Notes.Cancel(); Report(new(Phase.Cancelled, Paused: paused)); }
+            return "Cancelled.";
+        }
+        if (Notes.Active && action.Kind != Request.Pause) return "Finish or discard the open note first.";
         if (busy != null) throw new InvalidOperationException();
         if ((Activity.Active || Activity.NeedsReview) && action.Kind is not (Request.Stop or Request.Confirm or Request.Review or Request.Pause))
             return "Finish or cancel the active session first.";
         switch (action.Kind)
         {
+            case Request.Notes: OpenNotes?.Invoke(); return "";
             case Request.RecallTurn:
                 if (p is not int number) return "Choose a turn from this conversation.";
                 ResetAssistant(keepReply: true);
@@ -408,6 +426,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
                 Save(profile with { AssistantStyle = style.Trim() });
                 return style.Trim().Length == 0 ? "Saved style cleared." : "Writing style saved on this PC.";
             case Request.Start:
+                if (p is CaptureTarget.Note) { await OnNoteShortcutAsync(); return ""; }
                 if (paused) return "Resume dictation first.";
                 writer.Release();
                 var target = p switch { CaptureTarget.SetupSample => Destination.Setup, CaptureTarget.AssistantPrompt => Destination.Assistant, _ => Destination.External };
@@ -424,7 +443,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
                 return Activity.Notice;
             case Request.Stop: await dictation.StopAsync(token); return Activity.Notice;
             case Request.Pause:
-                dictation.Cancel(); paused = !paused;
+                Notes.Cancel(); dictation.Cancel(); paused = !paused;
                 if (paused) { engine?.ReleaseModel(); writer.Release(); ResetAssistant(keepReply: false); Refresh(); }
                 Report(new(Paused: paused)); return paused ? "Paused." : "Resumed.";
             case Request.Review: OpenWindow?.Invoke(); return "Confirm to copy this text to the clipboard.";
@@ -477,6 +496,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
                 if (profile.Settings.AutoStart) SetStartup(false);
                 ResetAssistant(keepReply: false); activityLog.Clear(); undo = null; dryRun = ""; writer.RemoveModel();
                 engine?.ReleaseModel(); models.RemoveInstalled(); installed.Clear();
+                NoteShortcut?.Clear(); NotesRegistered = false;
                 Shortcut?.Clear(); shortcutUnavailable = false; Save(new()); RefreshDevices(); Refresh();
                 return "Local profile and installed models cleared. Run Setup to start again.";
         }
@@ -586,6 +606,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
     {
         if (disposed) return;
         disposed = true; ResetAssistant(keepReply: false); Current = Current with { Chat = [], Conversation = "", TaskInfo = "" }; writer.Dispose(); busy?.Cancel(); dictation.Changed -= Forward;
+        Notes.Cancel(); notesRuntime.Dispose();
         dictation.Dispose();
         if (engine != null) { engine.ResolveProbe = null; engine.ReleaseModel(); }
         store.Dispose();

@@ -359,6 +359,9 @@ static partial class Program
             }
             if (args is ["--editor-live"]) { await LiveEditor(folder); return; }
             if (args is ["--editor-test"]) { await EditorChecks(folder); return; }
+            if (args is ["--notes-test"]) { await NoteChecks(folder); Console.WriteLine($"{checks} offline note checks passed."); return; }
+            if (args is ["--notes-speech", var noteRoot, var noteClips]) { await NoteSpeechCheck(folder, noteRoot, noteClips); return; }
+            if (args is ["--notes-model", var notesProfile]) { await NoteModelChecks(folder, notesProfile); return; }
             if (args is ["--youtube-local"]) { await Task.Run(() => LocalPlayerCheck(folder)); return; }
             if (args is ["--youtube-test"]) { await YouTubeChecks(folder); return; }
             if (args is ["--youtube-live"]) { await YouTubeChecks(folder, live: true); return; }
@@ -397,6 +400,7 @@ static partial class Program
             await ChainChecks(folder);
             await ServiceChecks(folder);
             await YouTubeChecks(folder);
+            await NoteChecks(folder);
             if (args is ["--agent-voice", var modelProfile, var syntheticDir])
             {
                 await AgentVoiceChecks(folder, modelProfile, syntheticDir);

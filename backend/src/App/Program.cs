@@ -47,6 +47,27 @@ public static class Program
             }
             host.OpenWindow = Open;
             using var shortcut = smoke ? null : new GlobalShortcut(new WindowInteropHelper(main).EnsureHandle());
+            using var noteShortcut = smoke ? null : new GlobalShortcut(new WindowInteropHelper(main).Handle, 144);
+            NotePreview? preview = null;
+            host.Notes.Ready += draft =>
+            {
+                var view = preview = new NotePreview(host.Current.Options.Style, draft, host.Notes.Decide);
+                view.Closed += (_, _) => preview = null;
+                view.Show();
+            };
+            host.Notes.Closed += () => preview?.Close();
+            host.OpenNotes = () =>
+            {
+                string instructions = host.NeedsSetup ? "Finish setup to enable Hinglish notes." :
+                    host.NotesRegistered ? $"Press {Host.NotesKey} to start a Hinglish note and again to review. Only Save note adds it here." :
+                    $"{Host.NotesKey} is in use. Free the shortcut and restart Lilt.";
+                new NotePreview(host.Current.Options.Style, host.RecentNotes(), instructions) { Owner = main }.ShowDialog();
+            };
+            if (noteShortcut != null)
+            {
+                host.NoteShortcut = noteShortcut;
+                noteShortcut.Pressed += async () => await host.OnNoteShortcutAsync();
+            }
             if (shortcut != null)
             {
                 host.Shortcut = shortcut;
@@ -68,7 +89,7 @@ public static class Program
             {
                 if (!smoke && !exit && host.Current.Options.Tray) { e.Cancel = true; main.Hide(); }
             };
-            main.Closed += (_, _) => { refresh.Stop(); quit.Cancel(); tray.Visible = false; overlay.Close(); };
+            main.Closed += (_, _) => { refresh.Stop(); quit.Cancel(); tray.Visible = false; host.Notes.Cancel(); overlay.Close(); };
             main.PreviewKeyDown += (_, e) =>
             {
                 if (e.Key == System.Windows.Input.Key.Escape && host.Active) { vm.Run.Execute("Abort"); e.Handled = true; }

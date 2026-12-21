@@ -8,7 +8,7 @@ using Voice.Core;
 namespace Voice.App;
 
 // Windows ships SQLite. Keep the bounded local profile in one atomic, user-protected record.
-public sealed class LocalStore : ILocalStore
+public sealed partial class LocalStore : ILocalStore, INoteStore
 {
     const string Sql = "winsqlite3.dll";
     const CallingConvention C = CallingConvention.Cdecl;

@@ -150,7 +150,7 @@ public sealed class Dictation : IDictationService, IDisposable
             string raw = recognition.Text;
             if (active != op) return;
             ct.ThrowIfCancellationRequested();
-            string text = Formatting.Transform(raw, config);
+            string text = target == Destination.Note ? raw : Formatting.Transform(raw, config);
             if (string.IsNullOrWhiteSpace(text))
             {
                 if (config.WritingMode == "Intelligent" && !string.IsNullOrWhiteSpace(raw))
@@ -195,7 +195,13 @@ public sealed class Dictation : IDictationService, IDisposable
                 static string Spoken(string s) => s.Trim().TrimEnd('.', '!', '।').TrimEnd();
                 UneditedAssistantSpeech = target == Destination.Assistant && reviewReason.Length == 0 &&
                     Spoken(raw).Equals(Spoken(text), StringComparison.OrdinalIgnoreCase);
-                Publish(Stage.Completed, reviewReason, text);
+                if (target == Destination.Note)
+                {
+                    // Only the dedicated preview may retain the unconfirmed transcript.
+                    Current = new State(Stage.Completed, Notice: reviewReason, Target: target, Sequence: ++sequence);
+                    Changed?.Invoke(Current with { Text = text });
+                }
+                else Publish(Stage.Completed, reviewReason, text);
             }
         }
         catch (OperationCanceledException) { if (active == op) Cancel(); }

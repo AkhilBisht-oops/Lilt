@@ -46,8 +46,10 @@ public sealed class GlobalShortcut : IShortcutRegistration, IDisposable
     public event Action? Pressed;
     public event Action? Released;
     public bool Hold { get; private set; }
-    public GlobalShortcut(nint window)
+    readonly int firstId;
+    public GlobalShortcut(nint window, int firstId = 142)
     {
+        this.firstId = firstId;
         source = HwndSource.FromHwnd(window);
         source.AddHook(Message);
         timer.Tick += (_, _) =>
@@ -62,7 +64,7 @@ public sealed class GlobalShortcut : IShortcutRegistration, IDisposable
         try { chord = KeyChord.Parse(shortcut); } catch (ArgumentException) { return false; }
         if (key != chord)
         {
-            int next = id == 142 ? 143 : 142;
+            int next = id == firstId ? firstId + 1 : firstId;
             if (!RegisterHotKey(source.Handle, next, chord.Modifiers | 0x4000, chord.KeyCode)) return false;
             if (id != 0) UnregisterHotKey(source.Handle, id);
             id = next; key = chord;

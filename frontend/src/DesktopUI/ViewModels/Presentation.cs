@@ -17,8 +17,8 @@ public record Product(string Name, string Platform)
     }
 }
 public enum Phase { Idle, Initialising, Listening, SpeechDetected, Processing, Inserting, Completed, Cancelled, Error, MicrophoneUnavailable, ModelUnavailable, AwaitingConfirmation }
-public enum CaptureTarget { External, SetupSample, AssistantPrompt }
-public enum Request { Start, Stop, Cancel, Review, Confirm, Pause, TestInput, Apply, Download, ImportModel, AddEntry, RemoveEntry, ClearHistory, RemoveHistory, ImportEntries, ExportEntries, ExportHistory, ClearLocal, Copy, Finish, OpenGuide, Update, SignIn, Register, Subscription, SignOut, Activate, Devices, SendPrompt, Authorise, CancelTask, SaveRoutine, TestRoutine, Undo, PermissionSettings, SaveAssistantStyle, RemoveRoutine, ClearActivity, DismissReminder, SubmitSpeech, AskAssistant, RecallTurn }
+public enum CaptureTarget { External, SetupSample, AssistantPrompt, Note }
+public enum Request { Start, Stop, Cancel, Review, Confirm, Pause, TestInput, Apply, Download, ImportModel, AddEntry, RemoveEntry, ClearHistory, RemoveHistory, ImportEntries, ExportEntries, ExportHistory, ClearLocal, Copy, Finish, OpenGuide, Update, SignIn, Register, Subscription, SignOut, Activate, Devices, SendPrompt, Authorise, CancelTask, SaveRoutine, TestRoutine, Undo, PermissionSettings, SaveAssistantStyle, RemoveRoutine, ClearActivity, DismissReminder, SubmitSpeech, AskAssistant, RecallTurn, Notes }
 public record ActionRequest(Request Kind, object? Payload = null);
 public sealed record AssistantInput(string Instruction, string Source, string Style)
 {
@@ -43,7 +43,13 @@ public record Transcript(string Id, DateTime Time, string App, string Original, 
 }
 public record Session(Phase Phase = Phase.Idle, double Level = 0, int? Percent = null, string Notice = "", string Text = "", bool Paused = false, CaptureTarget Target = CaptureTarget.External)
 {
-    public string Label => Phase switch
+    public string Label => (Target, Phase) switch
+    {
+        (CaptureTarget.Note, Phase.Listening or Phase.SpeechDetected) => "Note · Ctrl+Shift+F9",
+        (CaptureTarget.Note, Phase.Processing) => "Preparing note",
+        _ => DefaultLabel
+    };
+    string DefaultLabel => Phase switch
     {
         Phase.SpeechDetected => "Speech detected",
         Phase.Inserting => "Inserting text",
