@@ -55,7 +55,7 @@ After connection, requests can include Assistant text or a locally transcribed A
 
 ### Execution and verification
 
-The model can answer, clarify, request a bounded observation or propose up to eight tool calls using [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs). The host validates the plan before any app action. It can request one correction within a three-request limit per turn. The approved plan runs locally once. A partial failure stops subsequent steps and shows what happened. Use “Retry remaining steps” to review outstanding work.
+The model can answer, clarify, request a bounded observation or propose up to eight tool calls using [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs). The host validates the plan before any app action. It can request one correction within a three-request limit per turn. The approved plan runs locally once. Lilt reports each step it can verify. If Notepad or Spotify cannot be verified, independent steps can still run. Check the receipts and any unconfirmed windows before retrying. When offered, say “Retry remaining steps” to review outstanding work.
 
 Low-risk, named local actions can run directly. Web destinations, clipboard writes, window changes, inferred app choices and attached sources require review before execution. Searches open results. To analyze a page, supply the relevant text for review. Mail and WhatsApp actions prepare drafts. There is no unrestricted shell, filesystem tool, auto-send or application submission. If the connection fails, disconnect to return to the local Assistant.
 
