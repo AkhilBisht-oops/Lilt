@@ -143,7 +143,7 @@ public sealed class Shell : Observable, IDisposable
         : HasAnswer && !Data.IsPlan && !CanApprove ? "Try “Make it shorter” or “Show my first answer”."
         : HasChat ? "Ask a follow-up or open Conversation to revisit an earlier turn."
         : Data.OfflineOnly ? "Offline · Ask a question, write a draft or work across local apps."
-        : Data.AgentAvailable ? "Local agent · Describe a goal or name the apps you want to use."
+        : Data.AgentAvailable ? "Try “Research solar energy and write a brief in Notepad”."
         : "Tap the microphone once, speak, then pause.";
     public string MicName => RecordingInstruction ? "Cancel listening" : "Talk to Lilt";
     bool toolsExpanded;
@@ -169,7 +169,7 @@ public sealed class Shell : Observable, IDisposable
     public string OnlineLabel => Data.OnlineConnected ? "Online · Gemini connected" : "Connect Gemini";
     public string WebActionLabel => Data.OfflineOnly ? "Web actions off" : "Web actions on";
     public string WebActionHint => Data.OfflineOnly
-        ? "Enable automatic public internship lookups, reviewed browser searches and media actions for this session."
+        ? "Enable automatic public research, internship lookups and browser actions for this session."
         : "Disable online services and browser launches. Resets when Lilt exits.";
     public bool CanReuse => HasAnswer && !Data.IsPlan && !Generating && Data.Conversation.Length <= 6000;
     public bool HasPlanText => Data.PlanText != "";
@@ -577,7 +577,7 @@ public sealed class Shell : Observable, IDisposable
                 " characters in Writing tools with this request to Gemini? Only share non-sensitive, public information.")) return false;
             if (!Data.OnlineConnected || AssistantDraft != attached) return false;
         }
-        if (r == Request.VisitCitation && Data.OfflineOnly && !Data.InternshipSources)
+        if (r == Request.VisitCitation && Data.OfflineOnly && !Data.InternshipSources && !Data.WebSources)
         {
             Message = "Web actions are off. Open the link in your browser or allow web actions first.";
             return false;
@@ -588,7 +588,7 @@ public sealed class Shell : Observable, IDisposable
         if (r == Request.Confirm && !Live.NeedsReview) return false;
         if (r is Request.ClearHistory or Request.ClearLocal or Request.RemoveEntry or Request.RemoveHistory or Request.Authorise or Request.Confirm or Request.Undo or Request.RemoveRoutine)
         {
-            string question = r switch { Request.RemoveRoutine => "Remove the saved routine “" + payload + "”?", Request.Undo => Data.UndoLabel + "?", Request.ClearLocal => "Clear the profile, routines, reminders, history and installed models? This cannot be undone. Notes, exported files and the Windows clipboard are kept.", Request.ClearHistory => "Permanently clear all saved transcripts?", Request.Authorise => (Data.IsInternshipSearch ? "Allow this internship search?\n" : Data.IsResearchQuery ? "Allow this Google search once?\n" : Data.IsPlan ? "Run every step shown in this plan?\n" : "Approve this action?\n") + Data.TaskInfo + "\n\n" + (Data.Conversation.Length > 420 || Data.Conversation.Count(c => c == '\n') > 8 ? "This applies to the entire result shown in the preview." : Data.Conversation), Request.Confirm => "Approve this text?\n" + Live.Text, _ => "Delete this entry?" };
+            string question = r switch { Request.RemoveRoutine => "Remove the saved routine “" + payload + "”?", Request.Undo => Data.UndoLabel + "?", Request.ClearLocal => "Clear the profile, routines, reminders, history and installed models? This cannot be undone. Notes, exported files and the Windows clipboard are kept.", Request.ClearHistory => "Permanently clear all saved transcripts?", Request.Authorise => (Data.IsInternshipSearch ? "Allow this internship search?\n" : Data.IsResearchQuery ? "Allow this public web task once?\n" : Data.IsPlan ? "Run every step shown in this plan?\n" : "Approve this action?\n") + Data.TaskInfo + "\n\n" + (Data.Conversation.Length > 420 || Data.Conversation.Count(c => c == '\n') > 8 ? "This applies to the entire result shown in the preview." : Data.Conversation), Request.Confirm => "Approve this text?\n" + Live.Text, _ => "Delete this entry?" };
             var pending = Data.PendingApprovalId;
             var draft = AssistantDraft;
             var review = Live;
@@ -609,9 +609,7 @@ public sealed class Shell : Observable, IDisposable
         Changed(nameof(Busy)); Message = ""; CommandManager.InvalidateRequerySuggested();
         try
         {
-            bool openingSearch = r == Request.Authorise && Data.IsResearchQuery;
             string result = await host.RunAsync(new(r, payload), cts.Token);
-            if (openingSearch && result.Length == 0) ToolsExpanded = true;
             // Assistant errors already have a dedicated card.
             Message = Title == "Assistant" && result == Data.TaskInfo ? "" : result;
             if (r == Request.ClearLocal) { ClearAssistantFields(); WritingStyle = ""; Trigger = StepParameter = ""; Sequence.Clear(); RoutineChoice = null; }

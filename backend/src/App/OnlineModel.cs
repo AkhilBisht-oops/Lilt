@@ -85,11 +85,10 @@ internal sealed class OnlineModel : IDisposable
         open_installed = exact Windows Start name copied from Request, only for a named app missing from
         the supported list. It requires review. Never supply a path or arguments.
         remind = duration in whole minutes from 1 to 1440, a space, then a short reminder. Must be requested.
-        request_sources = a short public search query, only in observe mode when WebActions is true and
-        the user needs current information. The user can approve a Google results page in their browser
-        and supply source text. You have NO live search or page-reading tool. Do not claim to have checked
-        sources. Never include personal data in a query. If Source is present, use it for the requested
-        draft or summary. If WebActions is false ask them to attach public text under Writing tools.
+        request_sources = a short public query, only in observe mode when WebActions is true and the user
+        needs current information. After review, the host will read pages and finish the task locally.
+        Never claim to have read sources. Never include personal data in a query. When Source is present,
+        use it for the requested draft or summary. If web actions are off, ask the user to enable them.
         Use search_* for an explicit request just to open a results page or a named browser.
         calculate = digits and arithmetic operators using the user's numbers. In a plan opens Calculator and
         sets the current result. Use observe for arithmetic without a requested Calculator window.

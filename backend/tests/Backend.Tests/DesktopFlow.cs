@@ -360,10 +360,11 @@ static partial class Program
                     var offlineEffects = new ActionRecorder();
                     var localBrain = new OfflineFixtureBrain();
                     var api = new SimulatedGemini();
+                    using var webHttp = new HttpClient(new WebFixture());
                     var jobFeed = new PublicBoardFixture();
                     using var jobHttp = new HttpClient(jobFeed);
                     using var third = new Host(OpenTestStore(), models, offlineVoice, offlineVoice, offlineVoice, ui,
-                        new TestWriter { Installed = false }, offlineEffects, new FakeWindows(), new TestCalculator(), localBrain) { Cloud = new OnlineModel(api), Jobs = new InternshipSearch(jobHttp) };
+                        new TestWriter { Installed = false }, offlineEffects, new FakeWindows(), new TestCalculator(), localBrain) { Cloud = new OnlineModel(api), Jobs = new InternshipSearch(jobHttp), Web = new PublicWeb(webHttp) };
                     await third.InitializeAsync(default);
                     var localDialogs = new LocalImport(model) { Approve = true };
                     using var local = new Shell(third, localDialogs);
@@ -452,11 +453,12 @@ static partial class Program
                     await local.RunAsync("Authorise");
                     Check(local.CanApprove && api.Inputs.Count == 3 && offlineEffects.Done.Count == 0, "declining one search leaves apps and network alone");
                     localDialogs.Approve = true;
-                    api.Write("Dear [company], I am interested in the opportunity.");
+                    localBrain.Next = WebAnswer;
                     await local.RunAsync("Authorise");
-                    Check(api.Inputs.Count == 4 && local.ToolsExpanded && local.Data.CanDeliverReply &&
-                        local.Data.OfflineOnly && offlineEffects.Done.Single().Effect == AssistantEffect.WebSearch &&
-                        offlineEffects.Drafts.Count == 0, "approved once, template and source tools visible together");
+                    Check(api.Inputs.Count == 3 && !local.ToolsExpanded && local.Data.WebSources && local.Data.OfflineOnly &&
+                        offlineEffects.Done.Count == 0 && offlineEffects.Drafts.Single() == WebAnswer,
+                        "research request reads sites and drafts automatically even with Gemini connected");
+                    offlineEffects.Drafts.Clear();
                     local.ContextText = "Public listing for the Data Science internship at Sample Co.";
                     await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                     var useSource = (System.Windows.Controls.Button)screen.FindName("UseSource");
@@ -464,14 +466,14 @@ static partial class Program
                         "visible source continuation uses the existing approval path");
                     localDialogs.Approve = false;
                     await local.RunAsync("Ask");
-                    Check(api.Inputs.Count == 4, "declined listing stays on this PC");
+                    Check(api.Inputs.Count == 3, "declined listing stays on this PC");
                     localDialogs.Approve = true;
                     api.Write("Dear Sample Co., I am applying for the Data Science internship.");
                     await local.RunAsync("Ask");
-                    Check(local.Data.CanDeliverReply && offlineEffects.Drafts.Count == 0 && api.Inputs.Count == 5,
+                    Check(local.Data.CanDeliverReply && offlineEffects.Drafts.Count == 0 && api.Inputs.Count == 4,
                         "voice goal retained for a new source preview");
                     await local.RunAsync("DraftReply");
-                    Check(offlineEffects.Drafts.Single().Contains("Sample Co.") && offlineEffects.Done.Count == 1 &&
+                    Check(offlineEffects.Drafts.Single().Contains("Sample Co.") && offlineEffects.Done.Count == 0 &&
                         offlineVoice.Inserted == 1, "explicit delivery of tailored draft without re-running the lookup or dictation");
                     local.ContextText = "";
                     await local.RunAsync("ToggleWeb");
@@ -483,8 +485,8 @@ static partial class Program
                     Check(local.CanApprove && local.Data.IsResearchQuery, "query visible before opening browser");
                     int queryCount = api.Inputs.Count;
                     await local.RunAsync("Authorise");
-                    Check(local.ToolsExpanded && api.Inputs.Count == queryCount && local.Data.Findings.Count == 0,
-                        "browser handoff without a second API request");
+                    Check(local.Data.WebSources && api.Inputs.Count == queryCount && local.Data.Findings.Count == 2,
+                        "approved planner query reads actual pages with no additional cloud request");
                     local.ContextText = "Metro service is available. https://example.org/report";
                     api.Return("reply", "Delhi has metro service.");
                     await local.RunAsync("Ask");

@@ -64,12 +64,17 @@ static partial class Program
             actions.Done.Count == 0, "writing about an app or folder is not app activation");
         await Ask("How do I open Chrome?");
         Check(host.Current.Conversation == brain.Next && actions.Done.Count == 0, "question is text only");
-        foreach (string command in new[] { "Open Chrome", "Open YouTube and play music", "Open Gmail", "Search the web for maps", "Open WhatsApp" })
+        foreach (string command in new[] { "Open Chrome", "Open YouTube and play music", "Open Gmail", "Open WhatsApp" })
         {
             await Ask(command);
             Check(host.Current.TaskInfo.Contains("Web actions are off") && host.Current.PendingApprovalId == null &&
                 actions.Done.Count == 0 && actions.Drafts.Count == 0, "offline boundary for " + command);
         }
+        await Ask("Search the web for maps");
+        Check(host.Current.OfflineOnly && host.Current.IsResearchQuery && host.Current.PendingApprovalId != null &&
+            host.Current.Conversation == "maps" && actions.Done.Count == 0 && actions.Drafts.Count == 0 && net.Blocked == 0,
+            "explicit public lookup waits before any network access while web actions are off");
+        await host.RunAsync(new(Request.CancelTask, "cancel"), default);
         await Ask("Summarize my last saved note");
         Check(host.Current.TaskInfo.Contains("saved note") && db.RecentNotes().Count == 0, "no invented saved note");
         const string instruction = "Turn these thoughts into a checklist";

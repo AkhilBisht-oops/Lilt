@@ -369,6 +369,16 @@ static partial class Program
             }
             if (args is ["--app-catalog-test"]) { await CatalogChecks(); return; }
             if (args is ["--online-assistant-test"]) { await OnlineChecks(folder); return; }
+            if (args is ["--web-live", var webRoot, var publicQuestion]) { await PublicTaskCheck(folder, webRoot, publicQuestion); return; }
+            if (args is ["--web-check"]) { await WebChecks(folder); return; }
+            if (args is ["--public-read-check", var example])
+            {
+                var data = await PublicWeb.Live.ReadAsync(example, null, default);
+                Console.WriteLine($"Read {data.Pages.Length}. Skipped {data.Skipped}. Search unavailable {data.SearchUnavailable}.");
+                foreach (var page in data.Pages) Console.WriteLine(page.Url + " · " + page.Title + " · " + page.Passages[0][..Math.Min(page.Passages[0].Length, 130)]);
+                Check(data.Pages.Length > 0, "read public websites");
+                return;
+            }
             if (args is ["--internship-check"]) { await InternshipChecks(folder); return; }
             if (args is ["--internship-public" or "--internship-notepad", var jobsRoot])
             { await InternshipPublic(folder, jobsRoot, args[0] == "--internship-notepad"); return; }
@@ -422,6 +432,7 @@ static partial class Program
             await OfflineAssistantChecks(folder);
             await OnlineChecks(folder);
             await InternshipChecks(folder);
+            await WebChecks(folder);
             if (args is ["--agent-voice", var modelProfile, var syntheticDir])
             {
                 await AgentVoiceChecks(folder, modelProfile, syntheticDir);

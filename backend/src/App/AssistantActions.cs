@@ -187,6 +187,7 @@ public sealed partial class Host
         pendingResearch = null;
         pendingInternships = null;
         internshipSources = false;
+        webSources = false;
         researchSpans = [];
         planVisible = false;
         planText = "";
@@ -292,6 +293,9 @@ public sealed partial class Host
             if (direct && !question && string.IsNullOrWhiteSpace(input.Source) &&
                 InternshipIntent(CommandParser.Key(CommandParser.Normalize(instruction))) is { } jobTask)
                 return await StartInternshipsAsync(input, jobTask, token);
+            if (direct && string.IsNullOrWhiteSpace(input.Source) &&
+                PublicIntent(CommandParser.Key(CommandParser.Normalize(instruction)), question, destination != null) is { } webTask)
+                return await StartWebAsync(input, webTask, token);
             if (direct && Cloud.Connected)
             {
                 var words = CommandParser.Key(CommandParser.Normalize(instruction));
@@ -321,10 +325,8 @@ public sealed partial class Host
                     EditorProject.Matches(words, false);
                 if (!local)
                 {
-                    if (!question && ResearchIntent(words) is { } research)
+                    if (!question && !string.IsNullOrWhiteSpace(input.Source) && ResearchIntent(words) is { } research)
                     {
-                        if (string.IsNullOrWhiteSpace(input.Source))
-                            return ReviewResearch(input, research.Browser, research.Topic, research);
                         if (research.Writing.Length != 0)
                             return await ResearchDraftAsync(input, research, token);
                     }

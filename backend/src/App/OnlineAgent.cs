@@ -86,7 +86,7 @@ public sealed partial class Host
         if (calls.Any(c => c.Tool == "request_sources"))
             throw new PlanCorrection("Use request_sources only as a separate observation before a plan.");
         if (!hasSource && calls.Any(c => c.Tool.StartsWith("search_", StringComparison.Ordinal)) && CannotRead.IsMatch(goal.Goal))
-            throw new PlanCorrection("Use request_sources for an approved search, then ask for public text. Never claim to have read results.");
+            throw new PlanCorrection("Use request_sources so the local web reader can verify results. Never claim to have read results.");
         if (calls.Any(c => c.Tool == "copy") && !Regex.IsMatch(goal.Goal, @"\b(?:copy|clipboard|कॉपी)\b", RegexOptions.IgnoreCase))
             throw new PlanCorrection("The clipboard was not requested.");
         if (calls.Any(c => c.Tool == "notepad") && calls.Any(c => c.Tool is "maximize" or "minimize" or "restore" && c.Value == "Notepad"))
@@ -245,7 +245,7 @@ public sealed partial class Host
                         {
                             if (ran != null || goal.HasInput || offlineOnly || AgentPlan.Unsupported(instruction) || Negated.IsMatch(instruction))
                                 throw new PlanCorrection("Do not request additional web access.");
-                            return ReviewResearch(input, goal.Browser, calls[0].Value);
+                            return ReviewResearch(input, calls[0].Value);
                         }
                         string result = calls[0].Tool switch
                         {

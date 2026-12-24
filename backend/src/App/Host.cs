@@ -128,6 +128,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
             PendingApprovalId = pendingInternships?.Id ?? pendingResearch?.Id ?? pendingPlan?.Id ?? proposal?.Id,
             Findings = researchSpans,
             IsResearchQuery = pendingResearch != null,
+            WebSources = webSources,
             IsInternshipSearch = pendingInternships != null,
             InternshipSources = internshipSources,
             Routines = profile.Routines.Select(r => r.Trigger).ToArray(),
@@ -149,7 +150,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
             ApprovalLabel = pendingInternships != null ?
                 (pendingInternships.Task.Pad ? "Search and write in Notepad" : pendingInternships.Task.Letter ? "Search and draft" : "Search internships") :
                 pendingResearch != null ?
-                (pendingResearch.Goal?.Template == true ? "Search once and draft" : offlineOnly ? "Allow one search" : "Open Google search") :
+                (pendingResearch.Goal.Pad ? "Read and write in Notepad" : pendingResearch.Goal.Page != null ? "Read page" : "Search and read") :
                 pendingPlan?.Application != null ? "Fill reviewed fields" :
                 pendingPlan?.Steps.Any(s => s.Step.Name is ServiceOrder.Mail or ServiceOrder.Chat) == true ? "Open draft" :
                 pendingPlan != null ? "Run plan" : proposal?.Effect switch
@@ -456,7 +457,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
                 }
                 return "Google AI Studio preview only.";
             case Request.VisitCitation:
-                if (p is not string url || (!internshipSources && (offlineOnly || !Cloud.Connected)) || !PublicLink(url) ||
+                if (p is not string url || (!internshipSources && !webSources && (offlineOnly || !Cloud.Connected)) || !PublicLink(url) ||
                     !researchSpans.Any(s => s.Url == url)) return "This citation is no longer available.";
                 if (actions is WindowsAssistantActions)
                 {

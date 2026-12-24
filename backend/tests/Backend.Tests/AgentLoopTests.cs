@@ -1,5 +1,6 @@
 using System.IO;
 using System.Net;
+using System.Net.Http;
 using DesktopUI;
 using Voice.App;
 using Voice.Core;
@@ -29,12 +30,13 @@ static partial class Program
         var voice = new Fixture();
         var api = new SimulatedGemini();
         var catalog = new TestCatalog();
+        using var webHttp = new HttpClient(new WebFixture());
         var windows = new FakeWindows();
         var fx = new ActionRecorder();
         var calculator = new TestCalculator();
         using var host = new Host(new LocalStore(Path.Combine(folder, "AgentLoop")), models, voice, voice, voice,
-            new Immediate(), new TestWriter(), fx, windows, calculator, new OfflineFixtureBrain())
-            { Cloud = new OnlineModel(api), AppCatalog = catalog };
+            new Immediate(), new TestWriter(), fx, windows, calculator, new OfflineFixtureBrain { Next = WebAnswer })
+            { Cloud = new OnlineModel(api), AppCatalog = catalog, Web = new PublicWeb(webHttp) };
         AssistantInput current = new("", "", "");
         Task<string> Ask(string text, string source = "") =>
             host.RunAsync(new(Request.AskAssistant, current = new(text, source, "")), default);
@@ -134,11 +136,10 @@ static partial class Program
         api.Return("observe","",("request_sources","Public transport report"));
         await Ask("I need public transport research for a brief in Notepad");
         await Approve();
-        Check(api.Inputs.Count == at + 2 && fx.Done.Single().Effect == AssistantEffect.WebSearch &&
-            fx.Done.Single().Text == "https://www.google.com/search?q=Public%20transport%20report" &&
-            host.Current.TaskInfo.Contains("Writing tools") && host.Current.Findings.Count == 0 && fx.Drafts.Count == 0,
-            "browser search approval never calls a paid tool or fabricates a brief");
-        fx.Done.Clear();
+        Check(api.Inputs.Count == at + 2 && fx.Done.Count == 0 && host.Current.WebSources &&
+            host.Current.Findings.Count == 2 && fx.Drafts.Single().Contains(WebAnswer),
+            "approved public research uses local writing and the requested destination");
+        fx.Drafts.Clear();
         api.Plan(("compose","42 electric buses entered service."), ("notepad",""));
         await Ask("I need public transport research for a brief in Notepad", "42 electric buses entered service. https://example.org/report");
         Check(api.Inputs[^1].Contains("42 electric buses") && host.Current.Findings.Single().Url == "https://example.org/report" &&

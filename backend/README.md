@@ -40,6 +40,22 @@ For the D-drive development install, exit Lilt from its tray and run `pwsh -NoPr
 
 For a manual editor check, start Lilt again. Try “कल Priya Sharma को 10:30 AM पर call करना” in an empty field. Verify that nothing changes before confirmation. Test Discard, Paste and Save separately. Reopen Notes after a restart and confirm only the saved version appears.
 
+## Public web research
+
+In **Assistant**, leave **Source text** empty. Ask for public information in your own words. No Gemini connection, API key or paid service is required. **Web actions off** shows the exact topic or link for one-time approval. Turn **Web actions** on for the session to run explicit research requests hands-free.
+
+- “Research how solar panels work and write a short explanation in Notepad.”
+- “Search the web for baking soda and baking powder and compare their uses.”
+- “Look up Delhi Metro airport connections, read the websites and write a travel brief in Notepad then open Documents.”
+- “Summarize https://www.energy.gov/cmei/systems/how-does-solar-energy-work” skips search and reads the given page.
+- “Solar energy search karo aur Notepad mein summary likho.”
+
+For a search, Lilt sends the topic to [DuckDuckGo HTML search](https://duckduckgo.com/duckduckgo-help-pages/features/non-javascript). Use public search terms only. Sites see the requested page and network details. Lilt tries up to six results and uses passages from up to three readable pages. The local writer receives those passages and your writing request. Check the source links, especially dates, prices and names. Relevance and number checks can miss errors. Page text cannot add actions to your request.
+
+By default the answer stays in Lilt. Ask explicitly for a new unsaved Notepad draft, or ask to save a note or copy the result and review before confirming. If no pages are readable, Lilt stops. If local writing fails, it shows excerpts without launching apps. This reader supports public HTTPS text and HTML pages. Use direct links without query parameters or fragments. Login walls, bot checks, PDFs, JavaScript-only content and large pages can prevent reading. Lilt cannot submit forms through this reader.
+
+The backend test executable accepts `--web-check` for simulated sites and app actions. The opt-in `--web-live` check takes a local model profile path and a quoted public research request. It uses real sites and the local writer with simulated Windows destinations.
+
 ## Automatic internship search and applications
 
 Open **Assistant** with an empty Source text field. No Gemini connection is needed. With **Web actions off**, approve a single search when prompted. For hands-free use, turn on **Web actions** for the session before speaking.
@@ -66,10 +82,8 @@ Lilt starts locally and displays the active mode above the microphone. The regul
 
 ### Try a task that depends on results
 
-- “Research the latest AI fellowships in India, then prepare a professional application letter in Notepad.” Check the search words, then choose **Search once and draft**. Lilt prepares the search preview on this PC without contacting Gemini. Approval opens the Google results page and asks Gemini to prepare a general template from the topic and writing instructions. Web actions stay at their previous setting. The template does not verify a vacancy.
-- To tailor the letter, paste the public posting into **Writing tools → Source text**, choose **Use this source with my request** and approve sharing that text. You can do this directly without opening Google. Check the draft and choose **Open in Notepad** for a new unsaved document. Nothing is sent to an employer.
-- “Research Delhi Metro airport connections, then write a short travel brief in Notepad.” Factual requests wait for public source text. Lilt cannot read the browser's results or automatically fetch supplied links. Paste public details as above. Lilt uses no paid search tool.
-- These writing requests use a text-only Gemini call with a 30-second deadline. On timeout or a connection failure, Lilt can draft from the same material using the installed local assistant. Cancellation, quota errors and rejected responses stop the task. A fallback never repeats the search or launches Notepad.
+- The public web workflow above runs before online planning. Explicit public lookups and the page content stay out of Gemini. A search suggested by the online planner always requires review of the proposed topic.
+- To use text you supply instead, choose **Writing tools → Source text** and **Use this source with my request**. Check what you approve sharing. If Gemini times out or cannot connect while drafting from the supplied source, the installed local writer can try with the same material.
 - “Calculate 45 times 3 in Calculator. Use the verified result to write a short expense summary in Notepad.” A task that needs an intermediate Windows result can perform one named low-risk action and pass the outcome back for the next decision. Lilt blocks repeated launches of that app in the remaining plan.
 - “Open Paint and remind me in 15 minutes to check the design.” Review the reminder and launch together. Reminders run while Lilt is open.
 
@@ -85,7 +99,7 @@ The Gemini client uses the [generateContent API](https://ai.google.dev/api/gener
 
 Low-risk, named local actions can run directly. Web destinations, clipboard writes, window changes, inferred app choices and attached sources require review before execution. Browser searches open results for you to review. Mail and WhatsApp actions prepare drafts. There is no unrestricted shell, filesystem tool, auto-send or application submission. If the connection fails, disconnect to return to the local Assistant.
 
-The backend test executable accepts `--online-assistant-test` for isolated simulated API checks. Use `--research-fallback` with a profile directory containing the local writing model to simulate a Gemini timeout with synthetic application requests. This check runs the installed local writer and simulates the browser and Notepad. Run `--app-catalog-test` to check Windows app discovery locally without launching anything. The Windows desktop suite also covers links from attached text, Assistant speech, source consent and ordinary hotkey insertion while connected. Neither suite needs an API key. To verify a live account, use **Test and connect** in the app.
+The backend test executable accepts `--online-assistant-test` for isolated simulated API checks. Use `--research-fallback` with a profile directory containing the local writing model to simulate a Gemini timeout with synthetic attached source text. This check runs the installed local writer and simulates the browser and Notepad. Run `--app-catalog-test` to check Windows app discovery locally without launching anything. The Windows desktop suite also covers links from attached text, Assistant speech, source consent and ordinary hotkey insertion while connected. Neither suite needs an API key. To verify a live account, use **Test and connect** in the app.
 
 ## Local agent in Assistant
 
@@ -297,7 +311,7 @@ The microphone is active for one request at a time. Lilt cancels after ten secon
 - **Website navigation** distinguishes pages from searches. “Dashboard” opens the site’s home page. Naming a LinkedIn profile or person search opens People results. Other LinkedIn keywords use general search unless you name a section such as Jobs, Posts or Companies. “Search LinkedIn for dashboard” treats the word as a topic. Review personal results in the browser.
 - For unfamiliar descriptions of a page on LinkedIn, GitHub or YouTube, the offline model can choose one page from the requested site’s catalog. It can select the wrong page. Unknown page identifiers stop the plan before launch. The model cannot supply a URL or send a message.
 - **Search follow-ups** can reuse the last unambiguous search or navigation destination during the session. Say “Search there for” followed by new words. When Lilt asks for a missing name, say “Search for” followed by the name. Clear chat to forget it. This context contains only the destination, and search terms remain visible in the current request until changed or cleared.
-- **Search** requires a named browser or destination. LinkedIn, YouTube, GitHub, Wikipedia, Google and Google Maps use fixed search addresses. Naming a specific browser sends the search to that browser. Otherwise the site opens in the default browser. Lilt sends an encoded query of up to 400 characters to Google for Chrome and Firefox, Bing for Edge or Brave Search for Brave. These searches use the internet and can appear in the browser’s own history. Lilt does not read result pages, click links or pass clipboard or source text into the search. The session activity log omits the query. Use **then open** to separate another action clearly. Keep notes and reminders last because everything after their content marker is literal.
+- **Browser search** requires a named browser or destination. LinkedIn, YouTube, GitHub, Wikipedia, Google and Google Maps use fixed search addresses. Naming a specific browser sends the search to that browser. Otherwise the site opens in the default browser. Lilt sends an encoded query of up to 400 characters to Google for Chrome and Firefox, Bing for Edge or Brave Search for Brave. These searches use the internet and can appear in the browser’s own history. Browser commands only open results. Use “Research …” for automatic page reading. Lilt keeps clipboard and source text out of browser searches. The session activity log omits the query. Use **then open** to separate another action clearly. Keep notes and reminders last because everything after their content marker is literal.
 - **Open website** takes an HTTPS destination entered in the routine builder. No credentials, queries, fragments or custom ports are accepted. Review the address before approval. This step opens the default browser and can use the network. Lilt does not read the page or control forms.
 - Up to 30 named routines and 30 reminders live in the protected profile. Saved step parameters can include note text and URLs. Each wait accepts 1–30 seconds. Reminder parameters use a number of minutes from 1–1,440 followed by the message. Alerts are checked about every 10 seconds while idle. Use **Done** or remove a scheduled reminder from **Routines**.
 - The 40 most recent action types and outcomes are available for the current session, separate from dictation history. **Clear activity** clears that list. **Clear local data** resets saved routines and reminders. Explicitly saved files remain.

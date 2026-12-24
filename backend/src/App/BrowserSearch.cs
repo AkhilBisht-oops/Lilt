@@ -70,6 +70,8 @@ internal static partial class BrowserSearch
     public static bool IsSearch(string name) =>
         name.StartsWith("Search ", StringComparison.Ordinal) && Endpoint(name[7..]) != null;
     public static bool IsBrowser(string? app) => app != null && Endpoint(app) != null;
+    static readonly Regex NamedService = Pattern(@"\b" + ServiceWords + @"\b");
+    public static bool Targeted(string words) => NamedService.IsMatch(words);
     public static bool IsQuery(string words) => Prefix.IsMatch(words) || Suffix.IsMatch(words);
     public static bool StartsQuery(string text) => Prefix.IsMatch(text) || CompactSearch(text) != null;
 
