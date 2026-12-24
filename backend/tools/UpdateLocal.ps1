@@ -26,6 +26,7 @@ $revisions += '9f5b0ba62824e3a2ceee45cd33bacce7cdebc2fe'
 $revisions += '664e2604310cf6cd13ca33652f3ed5d7c6728a85'
 $revisions += '1a1bb7a1ae3577532a32a5cf795e3bf213fb2df4'
 $revisions += '89fff746b24c9d35c423324bd4754a9738466e53'
+$revisions += 'd6fa26d5fe9de6f7676ecbfa469a78a692623a97'
 $files = @(
     'backend/src/App/GoalPlanning.cs',
     'backend/tests/Backend.Tests/GoalPlanningTests.cs',

@@ -164,7 +164,7 @@ public sealed class Shell : Observable, IDisposable
     public bool HasDryRun => Data.DryRun != "";
     public string AgentMode => Data.OnlineConnected
         ? Data.OfflineOnly ? "Gemini connected  ·  Web actions off" : "Gemini connected  ·  Web actions on"
-        : Data.AgentAvailable ? "Local AI  ·  " + WebActionLabel : "Local commands  ·  Gemini disconnected";
+        : Data.AgentAvailable ? "Local AI  ·  Gemini disconnected  ·  " + WebActionLabel : "Local commands  ·  Gemini disconnected";
     public bool CanConfigureOnline => !Preview && Data.Enabled.Contains(Request.ConnectOnline);
     public string OnlineLabel => Data.OnlineConnected ? "Online · Gemini connected" : "Connect Gemini";
     public string WebActionLabel => Data.OfflineOnly ? "Web actions off" : "Web actions on";
