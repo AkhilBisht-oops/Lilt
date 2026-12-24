@@ -19,6 +19,7 @@ $revisions += 'fc7befb2294d8fea186cc3bdfabc2e4d2b815659'
 $revisions += 'f111a5dfc76749892938caaabf06f4bb4cf63807'
 $revisions += '73ca9c6f30446bf70e00c61938c38f9a3b3f2f68'
 $revisions += '1375096293ae04b7cec58f1d9721f98ab3dbb9af'
+$revisions += 'c719ea0a712d542289220f91d5fb1052803ac273'
 $files = @(
     'backend/src/App/WebResearch.cs',
     'backend/src/App/InstalledApplications.cs',

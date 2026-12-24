@@ -163,13 +163,13 @@ public sealed class Shell : Observable, IDisposable
     public bool HasRunLog => Data.RoutineLog != "";
     public bool HasDryRun => Data.DryRun != "";
     public string AgentMode => Data.OnlineConnected
-        ? Data.OfflineOnly ? "OpenAI connected  ·  Web actions off" : "OpenAI connected  ·  Web actions on"
-        : Data.AgentAvailable ? "Local assistant  ·  OpenAI disconnected" : "Local commands  ·  OpenAI disconnected";
+        ? Data.OfflineOnly ? "Gemini connected  ·  Web actions off" : "Gemini connected  ·  Web actions on"
+        : Data.AgentAvailable ? "Local assistant  ·  Gemini disconnected" : "Local commands  ·  Gemini disconnected";
     public bool CanConfigureOnline => !Preview && Data.Enabled.Contains(Request.ConnectOnline);
-    public string OnlineLabel => Data.OnlineConnected ? "Online · OpenAI connected" : "Use online assistant";
+    public string OnlineLabel => Data.OnlineConnected ? "Online · Gemini connected" : "Connect Gemini";
     public string WebActionLabel => Data.OfflineOnly ? "Web actions off" : "Web actions on";
     public string WebActionHint => Data.OfflineOnly
-        ? "Allow reviewed web research, browser and media actions. This setting is separate from the AI connection."
+        ? "Allow reviewed browser searches and media actions. This setting is separate from the AI connection."
         : "Disable online services and browser launches. Resets when Lilt exits.";
     public bool CanReuse => HasAnswer && !Data.IsPlan && !Generating && Data.Conversation.Length <= 6000;
     public bool HasPlanText => Data.PlanText != "";
@@ -343,6 +343,8 @@ public sealed class Shell : Observable, IDisposable
         if (key == "ClearAssistant") return !Data.RunningPlan && (!Busy || Generating) && !Live.Active && !Live.NeedsReview;
         if (key == "SendPrompt") return !Busy && !Live.Active && !Live.NeedsReview && Data.Enabled.Contains(Request.SendPrompt);
         if (key == "UseResult") return CanReuse && !Busy && !Live.Active && !Live.NeedsReview;
+        if (key == "OpenGeminiKeys") return CanConfigureOnline && !Busy && !Live.Active &&
+            !Live.NeedsReview && !Data.OnlineConnected && Data.Enabled.Contains(Request.OpenGeminiKeys);
         if (key == "DisconnectOnline") return Data.OnlineConnected && !Busy && !Live.Active && !Live.NeedsReview;
         if (key is "DraftReply" or "SaveReply" or "ToggleWeb")
             return !Busy && !Live.Active && !Live.NeedsReview &&
@@ -571,7 +573,7 @@ public sealed class Shell : Observable, IDisposable
             payload is AssistantInput { Source.Length: > 0 } attached)
         {
             if (!dialogs.Confirm("Include the " + attached.Source.Length +
-                " characters in Writing tools with this request to OpenAI? Cancel keeps the text on this PC.")) return false;
+                " characters in Writing tools with this request to Gemini? Only share non-sensitive, public information.")) return false;
             if (!Data.OnlineConnected || AssistantDraft != attached) return false;
         }
         if (r == Request.VisitCitation && (payload is not string link ||
@@ -580,7 +582,7 @@ public sealed class Shell : Observable, IDisposable
         if (r == Request.Confirm && !Live.NeedsReview) return false;
         if (r is Request.ClearHistory or Request.ClearLocal or Request.RemoveEntry or Request.RemoveHistory or Request.Authorise or Request.Confirm or Request.Undo or Request.RemoveRoutine)
         {
-            string question = r switch { Request.RemoveRoutine => "Remove the saved routine “" + payload + "”?", Request.Undo => Data.UndoLabel + "?", Request.ClearLocal => "Clear the profile, routines, reminders, history and installed models? This cannot be undone. Notes, exported files and the Windows clipboard are kept.", Request.ClearHistory => "Permanently clear all saved transcripts?", Request.Authorise => (Data.IsResearchQuery ? "Allow this paid public web search?\n" : Data.IsPlan ? "Run every step shown in this plan?\n" : "Approve this action?\n") + Data.TaskInfo + "\n\n" + (Data.Conversation.Length > 420 || Data.Conversation.Count(c => c == '\n') > 8 ? "This applies to the entire result shown in the preview." : Data.Conversation), Request.Confirm => "Approve this text?\n" + Live.Text, _ => "Delete this entry?" };
+            string question = r switch { Request.RemoveRoutine => "Remove the saved routine “" + payload + "”?", Request.Undo => Data.UndoLabel + "?", Request.ClearLocal => "Clear the profile, routines, reminders, history and installed models? This cannot be undone. Notes, exported files and the Windows clipboard are kept.", Request.ClearHistory => "Permanently clear all saved transcripts?", Request.Authorise => (Data.IsResearchQuery ? "Open Google results for this query?\n" : Data.IsPlan ? "Run every step shown in this plan?\n" : "Approve this action?\n") + Data.TaskInfo + "\n\n" + (Data.Conversation.Length > 420 || Data.Conversation.Count(c => c == '\n') > 8 ? "This applies to the entire result shown in the preview." : Data.Conversation), Request.Confirm => "Approve this text?\n" + Live.Text, _ => "Delete this entry?" };
             var pending = Data.PendingApprovalId;
             var draft = AssistantDraft;
             var review = Live;
@@ -601,7 +603,9 @@ public sealed class Shell : Observable, IDisposable
         Changed(nameof(Busy)); Message = ""; CommandManager.InvalidateRequerySuggested();
         try
         {
+            bool openingSearch = r == Request.Authorise && Data.IsResearchQuery;
             string result = await host.RunAsync(new(r, payload), cts.Token);
+            if (openingSearch && result.Length == 0) ToolsExpanded = true;
             // Assistant errors already have a dedicated card.
             Message = Title == "Assistant" && result == Data.TaskInfo ? "" : result;
             if (r == Request.ClearLocal) { ClearAssistantFields(); WritingStyle = ""; Trigger = StepParameter = ""; Sequence.Clear(); RoutineChoice = null; }

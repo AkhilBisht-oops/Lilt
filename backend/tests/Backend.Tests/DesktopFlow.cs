@@ -350,7 +350,7 @@ static partial class Program
                     var offlineVoice = new Fixture();
                     var offlineEffects = new ActionRecorder();
                     var localBrain = new OfflineFixtureBrain();
-                    var api = new SimulatedOpenAI();
+                    var api = new SimulatedGemini();
                     using var third = new Host(new LocalStore(folder), models, offlineVoice, offlineVoice, offlineVoice, ui,
                         new TestWriter { Installed = false }, offlineEffects, new FakeWindows(), new TestCalculator(), localBrain) { Cloud = new OnlineModel(api) };
                     await third.InitializeAsync(default);
@@ -384,7 +384,7 @@ static partial class Program
                     api.Return("reply", "OK");
                     using var secret = FixtureKey();
                     await local.Dispatch(Request.ConnectOnline, secret);
-                    Check(local.Data.OnlineConnected && local.Data.OfflineOnly && local.OnlineLabel.Contains("OpenAI"),
+                    Check(local.Data.OnlineConnected && local.Data.OfflineOnly && local.OnlineLabel.Contains("Gemini"),
                         "WPF starts a private online assistant session");
                     api.Plan(("calculate","12*13"), ("notepad",""), ("open","Documents"));
                     await DictateLocal("Use Calculator for 12 times 13, put that in Notepad then open Documents.");
@@ -409,21 +409,25 @@ static partial class Program
                         "ordinary dictation still inserts privately while Assistant is connected");
                     local.ContextText = "";
                     await local.RunAsync("ToggleWeb");
-                    Check(local.AgentMode.Contains("OpenAI connected") && local.AgentMode.Contains("Web actions on"),
+                    Check(local.AgentMode.Contains("Gemini connected") && local.AgentMode.Contains("Web actions on"),
                         "connection and independent web status");
                     var screen = new AssistantView { DataContext = local };
                     window.Content = screen;
                     local.Prompt = "Research public transport in Delhi and summarize the results";
-                    api.Return("observe","",("research_web","Delhi public transport"));
+                    api.Return("observe","",("request_sources","Delhi public transport"));
                     await local.RunAsync("Ask");
-                    Check(local.CanApprove && local.Data.IsResearchQuery, "query visible before paid search");
-                    api.Findings("Metro service is available. ");
-                    api.Return("reply", "Delhi has metro service.");
+                    Check(local.CanApprove && local.Data.IsResearchQuery, "query visible before opening browser");
+                    int queryCount = api.Inputs.Count;
                     await local.RunAsync("Authorise");
+                    Check(local.ToolsExpanded && api.Inputs.Count == queryCount && local.Data.Findings.Count == 0,
+                        "browser handoff without a second API request");
+                    local.ContextText = "Metro service is available. https://example.org/report";
+                    api.Return("reply", "Delhi has metro service.");
+                    await local.RunAsync("Ask");
                     await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                     var sourceText = (System.Windows.Controls.TextBlock)screen.FindName("EvidenceText");
                     Check(sourceText.Inlines.OfType<System.Windows.Documents.Hyperlink>().Count() == 1 &&
-                        local.Data.Conversation.Contains("metro service"), "accessible inline source for a researched answer");
+                        local.Data.Conversation.Contains("metro service"), "inline link from the attached source");
                     await local.RunAsync("DisconnectOnline");
                     await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                     Check(!sourceText.Inlines.Any() && local.AgentMode.Contains("disconnected"), "cleared citations and visible local status");

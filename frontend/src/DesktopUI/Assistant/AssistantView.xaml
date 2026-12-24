@@ -65,7 +65,7 @@
         <TextBox Text="{Binding Data.Conversation,Mode=OneWay}" Visibility="{Binding HasAnswer,Converter={StaticResource Bool}}" AutomationProperties.LiveSetting="Polite" AutomationProperties.Name="Response" TextWrapping="Wrap" IsReadOnly="True" FontSize="16" MaxHeight="285" VerticalScrollBarVisibility="Auto" BorderThickness="0" Padding="0,6" Margin="0"/>
         <ScrollViewer x:Name="Sources" Visibility="Collapsed" MaxHeight="172" VerticalScrollBarVisibility="Auto" Margin="0,6">
           <StackPanel>
-            <TextBlock Text="Web findings" Style="{StaticResource Label}"/>
+            <TextBlock Text="Links in your source" Style="{StaticResource Label}"/>
             <TextBlock x:Name="EvidenceText" TextWrapping="Wrap" Tag="{Binding Data.Findings,NotifyOnTargetUpdated=True}"
                        TargetUpdated="RenderFindings" Margin="0,3,10,5"/>
           </StackPanel>
@@ -90,22 +90,28 @@
       <Border Style="{StaticResource Panel}" Padding="14,12" Margin="0,8,0,0">
         <StackPanel>
           <StackPanel Visibility="{Binding Data.OnlineConnected,Converter={StaticResource If},ConverterParameter=False}">
-            <TextBlock Text="OpenAI · GPT-5.4 mini" FontWeight="SemiBold"/>
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Content="Get a Gemini key ↗" Padding="10,5" Margin="10,0,0,0"
+                      Command="{Binding Run}" CommandParameter="OpenGeminiKeys" ToolTip="Open Google AI Studio in your browser"/>
+              <TextBlock Text="Gemini 3.1 Flash-Lite" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </DockPanel>
+            <TextBlock Margin="0,8,0,0" TextWrapping="Wrap"
+                       Text="Use a Free Tier project with billing disabled. Lilt can’t check your billing status. The test uses a small part of your quota."/>
             <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,10" TextWrapping="Wrap"
-                       Text="Connect for this session with your personal API key. The test and requests use paid API credits. OpenAI receives Assistant prompts or transcripts, writing style, recent online turns, approved sources, task outcomes, calculations and requested window counts. Audio and regular dictation stay local."/>
+                       Text="Google receives Assistant text, style, recent online turns, approved sources and task results. Free Tier data may be reviewed and used to improve Google products. Avoid personal or confidential information. Audio and regular dictation stay local."/>
             <DockPanel>
               <Button DockPanel.Dock="Right" Content="Test and connect" Click="ConnectOnline"
                       Margin="10,0,0,0" Style="{StaticResource Primary}" Padding="12,6"/>
-              <PasswordBox x:Name="PrivateKey" MaxLength="512" Padding="8,6" ToolTip="OpenAI API key for this session"
-                           AutomationProperties.Name="Private OpenAI API key" Unloaded="ClearKey"/>
+              <PasswordBox x:Name="PrivateKey" MaxLength="512" Padding="8,6" ToolTip="Gemini API key for this session"
+                           AutomationProperties.Name="Private Gemini API key" Unloaded="ClearKey"/>
             </DockPanel>
             <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0" TextWrapping="Wrap"
-                       Text="Only a fixed sample is sent for the test. Disconnect or exit to remove the key."/>
+                       Text="The test sends a fixed sample. Disconnect or exit to forget the key."/>
           </StackPanel>
           <DockPanel Visibility="{Binding Data.OnlineConnected,Converter={StaticResource Bool}}">
             <Button DockPanel.Dock="Right" Content="Disconnect" Command="{Binding Run}" CommandParameter="DisconnectOnline" Padding="10,5"/>
             <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" VerticalAlignment="Center"
-                       Text="GPT-5.4 mini · Session only. Lilt checks each step. Web research needs approval and can cost extra."/>
+                       Text="Gemini 3.1 Flash-Lite · Session only. No paid fallback. Browser searches need your approval."/>
           </DockPanel>
         </StackPanel>
       </Border>

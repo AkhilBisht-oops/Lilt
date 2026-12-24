@@ -154,7 +154,7 @@ public sealed partial class Host
         string[] named, string source, CancellationToken ct)
     {
         List<StepDraft> steps = [];
-        List<string> prepared = [goal.Cloud ? "OpenAI" : "Local agent"];
+        List<string> prepared = [goal.Cloud ? "Gemini" : "Local agent"];
         string text = source, kind = "", topic = "";
         bool review = input.Source.Length > 0 || goal.Cloud && calls.Any(c => c.Tool is "open_gmail" or "open_spotify" or "open_whatsapp");
         var openedByTools = calls.Where(c => c.Tool is not ("open" or "maximize" or "minimize" or "restore"))

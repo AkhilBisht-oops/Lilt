@@ -13,16 +13,16 @@ namespace Backend.Tests;
 static partial class Program
 {
     // No account, external network, system clipboard or real application is used.
-    const string TestSecret = "sk-synthetic-Lilt-test-only";
-    static SecureString FixtureKey()
+    const string TestSecret = "AQ.synthetic-Lilt-test-only";
+    static SecureString FixtureKey(string secret = TestSecret)
     {
         var value = new SecureString();
-        foreach (char c in TestSecret) value.AppendChar(c);
+        foreach (char c in secret) value.AppendChar(c);
         value.MakeReadOnly();
         return value;
     }
 
-    sealed class SimulatedOpenAI : HttpMessageHandler
+    sealed class SimulatedGemini : HttpMessageHandler
     {
         public readonly Queue<(HttpStatusCode Status, string Content)> Replies = [];
         public readonly List<string> Inputs = [];
@@ -33,26 +33,16 @@ static partial class Program
             string content = JsonSerializer.Serialize(new { mode, text, steps = steps.Select(t => new { t.tool, t.value }) });
             Replies.Enqueue((HttpStatusCode.OK, JsonSerializer.Serialize(new
             {
-                status = "completed",
-                output = new object[] { new { type = "reasoning" }, new { type = "message", role = "assistant",
-                    content = new[] { new { type = "output_text", text = content } } } }
-            })));
-        }
-        public void Findings(string topic, string url = "https://example.org/report")
-        {
-            var marker = "[source]";
-            Replies.Enqueue((HttpStatusCode.OK, JsonSerializer.Serialize(new
-            {
-                status = "completed",
-                output = new object[]
+                candidates = new[] { new
                 {
-                    new { type = "web_search_call", status = "completed" },
-                    new { type = "message", role = "assistant", content = new[] { new
+                    finishReason = "STOP",
+                    content = new { role = "model", parts = new object[]
                     {
-                        type = "output_text", text = topic + marker,
-                        annotations = new[] { new { type = "url_citation", url, start_index = topic.Length, end_index = topic.Length + marker.Length } }
-                    } } }
-                }
+                        new { thought = true, text = "ignored" },
+                        new { text = content[..(content.Length / 2)] },
+                        new { text = content[(content.Length / 2)..], thoughtSignature = "test-signature" }
+                    } }
+                } }
             })));
         }
 
@@ -62,15 +52,21 @@ static partial class Program
             string raw = await request.Content!.ReadAsStringAsync(ct);
             using var body = JsonDocument.Parse(raw);
             var obj = body.RootElement;
-            Inputs.Add(obj.GetProperty("input").GetString() ?? "");
-            ValidRequests &= request.Method == HttpMethod.Post && request.RequestUri!.AbsoluteUri == "https://api.openai.com/v1/responses" &&
-                request.Headers.Authorization?.Scheme == "Bearer" && request.Headers.Authorization.Parameter == TestSecret &&
-                !raw.Contains(TestSecret) && obj.GetProperty("store").GetBoolean() == false &&
-                obj.GetProperty("model").GetString() == "gpt-5.4-mini" &&
-                (obj.TryGetProperty("tools", out var tools)
-                    ? tools.GetArrayLength() == 1 && tools[0].GetProperty("type").GetString() == "web_search" &&
-                        obj.GetProperty("tool_choice").GetString() == "required" && obj.GetProperty("max_tool_calls").GetInt32() == 2
-                    : obj.GetProperty("text").GetProperty("format").GetProperty("strict").GetBoolean());
+            var messages = obj.GetProperty("contents");
+            var config = obj.GetProperty("generationConfig");
+            var schema = config.GetProperty("responseJsonSchema");
+            Inputs.Add(messages[0].GetProperty("parts")[0].GetProperty("text").GetString() ?? "");
+            ValidRequests &= request.Method == HttpMethod.Post &&
+                request.RequestUri!.AbsoluteUri == "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent" &&
+                request.Headers.Authorization == null && request.Headers.GetValues("x-goog-api-key").Single() == TestSecret &&
+                !raw.Contains(TestSecret) && messages.GetArrayLength() == 1 && messages[0].GetProperty("role").GetString() == "user" &&
+                obj.GetProperty("systemInstruction").GetProperty("parts")[0].GetProperty("text").GetString()!.Length > 0 &&
+                obj.EnumerateObject().Count() == 3 && !obj.TryGetProperty("tools", out _) &&
+                config.GetProperty("maxOutputTokens").GetInt32() is 400 or 3200 &&
+                config.GetProperty("responseMimeType").GetString() == "application/json" &&
+                schema.GetProperty("type").GetString() == "object" && !schema.GetProperty("additionalProperties").GetBoolean() &&
+                schema.GetProperty("properties").GetProperty("steps").GetProperty("items").GetProperty("properties")
+                    .GetProperty("tool").GetProperty("enum").GetArrayLength() > 0;
             if (Started != null) { Started.TrySetResult(true); await Task.Delay(Timeout.Infinite, ct); }
             if (!Replies.TryDequeue(out var reply)) throw new InvalidOperationException("Unexpected request.");
             return new(reply.Status) { Content = new StringContent(reply.Content, Encoding.UTF8, "application/json") };
@@ -87,7 +83,7 @@ static partial class Program
         var effects = new ActionRecorder();
         var calc = new TestCalculator();
         var local = new OfflineFixtureBrain();
-        var transport = new SimulatedOpenAI();
+        var transport = new SimulatedGemini();
         var db = new LocalStore(Path.Combine(folder, "OnlineProfile"));
         db.SaveNote(new(Guid.NewGuid(), DateTimeOffset.Now, "PRIVATE-SAVED-NOTE"));
         using var host = new Host(db, models, input, input, input, new Immediate(), new TestWriter(),
@@ -102,6 +98,9 @@ static partial class Program
         void ClearEffects() { effects.Done.Clear(); effects.Drafts.Clear(); calc.Completed.Clear(); }
         await Ask("Tell me a story about PRIVATE-LOCAL-CHAT");
         Check(!host.Current.OnlineConnected && transport.Inputs.Count == 0, "offline at startup");
+        using var wrong = FixtureKey("sk-synthetic-wrong-provider");
+        await Do(Request.ConnectOnline, wrong);
+        Check(!host.Current.OnlineConnected && transport.Inputs.Count == 0, "reject a foreign provider key before network access");
         using var key = FixtureKey();
         transport.Replies.Enqueue((HttpStatusCode.Unauthorized, "sensitive account detail"));
         await Do(Request.ConnectOnline, key);
@@ -214,6 +213,28 @@ static partial class Program
             Check(effects.Done.Count == 0 && !host.Current.TaskInfo.Contains(TestSecret) && host.Current.PendingApprovalId == null,
                 "invalid transport response is not executed or shown");
         }
+        foreach (var unsafeResult in new[]
+        {
+            """{"promptFeedback":{"blockReason":"SAFETY"}}""",
+            """{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"{}"}]}}]}""",
+            """{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"name":"open"}}]}}]}""",
+            """{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"[]"}]}}]}""",
+            """{"candidates":[{},{}]}"""
+        })
+        {
+            int before = transport.Inputs.Count;
+            transport.Replies.Enqueue((HttpStatusCode.OK, unsafeResult));
+            await Ask("Open Paint");
+            Check(transport.Inputs.Count == before + 1 && effects.Done.Count == 0 && host.Current.PendingApprovalId == null &&
+                host.Current.TaskInfo.Contains("Gemini"), "unsafe candidate stops without retries or actions");
+        }
+        int count = transport.Inputs.Count;
+        transport.Replies.Enqueue((HttpStatusCode.TooManyRequests, TestSecret));
+        await Ask("Open Paint");
+        Check(transport.Inputs.Count == count + 1 && host.Current.TaskInfo.Contains("quota") &&
+            !host.Current.TaskInfo.Contains(TestSecret) && effects.Done.Count == 0, "quota stops the task without paid fallback");
+        await Ask("My key " + TestSecret);
+        Check(transport.Inputs.Count == count + 1 && !host.Current.TaskInfo.Contains(TestSecret), "key cannot be sent as chat text");
         transport.Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var wait = Ask("Prepare my workspace");
         await transport.Started.Task.WaitAsync(TimeSpan.FromSeconds(3));

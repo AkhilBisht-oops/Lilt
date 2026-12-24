@@ -42,7 +42,7 @@ internal static class AgentPlan
                 "use_previous", "maximize", "minimize", "restore", "copy", "open_installed", "remind" };
             if (request.HasInput) available.Add("use_source");
             if (!request.Offline)
-                available.AddRange(["research_web", "search_jobs", "search_linkedin", "search_web", "search_github", "search_youtube",
+                available.AddRange(["request_sources", "search_jobs", "search_linkedin", "search_web", "search_github", "search_youtube",
                     "play_youtube", "search_spotify", "pause_spotify", "resume_spotify", "gmail_draft",
                     "whatsapp_draft", "open_gmail", "open_whatsapp", "open_spotify"]);
             return available.ToArray();

@@ -28,7 +28,7 @@ public sealed partial class Host
         unfinished = null;
         using var op = CancellationTokenSource.CreateLinkedTokenSource(token);
         drafting = busy = op;
-        taskDetail = "Testing OpenAI with a fixed sample…";
+        taskDetail = "Testing Gemini with a fixed sample…";
         Refresh();
         try
         {
@@ -37,7 +37,7 @@ public sealed partial class Host
             onlineHistory.Clear();
             searchContext = null;
             offlineOnly = true;
-            taskDetail = "Connected for this session. App actions run on this PC. Web actions are off.";
+            taskDetail = "Gemini connected for this session. Web actions are off. Dictation stays local.";
             return "";
         }
         catch (OperationCanceledException) when (op.IsCancellationRequested)
@@ -79,14 +79,14 @@ public sealed partial class Host
     // The only interpolated values are canonical names from the fixed catalog.
     sealed class PlanCorrection(string message) : ArgumentException(message);
 
-    static void ValidateOnlineSteps(AgentStep[] calls, string[] named, AgentGoal goal, bool researched)
+    static void ValidateOnlineSteps(AgentStep[] calls, string[] named, AgentGoal goal, bool hasSource)
     {
         if (calls.Any(c => c.Tool == "inspect_apps") && !WantsCounts(goal.Goal))
             throw new PlanCorrection("Only inspect supported windows when the user requests their status.");
-        if (calls.Any(c => c.Tool == "research_web"))
-            throw new PlanCorrection("Use research_web only as a separate observation before a plan.");
-        if (!researched && calls.Any(c => c.Tool.StartsWith("search_", StringComparison.Ordinal)) && CannotRead.IsMatch(goal.Goal))
-            throw new PlanCorrection("Use research_web first for public research. A browser launch cannot read a page.");
+        if (calls.Any(c => c.Tool == "request_sources"))
+            throw new PlanCorrection("Use request_sources only as a separate observation before a plan.");
+        if (!hasSource && calls.Any(c => c.Tool.StartsWith("search_", StringComparison.Ordinal)) && CannotRead.IsMatch(goal.Goal))
+            throw new PlanCorrection("Use request_sources for an approved search, then ask for public text. Never claim to have read results.");
         if (calls.Any(c => c.Tool == "copy") && !Regex.IsMatch(goal.Goal, @"\b(?:copy|clipboard|कॉपी)\b", RegexOptions.IgnoreCase))
             throw new PlanCorrection("The clipboard was not requested.");
         if (calls.Any(c => c.Tool == "notepad") && calls.Any(c => c.Tool is "maximize" or "minimize" or "restore" && c.Value == "Notepad"))
@@ -116,7 +116,7 @@ public sealed partial class Host
             throw new PlanCorrection("Prepare the text with compose and include whatsapp_draft.");
         if (goal.Browser.Length != 0 && !calls.Any(c => AgentDestination(c) == goal.Browser || Online(c.Tool)))
             throw new PlanCorrection("Include the requested browser or its search or service action.");
-        if (!researched && Wants("search|look up|dhundo|khojo|सर्च|खोजो") &&
+        if (!hasSource && Wants("search|look up|dhundo|khojo|सर्च|खोजो") &&
             !calls.Any(c => c.Tool.StartsWith("search_", StringComparison.Ordinal) || c.Tool == "play_youtube") &&
             (goal.Browser.Length != 0 || named.Any(IsOnlineApp)))
             throw new PlanCorrection("Use the appropriate search tool to open the requested results.");
@@ -181,16 +181,16 @@ public sealed partial class Host
 
     // The observation loop has a finite turn budget and a single action slot.
     // A validation retry cannot re-enter that slot or replay the final plan.
-    async Task<string> OnlineTaskAsync(AssistantInput input, string instruction, bool question, CancellationToken token, ResearchRequest? continuation = null)
+    async Task<string> OnlineTaskAsync(AssistantInput input, string instruction, bool question, CancellationToken token)
     {
         var named = DesktopApps.Mentioned(instruction);
         var goal = new AgentGoal(instruction, OnlineApps(offlineOnly), input.Source.Length != 0,
             named.FirstOrDefault(AgentPlan.IsBrowser) ?? "", Offline: offlineOnly, Cloud: true);
-        var tools = AgentPlan.AllowedTools(goal).Where(t => t != "research_web" || continuation == null).ToArray();
+        var tools = AgentPlan.AllowedTools(goal).Where(t => t != "request_sources" || !goal.HasInput).ToArray();
         bool textOnly = question || Negated.IsMatch(instruction) || AgentPlan.Unsupported(instruction);
         bool expectAction = !textOnly && RequestsAction(instruction, named);
-        var evidence = continuation?.Evidence.ToList() ?? [];
-        int limit = continuation?.TurnsLeft ?? 5;
+        var evidence = new List<string>();
+        const int limit = 5;
         var correction = "";
         bool corrected = false;
         VerifiedStep? ran = null;
@@ -208,19 +208,11 @@ public sealed partial class Host
         {
             engine?.ReleaseModel();
             writer.Release();
-            if (continuation != null)
-            {
-                taskDetail = "Researching the approved topic…";
-                Refresh();
-                var result = await Cloud.ResearchAsync(continuation.Topic, op.Token);
-                op.Token.ThrowIfCancellationRequested();
-                researchSpans = result.Spans;
-                evidence.Add(result.Evidence);
-            }
+            if (input.Source.Length > 0) researchSpans = SourceLinks(input.Source);
             for (int attempt = 0; attempt < limit; attempt++)
             {
                 taskDetail = correction.Length > 0 ? "Checking a revised plan…" :
-                    evidence.Count == 0 ? "Planning with OpenAI…" : "Planning from the findings…";
+                    evidence.Count == 0 ? "Planning with Gemini…" : "Planning from the findings…";
                 Refresh();
                 if (ran != null) { taskDetail = ran.Receipt + "\n" + taskDetail; Refresh(); }
                 var request = new OnlineInput(input.Instruction, input.Source, input.Style, onlineHistory.ToArray(),
@@ -235,7 +227,7 @@ public sealed partial class Host
                     var calls = AgentPlan.Read("{\"steps\":" + choice.Steps + "}", goal);
                     if (choice.Mode == "act")
                     {
-                        if (ran != null || textOnly || input.Source.Length > 0 || continuation != null ||
+                        if (ran != null || textOnly || input.Source.Length > 0 ||
                             attempt + 1 == limit || named.Any(IsOnlineApp))
                             throw new PlanCorrection("Plan the remaining steps only. No more intermediate actions are available.");
                         ran = await ActAndCheckAsync(calls.Single(), instruction, named, op.Token);
@@ -244,16 +236,16 @@ public sealed partial class Host
                         evidence.Add("ALREADY EXECUTED. Do not repeat. " + ran.Receipt);
                         corrected = false;
                         correction = "";
-                        tools = tools.Where(t => t != "research_web").ToArray();
+                        tools = tools.Where(t => t != "request_sources").ToArray();
                         continue;
                     }
                     if (choice.Mode == "observe")
                     {
-                        if (calls[0].Tool == "research_web")
+                        if (calls[0].Tool == "request_sources")
                         {
-                            if (ran != null || continuation != null || offlineOnly || AgentPlan.Unsupported(instruction) || Negated.IsMatch(instruction))
+                            if (ran != null || goal.HasInput || offlineOnly || AgentPlan.Unsupported(instruction) || Negated.IsMatch(instruction))
                                 throw new PlanCorrection("Do not request additional web access.");
-                            return ReviewResearch(input, instruction, question, calls[0].Value, evidence.ToArray(), limit - attempt - 2);
+                            return ReviewResearch(input, goal.Browser, calls[0].Value);
                         }
                         string result = calls[0].Tool switch
                         {
@@ -271,13 +263,13 @@ public sealed partial class Host
                         c.Tool is "calculate" or "open" or "notepad")))
                         throw new PlanCorrection("Omit completed actions. Include at most seven remaining steps.");
                     var outstanding = named.Where(n => n != ran?.App).ToArray();
-                    ValidateOnlineSteps(calls, outstanding, goal, continuation != null);
+                    ValidateOnlineSteps(calls, outstanding, goal, goal.HasInput);
                     var candidate = await BindAgentAsync(input, calls, goal, named, ran?.Result ?? "", op.Token);
                     if (candidate.Steps.Length == 0 && expectAction)
                         throw new PlanCorrection("Include the requested app actions after preparing the output.");
                     work = ran == null ? candidate : candidate with { Output = candidate.Output with { Receipt = ran.Receipt } };
                     if (work.Steps.Length != 0 && work.AutoRun &&
-                        (input.Source.Length != 0 || named.Length == 0 || continuation != null))
+                        (input.Source.Length != 0 || named.Length == 0))
                         work = work with { AutoRun = false };
                     break;
                 }

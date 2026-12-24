@@ -27,7 +27,7 @@ static partial class Program
     static async Task AgentLoopChecks(string folder, Models models)
     {
         var voice = new Fixture();
-        var api = new SimulatedOpenAI();
+        var api = new SimulatedGemini();
         var catalog = new TestCatalog();
         var windows = new FakeWindows();
         var fx = new ActionRecorder();
@@ -123,41 +123,34 @@ static partial class Program
 
         await Do(Request.ToggleWeb);
         int at = api.Inputs.Count;
-        api.Return("observe","",("research_web","Public transport report"));
-        await Ask("Research public transport and write a brief in Notepad", "Attached context");
-        Check(host.Current.IsResearchQuery && api.Inputs.Count == at + 1 && host.Current.Conversation == "Public transport report",
-            "pending public query only, no search until approval");
+        api.Return("observe","",("request_sources","Public transport report"));
+        await Ask("Research public transport and write a brief in Notepad");
+        Check(host.Current.IsResearchQuery && api.Inputs.Count == at + 1 && host.Current.Conversation == "Public transport report" &&
+            fx.Done.Count == 0, "pending query only, no browser until approved");
         var stale = new AssistantApproval(host.Current.PendingApprovalId!, current);
         await Do(Request.CancelTask, "cancel");
         try { await Do(Request.Authorise, stale); } catch (InvalidOperationException) { }
-        Check(api.Inputs.Count == at + 1 && host.Current.PendingApprovalId == null, "stale research approval cannot run");
-        api.Return("observe","",("research_web","Public transport report"));
-        await Ask("Research public transport and write a brief in Notepad", "Attached context");
-        api.Findings("42 electric buses entered service. ");
+        Check(api.Inputs.Count == at + 1 && host.Current.PendingApprovalId == null && fx.Done.Count == 0, "stale approval cannot run");
+        api.Return("observe","",("request_sources","Public transport report"));
+        await Ask("Research public transport and write a brief in Notepad");
+        await Approve();
+        Check(api.Inputs.Count == at + 2 && fx.Done.Single().Effect == AssistantEffect.WebSearch &&
+            fx.Done.Single().Text == "https://www.google.com/search?q=Public%20transport%20report" &&
+            host.Current.TaskInfo.Contains("Writing tools") && host.Current.Findings.Count == 0 && fx.Drafts.Count == 0,
+            "browser search approval never calls a paid tool or fabricates a brief");
+        fx.Done.Clear();
         api.Plan(("compose","42 electric buses entered service."), ("notepad",""));
+        await Ask("Research public transport and write a brief in Notepad", "42 electric buses entered service. https://example.org/report");
+        Check(api.Inputs[^1].Contains("42 electric buses") && host.Current.Findings.Single().Url == "https://example.org/report" &&
+            host.Current.PendingApprovalId != null && !host.Current.IsResearchQuery && fx.Drafts.Count == 0,
+            "a reviewed source informs the plan and a draft still needs review");
         await Approve();
-        Check(api.Inputs[^2] == "Public transport report" && api.Inputs[^1].Contains("42 electric buses") &&
-            host.Current.Findings.Any(s => s.Url == "https://example.org/report"), "isolated research request and cited result");
-        Check(host.Current.PendingApprovalId != null && !host.Current.IsResearchQuery && fx.Drafts.Count == 0,
-            "research never grants permission for a subsequent action");
-        await Approve();
-        Check(fx.Drafts.Single() == "42 electric buses entered service." && host.Current.Findings.Count > 0,
-            "research informs the approved draft");
+        Check(fx.Drafts.Single() == "42 electric buses entered service.", "received approved source draft");
         fx.Drafts.Clear();
-
-        api.Return("observe","",("research_web","city transit updates"));
-        await Ask("What are the latest city transit updates?");
-        api.Findings("Sample ", "file:///C:/private");
-        await Approve();
-        Check(host.Current.Findings.Count == 0 && host.Current.PendingApprovalId == null &&
-            host.Current.TaskInfo.Contains("citation") && fx.Done.Count == 0, "no unsafe citation or fabricated sources");
-        api.Return("observe","",("research_web","public briefing"));
-        await Ask("Research a public briefing");
-        api.Replies.Enqueue((HttpStatusCode.TooManyRequests, "sensitive billing information"));
-        await Approve();
-        Check(!host.Current.TaskInfo.Contains("sensitive") && host.Current.PendingApprovalId == null,
-            "search failures disclose no provider details");
-        api.Return("observe","",("research_web","public briefing"));
+        api.Return("reply","Example. https://example.org/invented");
+        await Ask("Summarize the text", "No links. file:///C:/private https://127.0.0.1/test");
+        Check(host.Current.Findings.Count == 0 && fx.Done.Count == 0, "never promote model or nonpublic source links");
+        api.Return("observe","",("request_sources","public briefing"));
         await Ask("Research a public briefing");
         await Do(Request.ToggleWeb);
         Check(host.Current.PendingApprovalId == null && host.Current.Findings.Count == 0, "web toggle revokes query");

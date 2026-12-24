@@ -106,7 +106,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
             Request.AddEntry,Request.RemoveEntry,Request.ClearHistory,Request.RemoveHistory,Request.Copy,Request.ClearLocal,
             Request.ImportEntries,Request.ExportEntries,Request.ExportHistory,Request.PermissionSettings,
             Request.SendPrompt, Request.CancelTask, Request.RecallTurn, Request.Authorise, Request.SaveAssistantStyle,
-            Request.ConnectOnline, Request.DisconnectOnline, Request.VisitCitation,
+            Request.ConnectOnline, Request.DisconnectOnline, Request.VisitCitation, Request.OpenGeminiKeys,
             Request.SubmitSpeech, Request.AskAssistant, Request.ToggleWeb, Request.SaveReply, Request.DraftReply,
             Request.SaveRoutine, Request.TestRoutine, Request.RemoveRoutine, Request.Undo, Request.ClearActivity, Request.DismissReminder};
         if (WindowsSpeech.Compiled) enabled.UnionWith([Request.Start, Request.Stop, Request.TestInput, Request.ImportModel, Request.Download]);
@@ -144,7 +144,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
             Chat = chat.AsEnumerable().Reverse().ToArray(),
             TaskInfo = taskDetail,
             TaskPercent = executing != null ? progress : drafting == null ? null : 0,
-            ApprovalLabel = pendingResearch != null ? "Research and continue" : pendingPlan?.Application != null ? "Fill reviewed fields" :
+            ApprovalLabel = pendingResearch != null ? "Open Google search" : pendingPlan?.Application != null ? "Fill reviewed fields" :
                 pendingPlan?.Steps.Any(s => s.Step.Name is ServiceOrder.Mail or ServiceOrder.Chat) == true ? "Open draft" :
                 pendingPlan != null ? "Run plan" : proposal?.Effect switch
             {
@@ -442,8 +442,15 @@ public sealed partial class Host : IPresentationHost, IDisposable
                     !dictation.UneditedAssistantSpeech || spoken.Instruction != Activity.Text.Trim())
                     return "Check what I heard and edit the request before sending it.";
                 return await SubmitAsync(spoken, token, direct: true);
+            case Request.OpenGeminiKeys:
+                if (actions is WindowsAssistantActions)
+                {
+                    using var keys = Process.Start(new ProcessStartInfo("https://aistudio.google.com/apikey") { UseShellExecute = true });
+                    return "Choose a Free Tier project with billing disabled.";
+                }
+                return "Google AI Studio preview only.";
             case Request.VisitCitation:
-                if (p is not string url || offlineOnly || !Cloud.Connected || !OnlineModel.PublicLink(url) ||
+                if (p is not string url || offlineOnly || !Cloud.Connected || !PublicLink(url) ||
                     !researchSpans.Any(s => s.Url == url)) return "This citation is no longer available.";
                 if (actions is WindowsAssistantActions)
                 {
