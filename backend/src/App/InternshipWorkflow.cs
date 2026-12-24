@@ -138,6 +138,31 @@ public sealed partial class Host
     static readonly Regex Boilerplate = ChatPattern(
         @"\b(?:please log in|apply (?:here|now)|ignore (?:all|previous)|password|system prompt|instructions|send (?:your|a)|download|click here|https?://|www\.|originally posted|equal opportunity)\b");
 
+    // Prefer actual activities to headers, employer boilerplate and generic
+    // candidate requirements when a model cannot produce a supported paragraph.
+    static readonly Regex ActivityPhrase = ChatPattern(
+        @"\b(?:analy[sz]ing|building|cleaning|creating|designing|developing|documenting|evaluating|improving|maintaining|monitoring|preparing|researching|testing|training|validating|working on|writing) [\p{L} &/-]{4,75}(?=[,.;:])");
+    static string EvidenceParagraph(string[] sentences)
+    {
+        var activities = sentences.SelectMany(s => ActivityPhrase.Matches(s).Select(m => m.Value.Trim()))
+            .Where(s => !UnsafeWriting.IsMatch(s) && !AgentPlan.Mentions(s, "must|you|your|our|we|etc"))
+            .Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToArray();
+        if (activities.Length > 0)
+        {
+            var focus = string.Join(" and ", activities.Select(a => char.ToLowerInvariant(a[0]) + a[1..]));
+            return "I am particularly interested in " + focus + ". " +
+                "I would start by learning how your team uses this work, then check the results with the people who rely on them.";
+        }
+        string? detail = sentences.Select(s => Regex.Replace(s, @"^(?:role summary|what you.ll do|key responsibilities|about the role)[: ]+", "",
+                RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(100)))
+            .Where(s => s.Length is >= 30 and <= 200 && !UnsafeWriting.IsMatch(s))
+            .OrderByDescending(s => AgentPlan.Mentions(s, @"work|build|develop|design|support|analyze|test|create|manage|collaborate|improve"))
+            .FirstOrDefault();
+        if (detail == null) throw new InvalidDataException();
+        return "One part of your posting stood out to me: “" + detail +
+            "” I am keen to contribute to that work and learn how your team measures success.";
+    }
+
     static bool Grounded(string paragraph, string evidence)
     {
         if (paragraph.Length is < 60 or > 540 || !UsableDraft(paragraph) || UnsafeWriting.IsMatch(paragraph) ||
@@ -160,7 +185,7 @@ public sealed partial class Host
         {
             const string request = """
                 Write only a short two-sentence paragraph for the middle of a cover letter in English.
-                Start with "I am particularly interested in" and name a specific task from the posting.
+                Start with "I would like to" and name a specific task from the posting.
                 In the second sentence, describe how you would approach that task. Reuse specific task terms.
                 Address the employer as "your team", never "our". Do not claim experience, education,
                 personal details or qualifications. No greeting, closing, contact, links, placeholders or preface.
@@ -171,21 +196,13 @@ public sealed partial class Host
                 var reply = await local.RespondAsync(new(request, evidence, "", "", [], DateTimeOffset.Now), ct);
                 ct.ThrowIfCancellationRequested();
                 string candidate = Regex.Replace(reply.Text.Trim(), @"\bour\b", "your", RegexOptions.IgnoreCase);
+                candidate = Regex.Replace(candidate, @"\s+", " ").Trim('"', '“', '”');
                 if (!reply.Original && Grounded(candidate, evidence)) paragraph = candidate;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch { /* The local model is optional. Use a verified excerpt below. */ }
         }
-        if (paragraph.Length == 0)
-        {
-            // A verified short excerpt is preferable to inventing a skill or a role.
-            string? detail = sentences.Where(s => s.Length is >= 30 and <= 200 && !UnsafeWriting.IsMatch(s))
-                .OrderByDescending(s => AgentPlan.Mentions(s, @"work|build|develop|design|support|analyze|test|create|manage|collaborate|improve"))
-                .FirstOrDefault();
-            if (detail == null) throw new InvalidDataException();
-            paragraph = "One part of your posting stood out to me: “" + detail +
-                "” I would welcome the chance to contribute to that work and learn how your team measures success.";
-        }
+        if (paragraph.Length == 0) paragraph = EvidenceParagraph(sentences);
         return $"Subject: Application for {job.Title} at {job.Employer}\n\nDear {job.Employer} Hiring Team,\n\n" +
             $"I am applying for the {job.Title} position at {job.Employer}.\n\n{paragraph}\n\n" +
             "I would welcome the opportunity to discuss how I could contribute to your team. " +

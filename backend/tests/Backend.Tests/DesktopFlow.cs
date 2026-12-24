@@ -43,11 +43,20 @@ static partial class Program
         using var models = new Models(folder, http);
         var device = new Fixture { Playback = ReadSample(wave) };
         var shortcut = new ShortcutProbe();
+        // Keep a cleanup boundary outside the async WPF event. An interrupted
+        // constructor or dispatcher shutdown must not leave a SQLite handle open.
+        var stores = new List<LocalStore>();
+        LocalStore OpenTestStore()
+        {
+            var store = new LocalStore(folder);
+            stores.Add(store);
+            return store;
+        }
         try
         {
             var effects = new ActionRecorder();
             var dialogs = new LocalImport(model);
-            using var host = new Host(new LocalStore(folder), models, device, new WindowsSpeech(), device, ui,
+            using var host = new Host(OpenTestStore(), models, device, new WindowsSpeech(), device, ui,
                 new TestWriter(), effects, new FakeWindows()) { Shortcut = shortcut };
             using var vm = new Shell(host, dialogs);
             vm.Navigate("Setup");
@@ -154,7 +163,7 @@ static partial class Program
                     var mockCalculator = new TestCalculator();
                     var recorder = new ActionRecorder();
                     var writer = new TestWriter();
-                    using var second = new Host(new LocalStore(folder), models, scripted, scripted, scripted, ui,
+                    using var second = new Host(OpenTestStore(), models, scripted, scripted, scripted, ui,
                         writer, recorder, new FakeWindows(), mockCalculator);
                     await second.InitializeAsync(default);
                     using var assistant = new Shell(second, new LocalImport(model));
@@ -353,7 +362,7 @@ static partial class Program
                     var api = new SimulatedGemini();
                     var jobFeed = new PublicBoardFixture();
                     using var jobHttp = new HttpClient(jobFeed);
-                    using var third = new Host(new LocalStore(folder), models, offlineVoice, offlineVoice, offlineVoice, ui,
+                    using var third = new Host(OpenTestStore(), models, offlineVoice, offlineVoice, offlineVoice, ui,
                         new TestWriter { Installed = false }, offlineEffects, new FakeWindows(), new TestCalculator(), localBrain) { Cloud = new OnlineModel(api), Jobs = new InternshipSearch(jobHttp) };
                     await third.InitializeAsync(default);
                     var localDialogs = new LocalImport(model) { Approve = true };
@@ -497,8 +506,15 @@ static partial class Program
         }
         finally
         {
+            foreach (var store in stores) store.Dispose();
             models.RemoveInstalled();
-            File.Delete(Path.Combine(folder, "voice.db"));
+            // Windows can keep a sharing lock briefly after the last close.
+            for (int retry = 0; ; retry++)
+            {
+                try { File.Delete(Path.Combine(folder, "voice.db")); break; }
+                catch (IOException e) when (retry < 10 && (e.HResult & 0xffff) is 32 or 33)
+                { Thread.Sleep(100); }
+            }
             if (!Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
         }
     }

@@ -30,9 +30,9 @@ setlocal
 set "APPDATA=%DOTNET_CLI_HOME%"
 echo Restoring from the local package folder...
 "%SDK%" restore "%TARGET%" --configfile "%~dp0NuGet.Config" -p:NuGetAudit=false -m:1 -nr:false -v:q
-if errorlevel 1 exit /b 1
+if not "%errorlevel%"=="0" exit /b 1
 "%SDK%" build "%TARGET%" --no-restore -c Release -m:1 -nr:false -v:q
-if errorlevel 1 exit /b 1
+if not "%errorlevel%"=="0" exit /b 1
 endlocal
 if /i "%~1"=="build" exit /b 0
 if /i "%~1"=="test" goto test
@@ -43,10 +43,10 @@ exit /b %errorlevel%
 :test
 echo Checking offline speech with public sample audio. The microphone stays off.
 "%SDK%" "%TEST%" "%LOCAL%\jfk.wav" "%MODEL%"
-if errorlevel 1 exit /b 1
+if not "%errorlevel%"=="0" exit /b 1
 :smoke
 start "" /wait "%APP%" --smoke-test
-if errorlevel 1 exit /b 1
+if not "%errorlevel%"=="0" exit /b 1
 echo Lilt startup check passed.
 exit /b 0
 :missing

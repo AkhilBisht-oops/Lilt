@@ -37,7 +37,7 @@ static partial class Program
     sealed class PublicBoardFixture : HttpMessageHandler
     {
         public readonly System.Collections.Concurrent.ConcurrentQueue<string> Requests = new();
-        public bool Closed, NoNetwork, FakeId, Redirect, OnlyEmployer;
+        public bool Closed, NoNetwork, FakeId, Redirect, OnlyEmployer, Heading;
         public TaskCompletionSource<bool>? Waiting;
         const string Description = "<p>Build forecasting models and test dashboards to improve air quality monitoring. " +
             "The intern will clean data, support research and help teams interpret measurements.</p>" +
@@ -60,7 +60,9 @@ static partial class Program
             {
                 title, companyName = "Example Labs", employmentType = "Intern", locationRestrictions = new[] { place },
                 pubDate = now.AddDays(-age).ToUnixTimeSeconds(), expiryDate = now.AddDays(expiry).ToUnixTimeSeconds(),
-                guid = url, description = Description, applicationLink = "https://example.org/do-not-follow"
+                guid = url, description = Heading
+                    ? "Role Summary We are looking for an intern to support the analytics team. Key tasks include cleaning programme data, building dashboards, and testing reports."
+                    : Description, applicationLink = "https://example.org/do-not-follow"
             };
             object employer = new
             {
@@ -178,6 +180,10 @@ static partial class Program
         await Ask("Search for AI internships in India then compose an application");
         Check(host.Current.Conversation.Contains("forecasting") && !host.Current.Conversation.Contains("example.org") &&
             fx.Drafts.Count == 2 && host.Current.CanDeliverReply, "invalid local generation falls back to posting evidence in chat");
+        net.Heading = true;
+        await Ask("Find AI internships in India then draft a cover letter");
+        Check(host.Current.Conversation.Contains("cleaning programme data and building dashboards") &&
+            !host.Current.Conversation.Contains("Role Summary"), "extract specific activities without headings or model instructions");
         await Ask("Find AI internships in India and submit an application");
         Check(fx.Drafts.Count == 2 && fx.Done.Count == 0 && host.Current.TaskInfo.Contains("Nothing ran"), "no submission");
         cloud.Return("reply", "OK");
