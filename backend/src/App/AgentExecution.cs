@@ -190,6 +190,14 @@ public sealed partial class Host
             string value = call.Value;
             switch (call.Tool)
             {
+                case "open_installed":
+                    review = true;
+                    steps.Add(new(WindowsAppCatalog.Step, value));
+                    break;
+                case "remind":
+                    review = true;
+                    steps.Add(new(Remind, value));
+                    break;
                 case "open":
                     if (openedByTools.Contains(value) || hasBrowser && value == goal.Browser) break;
                     if (Apps.Contains(value) && calls.Any(c => (c.Tool is "maximize" or "minimize" or "restore") &&

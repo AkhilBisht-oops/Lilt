@@ -9,7 +9,7 @@ public sealed partial class Host
 {
     // Only the user's own clauses choose operations. A result can be consumed
     // as text but is never fed back to the parser or used as an app argument.
-    sealed record ChainOutput(string Value, string Prompt, string Kind, string[] Labels, bool ObserveAtDraft = false, bool Cloud = false);
+    sealed record ChainOutput(string Value, string Prompt, string Kind, string[] Labels, bool ObserveAtDraft = false, bool Cloud = false, string Receipt = "");
     sealed record Remaining(StepDraft[] Steps, ChainOutput Output, DateTimeOffset Expires);
     Remaining? unfinished;
     sealed record Part(string Text, TaskKind Kind, StepDraft[]? Commands = null, ServiceIntent? Service = null);
@@ -343,6 +343,7 @@ public sealed partial class Host
         string Outcome(StepDraft step) => step.Name switch
         {
             Calculate => "Verified in Calculator · " + Calculation.Parse(step.Parameter).Display,
+            WindowsAppCatalog.Step => "Requested launch · " + step.Parameter,
             Draft => "Entered in a new Notepad draft",
             CommandParser.Copy => "Copied the reviewed text",
             CommandParser.Note => "Saved a new note",
@@ -353,7 +354,8 @@ public sealed partial class Host
             _ when step.Name.StartsWith("Open ", StringComparison.Ordinal) => "Requested launch · " + step.Name[5..],
             _ => "Completed · " + step.Name
         };
-        return string.Join("\n", plan.Steps.Select((op, i) => $"{i + 1}. " + (i < completed || finishedLater?.Contains(i) == true
+        string prior = plan.Chain?.Receipt ?? "";
+        return (prior.Length == 0 ? "" : prior + "\n") + string.Join("\n", plan.Steps.Select((op, i) => $"{i + 1}. " + (i < completed || finishedLater?.Contains(i) == true
             ? Outcome(op.Step) : (i == completed ? "Unconfirmed · " : "Skipped · ") + op.Step.Name)));
     }
 

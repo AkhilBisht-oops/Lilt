@@ -184,6 +184,8 @@ public sealed partial class Host
         if (!keepReply) { ClearConversation(); unfinished = null; }
         if (executing != null) { executing.Cancel(); return; }
         pendingPlan = null;
+        pendingResearch = null;
+        researchSpans = [];
         planVisible = false;
         planText = "";
         drafting?.Cancel();
@@ -302,8 +304,15 @@ public sealed partial class Host
                     string value = input.Source.Length == 0 ? previous : input.Source;
                     return await DeliverReplyAsync(input, value, true, token);
                 }
+                // A request to author a draft in Notepad is different from a
+                // literal insertion. Preserve quoted and explicit typing requests.
+                bool pad = CommandParser.TryNotepadText(instruction, out var body);
+                bool author = pad && !AgentPlan.Mentions(words, "type|verbatim|exactly|word for word|टाइप") &&
+                    Regex.IsMatch(body, @"^(?:(?:me|us) )?(?:a|an|the|one|ek|एक) .+", RegexOptions.IgnoreCase) &&
+                    (AgentPlan.TextIntent(body) || AgentPlan.Mentions(body,
+                        "about|on|for|regarding|story|poem|summary|paragraph|essay|script|brief|report|proposal|कविता|कहानी"));
                 bool local = CommandParser.IsRoutineRequest(words) || Note.IsMatch(words) ||
-                    DataBoundary.IsMatch(words) || CommandParser.TryNotepadText(instruction, out _) ||
+                    (!author && (DataBoundary.IsMatch(words) || pad)) ||
                     EditorProject.Matches(words, false);
                 if (!local)
                 {
@@ -318,6 +327,9 @@ public sealed partial class Host
             if (destination is { } current && !question &&
                 BrowserSearch.Continue(CommandParser.Key(CommandParser.Normalize(instruction)), current.Target, current.Clarifying) is StepDraft next)
                 return await PreparePlanAsync(input, CommandParser.ValidateAll([next], transient: true), token, runNow: true);
+            if (!Cloud.Connected && AppCatalog != null && direct && !question && input.Source.Length == 0 &&
+                RegisteredLaunches(instruction) is { } launches)
+                return await PreparePlanAsync(input, launches, token, chain: new("", input.Instruction, "", ["Windows apps"]));
             if (direct && !question && UseAgent(instruction))
             {
                 if (await TryAgentAsync(input, instruction, previous, token) is string agentResult)

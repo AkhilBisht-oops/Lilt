@@ -39,6 +39,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
         calculator = calculatorService ?? new WindowsCalculator(windows);
         writer = assistant ?? new LocalWriter(models.ProfileRoot);
         actions = assistantActions ?? new WindowsAssistantActions(models.ProfileRoot);
+        AppCatalog = actions is WindowsAssistantActions ? new WindowsAppCatalog() : null;
         notesRuntime = new NotesRuntime(models.ProfileRoot);
         Notes = new(notesRuntime, store as INoteStore, insertion);
         agent = agentBrain ?? new AgentBrain(notesRuntime);
@@ -105,7 +106,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
             Request.AddEntry,Request.RemoveEntry,Request.ClearHistory,Request.RemoveHistory,Request.Copy,Request.ClearLocal,
             Request.ImportEntries,Request.ExportEntries,Request.ExportHistory,Request.PermissionSettings,
             Request.SendPrompt, Request.CancelTask, Request.RecallTurn, Request.Authorise, Request.SaveAssistantStyle,
-            Request.ConnectOnline, Request.DisconnectOnline,
+            Request.ConnectOnline, Request.DisconnectOnline, Request.VisitCitation,
             Request.SubmitSpeech, Request.AskAssistant, Request.ToggleWeb, Request.SaveReply, Request.DraftReply,
             Request.SaveRoutine, Request.TestRoutine, Request.RemoveRoutine, Request.Undo, Request.ClearActivity, Request.DismissReminder};
         if (WindowsSpeech.Compiled) enabled.UnionWith([Request.Start, Request.Stop, Request.TestInput, Request.ImportModel, Request.Download]);
@@ -124,7 +125,9 @@ public sealed partial class Host : IPresentationHost, IDisposable
             OnlineConnected = Cloud.Connected,
             OfflineOnly = offlineOnly,
             CanDeliverReply = CanDeliverReply,
-            PendingApprovalId = pendingPlan?.Id ?? proposal?.Id,
+            PendingApprovalId = pendingResearch?.Id ?? pendingPlan?.Id ?? proposal?.Id,
+            Findings = researchSpans,
+            IsResearchQuery = pendingResearch != null,
             Routines = profile.Routines.Select(r => r.Trigger).ToArray(),
             Steps = CommandParser.Steps.Where(DesktopApps.Available).ToArray(),
             RoutineLog = string.Join("\n", activityLog.Reverse()),
@@ -141,7 +144,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
             Chat = chat.AsEnumerable().Reverse().ToArray(),
             TaskInfo = taskDetail,
             TaskPercent = executing != null ? progress : drafting == null ? null : 0,
-            ApprovalLabel = pendingPlan?.Application != null ? "Fill reviewed fields" :
+            ApprovalLabel = pendingResearch != null ? "Research and continue" : pendingPlan?.Application != null ? "Fill reviewed fields" :
                 pendingPlan?.Steps.Any(s => s.Step.Name is ServiceOrder.Mail or ServiceOrder.Chat) == true ? "Open draft" :
                 pendingPlan != null ? "Run plan" : proposal?.Effect switch
             {
@@ -439,7 +442,17 @@ public sealed partial class Host : IPresentationHost, IDisposable
                     !dictation.UneditedAssistantSpeech || spoken.Instruction != Activity.Text.Trim())
                     return "Check what I heard and edit the request before sending it.";
                 return await SubmitAsync(spoken, token, direct: true);
+            case Request.VisitCitation:
+                if (p is not string url || offlineOnly || !Cloud.Connected || !OnlineModel.PublicLink(url) ||
+                    !researchSpans.Any(s => s.Url == url)) return "This citation is no longer available.";
+                if (actions is WindowsAssistantActions)
+                {
+                    using var browser = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+                    return "Requested source in your default browser.";
+                }
+                return "Source preview only.";
             case Request.Authorise:
+                if (pendingResearch != null) return await ContinueResearchAsync((AssistantApproval)p!, token);
                 return pendingPlan != null ? await RunPlanAsync((AssistantApproval)p!, token) : Approve((AssistantApproval)p!, token);
             case Request.TestRoutine or Request.SaveRoutine or Request.RemoveRoutine or Request.DismissReminder or Request.ClearActivity:
                 return ManageRoutine(action.Kind, p);

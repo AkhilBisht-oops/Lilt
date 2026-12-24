@@ -38,6 +38,24 @@ static partial class Program
                     content = new[] { new { type = "output_text", text = content } } } }
             })));
         }
+        public void Findings(string topic, string url = "https://example.org/report")
+        {
+            var marker = "[source]";
+            Replies.Enqueue((HttpStatusCode.OK, JsonSerializer.Serialize(new
+            {
+                status = "completed",
+                output = new object[]
+                {
+                    new { type = "web_search_call", status = "completed" },
+                    new { type = "message", role = "assistant", content = new[] { new
+                    {
+                        type = "output_text", text = topic + marker,
+                        annotations = new[] { new { type = "url_citation", url, start_index = topic.Length, end_index = topic.Length + marker.Length } }
+                    } } }
+                }
+            })));
+        }
+
         public void Plan(params (string tool, string value)[] steps) => Return("plan", "", steps);
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -49,7 +67,10 @@ static partial class Program
                 request.Headers.Authorization?.Scheme == "Bearer" && request.Headers.Authorization.Parameter == TestSecret &&
                 !raw.Contains(TestSecret) && obj.GetProperty("store").GetBoolean() == false &&
                 obj.GetProperty("model").GetString() == "gpt-5.4-mini" &&
-                obj.GetProperty("text").GetProperty("format").GetProperty("strict").GetBoolean();
+                (obj.TryGetProperty("tools", out var tools)
+                    ? tools.GetArrayLength() == 1 && tools[0].GetProperty("type").GetString() == "web_search" &&
+                        obj.GetProperty("tool_choice").GetString() == "required" && obj.GetProperty("max_tool_calls").GetInt32() == 2
+                    : obj.GetProperty("text").GetProperty("format").GetProperty("strict").GetBoolean());
             if (Started != null) { Started.TrySetResult(true); await Task.Delay(Timeout.Infinite, ct); }
             if (!Replies.TryDequeue(out var reply)) throw new InvalidOperationException("Unexpected request.");
             return new(reply.Status) { Content = new StringContent(reply.Content, Encoding.UTF8, "application/json") };
@@ -206,6 +227,7 @@ static partial class Program
             "disconnect returns to offline assistant");
         Check(transport.ValidRequests && transport.Inputs.All(v => !v.Contains("PRIVATE-")) && input.Inserted == 0 &&
             net.Blocked == 0 && db.RecentNotes().Count == 1 && transport.Replies.Count == 0, "no history, saved note, key or dictation leakage");
+        await AgentLoopChecks(folder, models);
         Console.WriteLine($"{checks - start} simulated online assistant checks passed.");
     }
 }

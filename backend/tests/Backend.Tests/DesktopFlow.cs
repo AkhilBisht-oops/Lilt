@@ -53,8 +53,12 @@ static partial class Program
             vm.Navigate("Setup");
             var window = new DesktopWindow(vm) { Opacity = 0, ShowActivated = false, ShowInTaskbar = false };
             Exception? error = null;
+            bool started = false;
             window.ContentRendered += async (_, _) =>
             {
+                // WPF can raise this again after swapping the tested view.
+                if (started) return;
+                started = true;
                 try
                 {
                     await host.InitializeAsync(default);
@@ -403,7 +407,26 @@ static partial class Program
                     await third.OnShortcutAsync(release: true);
                     Check(api.Inputs.Count == 3 && offlineVoice.Inserted == 1 && local.Data.OnlineConnected,
                         "ordinary dictation still inserts privately while Assistant is connected");
+                    local.ContextText = "";
+                    await local.RunAsync("ToggleWeb");
+                    Check(local.AgentMode.Contains("OpenAI connected") && local.AgentMode.Contains("Web actions on"),
+                        "connection and independent web status");
+                    var screen = new AssistantView { DataContext = local };
+                    window.Content = screen;
+                    local.Prompt = "Research public transport in Delhi and summarize the results";
+                    api.Return("observe","",("research_web","Delhi public transport"));
+                    await local.RunAsync("Ask");
+                    Check(local.CanApprove && local.Data.IsResearchQuery, "query visible before paid search");
+                    api.Findings("Metro service is available. ");
+                    api.Return("reply", "Delhi has metro service.");
+                    await local.RunAsync("Authorise");
+                    await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    var sourceText = (System.Windows.Controls.TextBlock)screen.FindName("EvidenceText");
+                    Check(sourceText.Inlines.OfType<System.Windows.Documents.Hyperlink>().Count() == 1 &&
+                        local.Data.Conversation.Contains("metro service"), "accessible inline source for a researched answer");
                     await local.RunAsync("DisconnectOnline");
+                    await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    Check(!sourceText.Inlines.Any() && local.AgentMode.Contains("disconnected"), "cleared citations and visible local status");
                     Check(!local.Data.OnlineConnected && local.Data.OfflineOnly && api.ValidRequests, "WPF disconnects");
                 }
                 catch (Exception ex) { error = ex; }

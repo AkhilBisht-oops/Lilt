@@ -18,7 +18,7 @@ public record Product(string Name, string Platform)
 }
 public enum Phase { Idle, Initialising, Listening, SpeechDetected, Processing, Inserting, Completed, Cancelled, Error, MicrophoneUnavailable, ModelUnavailable, AwaitingConfirmation }
 public enum CaptureTarget { External, SetupSample, AssistantPrompt, Note }
-public enum Request { Start, Stop, Cancel, Review, Confirm, Pause, TestInput, Apply, Download, ImportModel, AddEntry, RemoveEntry, ClearHistory, RemoveHistory, ImportEntries, ExportEntries, ExportHistory, ClearLocal, Copy, Finish, OpenGuide, Update, SignIn, Register, Subscription, SignOut, Activate, Devices, SendPrompt, Authorise, CancelTask, SaveRoutine, TestRoutine, Undo, PermissionSettings, SaveAssistantStyle, RemoveRoutine, ClearActivity, DismissReminder, SubmitSpeech, AskAssistant, RecallTurn, Notes, ToggleWeb, SaveReply, DraftReply, ConnectOnline, DisconnectOnline }
+public enum Request { Start, Stop, Cancel, Review, Confirm, Pause, TestInput, Apply, Download, ImportModel, AddEntry, RemoveEntry, ClearHistory, RemoveHistory, ImportEntries, ExportEntries, ExportHistory, ClearLocal, Copy, Finish, OpenGuide, Update, SignIn, Register, Subscription, SignOut, Activate, Devices, SendPrompt, Authorise, CancelTask, SaveRoutine, TestRoutine, Undo, PermissionSettings, SaveAssistantStyle, RemoveRoutine, ClearActivity, DismissReminder, SubmitSpeech, AskAssistant, RecallTurn, Notes, ToggleWeb, SaveReply, DraftReply, ConnectOnline, DisconnectOnline, VisitCitation }
 public record ActionRequest(Request Kind, object? Payload = null);
 public sealed record AssistantInput(string Instruction, string Source, string Style)
 {
@@ -34,6 +34,7 @@ public sealed record ChatTurn(int Number, string Question, string Reply, string 
     public string Label => $"#{Number}  ·  {Kind}";
     public string RecallKey => "RecallTurn:" + Number;
 }
+public sealed record ResearchSpan(string Text, string? Url = null);
 public sealed record AssistantApproval(string Id, AssistantInput Input);
 public record Entry(string Id, string Type, string Phrase, string Result, string Language, bool Enabled);
 public record ModelItem(string Name, string Size, string Status, bool Compatible, bool Installed);
@@ -98,6 +99,8 @@ public record Snapshot(Preferences Options, string User, string Version, string 
     public bool AgentAvailable { get; init; }
     public bool OfflineOnly { get; init; }
     public bool OnlineConnected { get; init; }
+    public IReadOnlyList<ResearchSpan> Findings { get; init; } = [];
+    public bool IsResearchQuery { get; init; }
     public bool CanDeliverReply { get; init; }
     public string AssistantStyle { get; init; } = "";
     public string ApprovalLabel { get; init; } = "Approve action";

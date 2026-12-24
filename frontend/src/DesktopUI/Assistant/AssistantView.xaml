@@ -4,6 +4,9 @@
   </UserControl.Resources>
   <StackPanel MaxWidth="640" Margin="0,12,0,0">
     <TextBlock Text="{Binding AssistantTitle}" Style="{StaticResource Heading}" HorizontalAlignment="Center" FontSize="28" AutomationProperties.LiveSetting="Polite" Margin="0,8,0,20"/>
+    <TextBlock Text="{Binding AgentMode}" Foreground="{DynamicResource Muted}" FontSize="13"
+               HorizontalAlignment="Center" Margin="0,-12,0,14" AutomationProperties.LiveSetting="Polite"
+               Visibility="{Binding CanConfigureOnline,Converter={StaticResource Bool}}"/>
     <Button x:Name="TalkButton" Command="{Binding Run}" CommandParameter="Talk" Focusable="True" Width="104" Height="104" HorizontalAlignment="Center" Margin="0" AutomationProperties.Name="{Binding MicName}" ToolTip="{Binding MicName}">
       <Button.Template>
         <ControlTemplate TargetType="Button">
@@ -60,6 +63,13 @@
         </TextBlock>
         <ProgressBar Visibility="{Binding Generating,Converter={StaticResource Bool}}" IsIndeterminate="{Binding WritingOnly}" Value="{Binding Data.TaskPercent,Mode=OneWay,TargetNullValue=0}" Height="4" Foreground="{DynamicResource Emphasis}" Margin="0,8" AutomationProperties.Name="Task progress"/>
         <TextBox Text="{Binding Data.Conversation,Mode=OneWay}" Visibility="{Binding HasAnswer,Converter={StaticResource Bool}}" AutomationProperties.LiveSetting="Polite" AutomationProperties.Name="Response" TextWrapping="Wrap" IsReadOnly="True" FontSize="16" MaxHeight="285" VerticalScrollBarVisibility="Auto" BorderThickness="0" Padding="0,6" Margin="0"/>
+        <ScrollViewer x:Name="Sources" Visibility="Collapsed" MaxHeight="172" VerticalScrollBarVisibility="Auto" Margin="0,6">
+          <StackPanel>
+            <TextBlock Text="Web findings" Style="{StaticResource Label}"/>
+            <TextBlock x:Name="EvidenceText" TextWrapping="Wrap" Tag="{Binding Data.Findings,NotifyOnTargetUpdated=True}"
+                       TargetUpdated="RenderFindings" Margin="0,3,10,5"/>
+          </StackPanel>
+        </ScrollViewer>
         <StackPanel Visibility="{Binding HasPlanText,Converter={StaticResource Bool}}" Margin="0,6">
           <TextBlock Text="Text for this plan" Style="{StaticResource Label}"/>
           <TextBox Text="{Binding Data.PlanText,Mode=OneWay}" IsReadOnly="True" AutomationProperties.Name="Text for this plan" TextWrapping="Wrap" MaxHeight="140" VerticalScrollBarVisibility="Auto"/>
@@ -82,7 +92,7 @@
           <StackPanel Visibility="{Binding Data.OnlineConnected,Converter={StaticResource If},ConverterParameter=False}">
             <TextBlock Text="OpenAI · GPT-5.4 mini" FontWeight="SemiBold"/>
             <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,10" TextWrapping="Wrap"
-                       Text="Connect for this session with your personal API key. The test and requests use paid API credits. OpenAI receives Assistant prompts or transcripts, writing style, recent online turns, approved source text and requested calculations or supported window counts. Audio and regular dictation stay local."/>
+                       Text="Connect for this session with your personal API key. The test and requests use paid API credits. OpenAI receives Assistant prompts or transcripts, writing style, recent online turns, approved sources, task outcomes, calculations and requested window counts. Audio and regular dictation stay local."/>
             <DockPanel>
               <Button DockPanel.Dock="Right" Content="Test and connect" Click="ConnectOnline"
                       Margin="10,0,0,0" Style="{StaticResource Primary}" Padding="12,6"/>
@@ -95,7 +105,7 @@
           <DockPanel Visibility="{Binding Data.OnlineConnected,Converter={StaticResource Bool}}">
             <Button DockPanel.Dock="Right" Content="Disconnect" Command="{Binding Run}" CommandParameter="DisconnectOnline" Padding="10,5"/>
             <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" VerticalAlignment="Center"
-                       Text="GPT-5.4 mini · Session only. Windows checks each step before execution."/>
+                       Text="GPT-5.4 mini · Session only. Lilt checks each step. Web research needs approval and can cost extra."/>
           </DockPanel>
         </StackPanel>
       </Border>

@@ -79,12 +79,14 @@ public sealed partial class Host
     // The only interpolated values are canonical names from the fixed catalog.
     sealed class PlanCorrection(string message) : ArgumentException(message);
 
-    static void ValidateOnlineSteps(AgentStep[] calls, string[] named, AgentGoal goal)
+    static void ValidateOnlineSteps(AgentStep[] calls, string[] named, AgentGoal goal, bool researched)
     {
         if (calls.Any(c => c.Tool == "inspect_apps") && !WantsCounts(goal.Goal))
             throw new PlanCorrection("Only inspect supported windows when the user requests their status.");
-        if (calls.Any(c => c.Tool.StartsWith("search_", StringComparison.Ordinal)) && CannotRead.IsMatch(goal.Goal))
-            throw new PlanCorrection("Search can open results only. Ask for pasted page text to analyze it.");
+        if (calls.Any(c => c.Tool == "research_web"))
+            throw new PlanCorrection("Use research_web only as a separate observation before a plan.");
+        if (!researched && calls.Any(c => c.Tool.StartsWith("search_", StringComparison.Ordinal)) && CannotRead.IsMatch(goal.Goal))
+            throw new PlanCorrection("Use research_web first for public research. A browser launch cannot read a page.");
         if (calls.Any(c => c.Tool == "copy") && !Regex.IsMatch(goal.Goal, @"\b(?:copy|clipboard|कॉपी)\b", RegexOptions.IgnoreCase))
             throw new PlanCorrection("The clipboard was not requested.");
         if (calls.Any(c => c.Tool == "notepad") && calls.Any(c => c.Tool is "maximize" or "minimize" or "restore" && c.Value == "Notepad"))
@@ -114,7 +116,7 @@ public sealed partial class Host
             throw new PlanCorrection("Prepare the text with compose and include whatsapp_draft.");
         if (goal.Browser.Length != 0 && !calls.Any(c => AgentDestination(c) == goal.Browser || Online(c.Tool)))
             throw new PlanCorrection("Include the requested browser or its search or service action.");
-        if (Wants("search|look up|dhundo|khojo|सर्च|खोजो") &&
+        if (!researched && Wants("search|look up|dhundo|khojo|सर्च|खोजो") &&
             !calls.Any(c => c.Tool.StartsWith("search_", StringComparison.Ordinal) || c.Tool == "play_youtube") &&
             (goal.Browser.Length != 0 || named.Any(IsOnlineApp)))
             throw new PlanCorrection("Use the appropriate search tool to open the requested results.");
@@ -132,18 +134,71 @@ public sealed partial class Host
             throw new PlanCorrection("Include all requested operands.");
     }
 
-    // API replies propose data only. Observe is bounded and read-only. The
-    // executor is entered once, outside the model/validation retry loop.
-    async Task<string> OnlineTaskAsync(AssistantInput input, string instruction, bool question, CancellationToken token)
+    static bool RequestsAction(string goal, string[] named) =>
+        Regex.IsMatch(Key(Normalize(goal)), @"^(?:open|launch|bring up|go to|play|pause|resume|खोलो)\b",
+            RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(100)) ||
+        named.Length > 0 && AgentPlan.Mentions(goal, "kholo|open|launch|bring up|maximize|minimize|खोलो|खोल दो") ||
+        named.Contains("Notepad") && AgentPlan.Mentions(goal, "in|into|to|mein|में") && AgentPlan.TextIntent(goal);
+
+    sealed record VerifiedStep(string App, string Receipt, string Result);
+
+    // Only the same low-risk, explicitly requested operations that can run
+    // directly qualify for an intermediate action. No browser, content or
+    // inferred app. A Windows failure is terminal, never a validation retry.
+    async Task<VerifiedStep> ActAndCheckAsync(AgentStep step, string goal, string[] named, CancellationToken ct)
+    {
+        string target = AgentDestination(step);
+        if (!Apps.Contains(target) || !named.Contains(target) || !RequestsAction(goal, named) &&
+            !(step.Tool == "calculate" && AgentPlan.MathIntent(goal)))
+            throw new PlanCorrection("Use a complete plan. An intermediate action requires an explicitly named local app.");
+        if (step.Tool == "calculate")
+        {
+            if (!goal.Any(char.IsDigit)) throw new PlanCorrection("Use a reviewed plan for spoken numbers.");
+        }
+        else if (step.Tool != "open" || !AgentPlan.Mentions(goal, "open|launch|bring up|kholo|खोलो|खोल दो") ||
+            target == "Notepad" && AgentPlan.TextIntent(goal))
+            throw new PlanCorrection("Use a complete plan instead of an intermediate app launch.");
+        taskDetail = "Checking " + target + " before the next step…";
+        Refresh();
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            if (step.Tool == "calculate")
+            {
+                var math = Calculation.Parse(step.Value);
+                await calculator.ShowAsync(math, ct);
+                return new(target, "Verified in Calculator · " + math.Display, math.Display);
+            }
+            await StartAppAsync(new(new("Open " + target, ""), Guid.NewGuid().ToString("N"), null), ct);
+            if (windows.Find(target).Length == 0) throw new IOException();
+            return new(target, "Verified visible · " + target, "");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch { throw new UnconfirmedStep(target); }
+    }
+
+    sealed class UnconfirmedStep(string name) : Exception(name);
+
+    // The observation loop has a finite turn budget and a single action slot.
+    // A validation retry cannot re-enter that slot or replay the final plan.
+    async Task<string> OnlineTaskAsync(AssistantInput input, string instruction, bool question, CancellationToken token, ResearchRequest? continuation = null)
     {
         var named = DesktopApps.Mentioned(instruction);
         var goal = new AgentGoal(instruction, OnlineApps(offlineOnly), input.Source.Length != 0,
             named.FirstOrDefault(AgentPlan.IsBrowser) ?? "", Offline: offlineOnly, Cloud: true);
-        var tools = AgentPlan.AllowedTools(goal);
+        var tools = AgentPlan.AllowedTools(goal).Where(t => t != "research_web" || continuation == null).ToArray();
         bool textOnly = question || Negated.IsMatch(instruction) || AgentPlan.Unsupported(instruction);
-        var evidence = new List<string>();
+        bool expectAction = !textOnly && RequestsAction(instruction, named);
+        var evidence = continuation?.Evidence.ToList() ?? [];
+        int limit = continuation?.TurnsLeft ?? 5;
         var correction = "";
         bool corrected = false;
+        VerifiedStep? ran = null;
+        string Failure(string message)
+        {
+            if (ran == null) return AssistantError(message + " No app actions ran.");
+            return AssistantError(ran.Receipt + "\n" + message + " I stopped before the remaining actions.");
+        }
         using var op = CancellationTokenSource.CreateLinkedTokenSource(token);
         op.CancelAfter(TimeSpan.FromSeconds(110));
         drafting = busy = op;
@@ -153,21 +208,53 @@ public sealed partial class Host
         {
             engine?.ReleaseModel();
             writer.Release();
-            for (int attempt = 0; attempt < 3; attempt++)
+            if (continuation != null)
+            {
+                taskDetail = "Researching the approved topic…";
+                Refresh();
+                var result = await Cloud.ResearchAsync(continuation.Topic, op.Token);
+                op.Token.ThrowIfCancellationRequested();
+                researchSpans = result.Spans;
+                evidence.Add(result.Evidence);
+            }
+            for (int attempt = 0; attempt < limit; attempt++)
             {
                 taskDetail = correction.Length > 0 ? "Checking a revised plan…" :
-                    evidence.Count == 0 ? "Planning with OpenAI…" : "Using the verified local result…";
+                    evidence.Count == 0 ? "Planning with OpenAI…" : "Planning from the findings…";
                 Refresh();
+                if (ran != null) { taskDetail = ran.Receipt + "\n" + taskDetail; Refresh(); }
                 var request = new OnlineInput(input.Instruction, input.Source, input.Style, onlineHistory.ToArray(),
                     evidence.ToArray(), correction, textOnly, !offlineOnly, DateTimeOffset.Now.ToString("yyyy-MM-dd"));
                 var choice = await Cloud.DecideAsync(request, goal.Apps, tools, op.Token);
                 op.Token.ThrowIfCancellationRequested();
-                if (choice.Mode is "reply" or "clarify") { responseData = choice; break; }
                 try
                 {
+                    if (choice.Mode == "reply" && expectAction && (ran == null || named.Any(n => n != ran.App)))
+                        throw new PlanCorrection("The user requested app actions. Return a plan or clarify what is missing. A reply executes nothing.");
+                    if (choice.Mode is "reply" or "clarify") { responseData = choice; break; }
                     var calls = AgentPlan.Read("{\"steps\":" + choice.Steps + "}", goal);
+                    if (choice.Mode == "act")
+                    {
+                        if (ran != null || textOnly || input.Source.Length > 0 || continuation != null ||
+                            attempt + 1 == limit || named.Any(IsOnlineApp))
+                            throw new PlanCorrection("Plan the remaining steps only. No more intermediate actions are available.");
+                        ran = await ActAndCheckAsync(calls.Single(), instruction, named, op.Token);
+                        RememberOnline(input.Instruction, ran.Result, ran.Receipt);
+                        Log(ran.Receipt);
+                        evidence.Add("ALREADY EXECUTED. Do not repeat. " + ran.Receipt);
+                        corrected = false;
+                        correction = "";
+                        tools = tools.Where(t => t != "research_web").ToArray();
+                        continue;
+                    }
                     if (choice.Mode == "observe")
                     {
+                        if (calls[0].Tool == "research_web")
+                        {
+                            if (ran != null || continuation != null || offlineOnly || AgentPlan.Unsupported(instruction) || Negated.IsMatch(instruction))
+                                throw new PlanCorrection("Do not request additional web access.");
+                            return ReviewResearch(input, instruction, question, calls[0].Value, evidence.ToArray(), limit - attempt - 2);
+                        }
                         string result = calls[0].Tool switch
                         {
                             "calculate" => Calculation.Parse(calls[0].Value).Display,
@@ -180,17 +267,25 @@ public sealed partial class Host
                         continue;
                     }
                     if (textOnly) throw new ArgumentException("Reply in text only. Do not execute actions.");
-                    ValidateOnlineSteps(calls, named, goal);
-                    work = await BindAgentAsync(input, calls, goal, named, "", op.Token);
+                    if (ran != null && (calls.Length >= Limit || calls.Any(c => AgentDestination(c) == ran.App &&
+                        c.Tool is "calculate" or "open" or "notepad")))
+                        throw new PlanCorrection("Omit completed actions. Include at most seven remaining steps.");
+                    var outstanding = named.Where(n => n != ran?.App).ToArray();
+                    ValidateOnlineSteps(calls, outstanding, goal, continuation != null);
+                    var candidate = await BindAgentAsync(input, calls, goal, named, ran?.Result ?? "", op.Token);
+                    if (candidate.Steps.Length == 0 && expectAction)
+                        throw new PlanCorrection("Include the requested app actions after preparing the output.");
+                    work = ran == null ? candidate : candidate with { Output = candidate.Output with { Receipt = ran.Receipt } };
                     if (work.Steps.Length != 0 && work.AutoRun &&
-                        (input.Source.Length != 0 || named.Length == 0))
+                        (input.Source.Length != 0 || named.Length == 0 || continuation != null))
                         work = work with { AutoRun = false };
                     break;
                 }
                 catch (Exception e) when (e is ArgumentException or JsonException or InvalidDataException or OverflowException or FormatException)
                 {
-                    if (corrected || attempt == 2)
-                        return AssistantError("I couldn’t validate the full plan. No actions ran. Try naming the apps and the result you want.");
+                    if (corrected || attempt + 1 == limit)
+                        return Failure(e is PlanCorrection reason ? reason.Message :
+                            "I couldn’t validate the proposed tools. Try naming the apps and the result you want.");
                     // Suppress runtime errors, file paths and other local details.
                     correction = "The proposed plan failed local validation. " +
                         (e is PlanCorrection issue ? issue.Message :
@@ -202,10 +297,11 @@ public sealed partial class Host
         }
         catch (OperationCanceledException) when (op.IsCancellationRequested)
         {
-            return token.IsCancellationRequested ? "Cancelled." : "Stopped. No actions ran.";
+            return ran == null ? "Stopped. Check any open apps." : ran.Receipt + " · Remaining steps cancelled.";
         }
-        catch (OnlineFailure error) { return AssistantError(error.Message + " No actions ran."); }
-        catch { return AssistantError("Online planning stopped. No actions ran."); }
+        catch (UnconfirmedStep e) { return AssistantError("I couldn’t verify " + e.Message + ". Check its window before retrying. No later steps ran."); }
+        catch (OnlineFailure error) { return Failure(error.Message); }
+        catch { return Failure("Online planning stopped."); }
         finally
         {
             drafting = busy = null;
@@ -213,16 +309,17 @@ public sealed partial class Host
             if (!disposed) Refresh();
         }
         if (disposed || op.IsCancellationRequested || !Cloud.Connected) return "";
+        string status = ran?.Receipt ?? "Online reply · No app actions ran.";
         if (responseData != null)
         {
             RememberOnline(input.Instruction, responseData.Text);
-            return Answer(input.Instruction, responseData.Text, status: "Online reply · No app actions ran.");
+            return Answer(input.Instruction, responseData.Text, status: status);
         }
-        if (work == null) return AssistantError("The agent reached its planning limit. Nothing ran.");
+        if (work == null) return Failure("I reached the planning limit.");
         if (work.Steps.Length == 0)
         {
             RememberOnline(input.Instruction, work.Output.Value);
-            return Answer(input.Instruction, work.Output.Value, kind: work.Output.Kind, status: "Online reply · No app actions ran.");
+            return Answer(input.Instruction, work.Output.Value, kind: work.Output.Kind, status: status);
         }
         return await PreparePlanAsync(input, work.Steps, token, runNow: work.AutoRun, chain: work.Output);
     }

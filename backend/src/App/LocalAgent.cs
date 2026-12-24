@@ -39,10 +39,10 @@ internal static class AgentPlan
         {
             // Offer capabilities, not canned phrases. Permissions stay with the host.
             var available = new List<string> { "open", "calculate", "compose", "inspect_apps", "notepad",
-                "use_previous", "maximize", "minimize", "restore", "copy" };
+                "use_previous", "maximize", "minimize", "restore", "copy", "open_installed", "remind" };
             if (request.HasInput) available.Add("use_source");
             if (!request.Offline)
-                available.AddRange(["search_jobs", "search_linkedin", "search_web", "search_github", "search_youtube",
+                available.AddRange(["research_web", "search_jobs", "search_linkedin", "search_web", "search_github", "search_youtube",
                     "play_youtube", "search_spotify", "pause_spotify", "resume_spotify", "gmail_draft",
                     "whatsapp_draft", "open_gmail", "open_whatsapp", "open_spotify"]);
             return available.ToArray();
@@ -112,6 +112,10 @@ internal static class AgentPlan
                 throw new ArgumentException("Use an empty value for this destination.");
             if (name is "answer" or "clarify" && list.GetArrayLength() != 1)
                 throw new ArgumentException("Ask for clarification separately.");
+            if (name == "open_installed" && (!WindowsAppCatalog.ValidName(arg) ||
+                !Mentions(goal.Goal, Regex.Escape(arg)))) throw new ArgumentException("Specify the exact application name.");
+            if (name == "remind" && !Mentions(goal.Goal, "remind|reminder|reminders|yaad|याद|रिमाइंडर"))
+                throw new ArgumentException("A reminder was not requested.");
             if (name == "open")
             {
                 arg = DesktopApps.Resolve(arg) ?? "";

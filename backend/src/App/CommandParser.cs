@@ -179,6 +179,8 @@ internal static class CommandParser
                 _ = ServiceOrder.Read(step);
                 return step;
             }
+            if (transient && step.Name == WindowsAppCatalog.Step && WindowsAppCatalog.ValidName(step.Parameter))
+                return step;
             if (transient && step.Name == Draft)
             {
                 if (string.IsNullOrWhiteSpace(step.Parameter) || step.Parameter.Length > 6000 ||

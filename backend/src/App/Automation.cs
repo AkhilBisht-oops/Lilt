@@ -6,7 +6,7 @@ namespace Voice.App;
 
 public sealed partial class Host
 {
-    sealed record Operation(StepDraft Step, string Id, AppWindow? Bound);
+    sealed record Operation(StepDraft Step, string Id, AppWindow? Bound, AppRegistration? Registered = null);
     sealed record Plan(string Id, AssistantInput Input, Operation[] Steps, string Text, string Preview, ChainOutput? Chain = null, ApplicationReview? Application = null);
     sealed record RestorePoint(string Id, AppWindow Target, string Before, string After);
     readonly IWindowControl windows;
@@ -42,6 +42,7 @@ public sealed partial class Host
     static string Describe(StepDraft step) => step.Name switch
     {
         _ when ServiceOrder.Known(step.Name) => ServiceOrder.Read(step).Preview,
+        WindowsAppCatalog.Step => "Launch the registered Windows app · " + step.Parameter,
         Draft => "Enter in a new, unsaved Notepad draft · " + step.Parameter,
         _ when BrowserSearch.IsAction(step.Name) => step.Name[7..] + " · " + BrowserSearch.Address(step.Name[7..], step.Parameter),
         Calculate => "Open Calculator and enter " + Calculation.Parse(step.Parameter).Display,
@@ -115,10 +116,33 @@ public sealed partial class Host
             return AssistantError("Clear the source before preparing an unrelated command.");
         if (profile.Reminders.Length + steps.Count(s => s.Name == Remind) > 30)
             return AssistantError("Remove an earlier reminder first. The limit is 30.");
+        AppRegistration[] registrations = [];
+        if (steps.Any(s => s.Name == WindowsAppCatalog.Step))
+        {
+            runNow = false;
+            if (AppCatalog == null) return AssistantError("Windows app discovery is unavailable.");
+            using var lookup = CancellationTokenSource.CreateLinkedTokenSource(token);
+            drafting = busy = lookup;
+            taskDetail = "Matching the named apps on this PC…";
+            Refresh();
+            try { registrations = await Task.Run(AppCatalog.Read, lookup.Token); }
+            catch (OperationCanceledException) { return "Lookup cancelled."; }
+            finally { drafting = busy = null; if (!disposed) Refresh(); }
+            if (disposed || lookup.IsCancellationRequested) return "";
+        }
         var planned = new List<Operation>();
         var launching = new HashSet<string>();
         foreach (var step in steps)
         {
+            if (step.Name == WindowsAppCatalog.Step)
+            {
+                var match = UniqueRegistration(registrations, step.Parameter);
+                if (match == null || !AgentPlan.Mentions(input.Instruction, System.Text.RegularExpressions.Regex.Escape(match.Name)) ||
+                    planned.Any(p => p.Registered == match))
+                    return AssistantError("I need one exact, unique app name from Windows Start for “" + step.Parameter + "”. No steps ran.");
+                planned.Add(new(step with { Parameter = match.Name }, Guid.NewGuid().ToString("N"), null, match));
+                continue;
+            }
             string launch = BrowserSearch.IsAction(step.Name) ? "Open " + BrowserSearch.Handler(step.Name[7..]) : step.Name;
             if (ServiceOrder.Known(step.Name))
             {
@@ -201,6 +225,7 @@ public sealed partial class Host
         if (chain != null)
         {
             if (chain.Labels.Length > 0) response = (chain.Cloud ? "Online plan · " : "Prepared locally · ") + string.Join(" → ", chain.Labels) + "\n" + response;
+            if (chain.Receipt.Length > 0) response = chain.Receipt + "\n" + response;
             if (!runNow) taskDetail = "Review the apps, destinations and prepared text before running this plan.";
         }
         if (steps.Any(s => s.Name is ServiceOrder.Mail or ServiceOrder.Chat))
@@ -380,7 +405,8 @@ public sealed partial class Host
                 Refresh();
                 if (!parallel) await Task.Delay(200, ct);
                 ct.ThrowIfCancellationRequested();
-                if (IsControl(current)) await ApplyWindowAsync(op, opened, ct);
+                if (op.Registered != null) await ActivateRegisteredAsync(op.Registered, ct);
+                else if (IsControl(current)) await ApplyWindowAsync(op, opened, ct);
                 else if (current == CommandParser.Wait) await Task.Delay(TimeSpan.FromSeconds(int.Parse(step.Parameter)), ct);
                 else if (current == Remind)
                 {
@@ -411,7 +437,7 @@ public sealed partial class Host
             }
             if (plan.Steps is [{ Step.Name: Calculate } result])
                 Remember(plan.Input.Instruction, Calculation.Parse(result.Step.Parameter).Display, "Calculation");
-            else RememberAction(plan.Steps.Select(s => s.Step.Name));
+            else RememberAction(plan.Steps.Select(s => s.Registered != null ? "Launch " + s.Registered.Name : s.Step.Name));
             var destinations = plan.Steps.Where(s => BrowserSearch.IsAction(s.Step.Name) || s.Step.Name == ServiceOrder.Video)
                 .Select(s => s.Step.Name == ServiceOrder.Video ? "YouTube" + ServiceOrder.Read(s.Step).Via :
                     BrowserSearch.Context(s.Step.Name[7..])).Distinct().ToArray();
@@ -503,7 +529,11 @@ public sealed partial class Host
             {
                 response = "";
                 planVisible = false;
-                taskDetail = PlanStatus(plan, completed, finishedLater) + "\n" + taskDetail;
+                string outcomes = PlanStatus(plan, completed, finishedLater);
+                taskDetail = outcomes + "\n" + taskDetail;
+                if (plan.Chain.Cloud && !ct.IsCancellationRequested)
+                    RememberOnline(plan.Chain.Prompt, plan.Chain.Kind is "Draft" or "Calculation" ? plan.Chain.Value : "",
+                        outcomes.Split('\n'));
                 if (!disposed && !ct.IsCancellationRequested &&
                     plan.Steps[completed].Step.Name is not (CommandParser.Note or CommandParser.Copy or Remind))
                 {

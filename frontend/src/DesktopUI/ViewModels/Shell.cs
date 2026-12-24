@@ -139,7 +139,7 @@ public sealed class Shell : Observable, IDisposable
     public string AssistantHint => RecordingInstruction
         ? "Pause when you’re done. Tap again to cancel."
         : Generating ? Data.OnlineConnected && !Data.RunningPlan ? "Online assistant" : "Working on this PC" : Preview ? "Simulated input"
-        : Data.OnlineConnected ? "OpenAI connected · Only Assistant text goes online. Dictation stays on this PC."
+        : Data.OnlineConnected ? "Describe your goal, then pause. Dictation stays on this PC."
         : HasAnswer && !Data.IsPlan && !CanApprove ? "Try “Make it shorter” or “Show my first answer”."
         : HasChat ? "Ask a follow-up or open Conversation to revisit an earlier turn."
         : Data.OfflineOnly ? "Offline · Ask a question, write a draft or work across local apps."
@@ -162,11 +162,14 @@ public sealed class Shell : Observable, IDisposable
     public bool HasReminders => Data.Reminders.Count > 0;
     public bool HasRunLog => Data.RoutineLog != "";
     public bool HasDryRun => Data.DryRun != "";
+    public string AgentMode => Data.OnlineConnected
+        ? Data.OfflineOnly ? "OpenAI connected  ·  Web actions off" : "OpenAI connected  ·  Web actions on"
+        : Data.AgentAvailable ? "Local assistant  ·  OpenAI disconnected" : "Local commands  ·  OpenAI disconnected";
     public bool CanConfigureOnline => !Preview && Data.Enabled.Contains(Request.ConnectOnline);
     public string OnlineLabel => Data.OnlineConnected ? "Online · OpenAI connected" : "Use online assistant";
     public string WebActionLabel => Data.OfflineOnly ? "Web actions off" : "Web actions on";
     public string WebActionHint => Data.OfflineOnly
-        ? "Allow browser and media actions. This setting is separate from the AI connection."
+        ? "Allow reviewed web research, browser and media actions. This setting is separate from the AI connection."
         : "Disable online services and browser launches. Resets when Lilt exits.";
     public bool CanReuse => HasAnswer && !Data.IsPlan && !Generating && Data.Conversation.Length <= 6000;
     public bool HasPlanText => Data.PlanText != "";
@@ -571,11 +574,13 @@ public sealed class Shell : Observable, IDisposable
                 " characters in Writing tools with this request to OpenAI? Cancel keeps the text on this PC.")) return false;
             if (!Data.OnlineConnected || AssistantDraft != attached) return false;
         }
+        if (r == Request.VisitCitation && (payload is not string link ||
+            !Data.Findings.Any(s => s.Url == link) || !dialogs.Confirm("Open this source in the default browser?\n" + link))) return false;
         if (r == Request.Authorise && Data.PendingApprovalId == null) return false;
         if (r == Request.Confirm && !Live.NeedsReview) return false;
         if (r is Request.ClearHistory or Request.ClearLocal or Request.RemoveEntry or Request.RemoveHistory or Request.Authorise or Request.Confirm or Request.Undo or Request.RemoveRoutine)
         {
-            string question = r switch { Request.RemoveRoutine => "Remove the saved routine “" + payload + "”?", Request.Undo => Data.UndoLabel + "?", Request.ClearLocal => "Clear the profile, routines, reminders, history and installed models? This cannot be undone. Notes, exported files and the Windows clipboard are kept.", Request.ClearHistory => "Permanently clear all saved transcripts?", Request.Authorise => (Data.IsPlan ? "Run every step shown in this plan?\n" : "Approve this action?\n") + Data.TaskInfo + "\n\n" + (Data.Conversation.Length > 420 || Data.Conversation.Count(c => c == '\n') > 8 ? "This applies to the entire result shown in the preview." : Data.Conversation), Request.Confirm => "Approve this text?\n" + Live.Text, _ => "Delete this entry?" };
+            string question = r switch { Request.RemoveRoutine => "Remove the saved routine “" + payload + "”?", Request.Undo => Data.UndoLabel + "?", Request.ClearLocal => "Clear the profile, routines, reminders, history and installed models? This cannot be undone. Notes, exported files and the Windows clipboard are kept.", Request.ClearHistory => "Permanently clear all saved transcripts?", Request.Authorise => (Data.IsResearchQuery ? "Allow this paid public web search?\n" : Data.IsPlan ? "Run every step shown in this plan?\n" : "Approve this action?\n") + Data.TaskInfo + "\n\n" + (Data.Conversation.Length > 420 || Data.Conversation.Count(c => c == '\n') > 8 ? "This applies to the entire result shown in the preview." : Data.Conversation), Request.Confirm => "Approve this text?\n" + Live.Text, _ => "Delete this entry?" };
             var pending = Data.PendingApprovalId;
             var draft = AssistantDraft;
             var review = Live;

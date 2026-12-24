@@ -367,6 +367,7 @@ static partial class Program
                 Console.WriteLine($"{checks} desktop checks passed.");
                 return;
             }
+            if (args is ["--app-catalog-test"]) { await CatalogChecks(); return; }
             if (args is ["--online-assistant-test"]) { await OnlineChecks(folder); return; }
             if (args is ["--offline-assistant-test"]) { await OfflineAssistantChecks(folder); return; }
             if (args is ["--offline-writer-examples", var localRoot]) { await OfflineWriterExamples(localRoot); return; }
