@@ -181,6 +181,41 @@ public sealed partial class Host
             >= Math.Min(3, terms.Length);
     }
 
+    // For short comparisons, keep the association between a named subject
+    // and its description intact. Only use text from the pages, with citations.
+    static readonly Regex Pair = ChatPattern(
+        @"^(?:(?:the )?(?:differences? between|comparison (?:of|between)|compare|contrast) )?(?<left>.+?) (?:and|or|vs\.?|versus|with) (?<right>.+)$");
+    static string? Comparison(WebTask task, PublicPage[] pages)
+    {
+        if (task.Page != null || !AgentPlan.Mentions(task.Topic + " " + task.Writing,
+            @"differences? between|compare|contrast|comparison|vs\.?|versus") ||
+            AgentPlan.Mentions(task.Writing, @"translate|hindi|hinglish|letter|email|message|article|essay|report|recommend|plan|table|list|rank|explain")) return null;
+        var pair = Pair.Match(task.Topic);
+        if (!pair.Success) return null;
+        string left = pair.Groups["left"].Value.Trim(), right = pair.Groups["right"].Value.Trim();
+        if (left.Length is 0 or > 65 || right.Length is 0 or > 65 || left.Equals(right, StringComparison.OrdinalIgnoreCase) ||
+            AgentPlan.Mentions(right, "and|or|vs|versus")) return null;
+
+        var passages = pages.SelectMany((p, index) => p.Passages
+            .Where(t => t.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 25)
+            .Select(t => (Text: t, Source: index + 1))).ToArray();
+        (string Text, int Source) Pick(string item, string other, int previous)
+        {
+            var name = Regex.Escape(item);
+            var definition = ChatPattern(@"(?:^|, )" + name + @" (?:is|are|has|have|can|uses?|offers?|provides?|requires?|costs?|supports?|includes?|contains?)\b");
+            return passages.Where(p => AgentPlan.Mentions(p.Text, name) &&
+                    (definition.IsMatch(p.Text) || !AgentPlan.Mentions(p.Text, Regex.Escape(other))))
+                .OrderByDescending(p => p.Source != previous)
+                .ThenByDescending(p => definition.IsMatch(p.Text))
+                .ThenByDescending(p => p.Text.StartsWith(item, StringComparison.OrdinalIgnoreCase))
+                .FirstOrDefault();
+        }
+        var a = Pick(left, right, 0);
+        var b = Pick(right, left, a.Source);
+        if (a.Source == 0 || b.Source == 0 || a.Text == b.Text) return null;
+        return $"{left}\n“{a.Text}” [{a.Source}]\n\n{right}\n“{b.Text}” [{b.Source}]";
+    }
+
     static string Evidence(PublicPage[] pages)
     {
         var parts = new List<string>();
@@ -198,6 +233,7 @@ public sealed partial class Host
 
     async Task<(string Text, bool Complete)> ComposeWebAsync(AssistantInput input, WebTask task, PublicPage[] pages, CancellationToken token)
     {
+        if (Comparison(task, pages) is { } comparison) return (comparison, true);
         var evidence = Evidence(pages);
         if (agent is ILocalConversation local && agent.Available)
         {

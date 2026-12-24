@@ -24,6 +24,7 @@ $revisions += '7e6e5b259e0ecff6a8978464726a841974a6d2dc'
 $revisions += '031967dc73725557d600aff2b4118f25cd4dfabf'
 $revisions += '9f5b0ba62824e3a2ceee45cd33bacce7cdebc2fe'
 $revisions += '664e2604310cf6cd13ca33652f3ed5d7c6728a85'
+$revisions += '1a1bb7a1ae3577532a32a5cf795e3bf213fb2df4'
 $files = @(
     'backend/src/App/PublicWeb.cs',
     'backend/src/App/WebTasks.cs',

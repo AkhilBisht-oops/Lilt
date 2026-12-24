@@ -127,10 +127,14 @@ static partial class Program
         Check(feed.Requests.Single() == WebFixture.Article && host.Current.CanDeliverReply &&
             host.Current.Findings.Single().Url == WebFixture.Article, "direct HTTPS read skips search provider");
         feed.Requests.Clear();
+        int beforePair = local.Turns.Count;
         await Ask("Compare solar panels and solar power using the web in Notepad");
         Check(host.Current.WebSources && fx.Drafts.Count == 1 &&
             Uri.UnescapeDataString(feed.Requests.First()).EndsWith("q=solar panels and solar power") &&
-            local.Turns.Last().Instruction.Contains("Compare"), "deliverable first with an isolated topic");
+            local.Turns.Count == beforePair && fx.Drafts[0].Contains("solar panels\n“This detailed research") &&
+            fx.Drafts[0].Contains("solar power\n“Regional programs"), "deliverable first with an isolated topic and verbatim comparison");
+        Check(fx.Drafts[0].Contains("electricity.” [1]") && fx.Drafts[0].Contains("arts.” [2]"),
+            "each comparison passage links to the page it came from");
         fx.Drafts.Clear();
         await Ask("Look for public transport data in Notepad");
         Check(host.Current.WebSources && fx.Drafts.Count == 1 &&
