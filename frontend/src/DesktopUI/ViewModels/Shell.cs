@@ -143,7 +143,7 @@ public sealed class Shell : Observable, IDisposable
         : HasAnswer && !Data.IsPlan && !CanApprove ? "Try “Make it shorter” or “Show my first answer”."
         : HasChat ? "Ask a follow-up or open Conversation to revisit an earlier turn."
         : Data.OfflineOnly ? "Offline · Ask a question, write a draft or work across local apps."
-        : Data.AgentAvailable ? "Try “Research solar energy and write a brief in Notepad”."
+        : Data.AgentAvailable ? "Describe the result you want and where it should go."
         : "Tap the microphone once, speak, then pause.";
     public string MicName => RecordingInstruction ? "Cancel listening" : "Talk to Lilt";
     bool toolsExpanded;
@@ -164,12 +164,12 @@ public sealed class Shell : Observable, IDisposable
     public bool HasDryRun => Data.DryRun != "";
     public string AgentMode => Data.OnlineConnected
         ? Data.OfflineOnly ? "Gemini connected  ·  Web actions off" : "Gemini connected  ·  Web actions on"
-        : Data.AgentAvailable ? "Local assistant  ·  Gemini disconnected" : "Local commands  ·  Gemini disconnected";
+        : Data.AgentAvailable ? "Local AI  ·  " + WebActionLabel : "Local commands  ·  Gemini disconnected";
     public bool CanConfigureOnline => !Preview && Data.Enabled.Contains(Request.ConnectOnline);
     public string OnlineLabel => Data.OnlineConnected ? "Online · Gemini connected" : "Connect Gemini";
     public string WebActionLabel => Data.OfflineOnly ? "Web actions off" : "Web actions on";
     public string WebActionHint => Data.OfflineOnly
-        ? "Enable automatic public research, internship lookups and browser actions for this session."
+        ? "Allow explicit web tasks this session. AI-suggested searches still require review."
         : "Disable online services and browser launches. Resets when Lilt exits.";
     public bool CanReuse => HasAnswer && !Data.IsPlan && !Generating && Data.Conversation.Length <= 6000;
     public bool HasPlanText => Data.PlanText != "";

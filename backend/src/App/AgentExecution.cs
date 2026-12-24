@@ -37,7 +37,8 @@ public sealed partial class Host
         return true;
     }
 
-    async Task<string?> TryAgentAsync(AssistantInput input, string instruction, string previous, CancellationToken token)
+    async Task<string?> TryAgentAsync(AssistantInput input, string instruction, string previous, CancellationToken token,
+        bool general = false, bool question = false)
     {
         if (Negated.IsMatch(instruction) || AgentPlan.Unsupported(instruction))
             return AssistantError("I won’t run a destructive or unclear request. Describe only the actions you want me to perform. Nothing ran.");
@@ -46,9 +47,13 @@ public sealed partial class Host
         var available = CommandParser.Steps.Where(s => s.StartsWith("Open ", StringComparison.Ordinal) &&
             s != Site && s != OpenNote && s != EditorProject.Step && DesktopApps.Resolve(s[5..]) != null &&
             (actions is not WindowsAssistantActions || DesktopApps.Available(s))).Select(s => s[5..]).Distinct().ToArray();
-        string source = input.Source.Length > 0 ? input.Source : AgentPlan.UsesPrior(instruction) ? previous : "";
-        if (offlineOnly) available = available.Where(a => !IsOnlineApp(a)).ToArray();
-        var request = AgentPlan.Goal(instruction, source.Length > 0, available) with { Offline = offlineOnly };
+        string source = input.Source.Length > 0 ? input.Source : !general && AgentPlan.UsesPrior(instruction) ? previous : "";
+        if (offlineOnly || general) available = available.Where(a => !IsOnlineApp(a)).ToArray();
+        var request = general
+            ? new AgentGoal(instruction, available, source.Length > 0, Offline: offlineOnly,
+                General: true, HasPrevious: previous.Length > 0 && source.Length == 0, Question: question)
+            : AgentPlan.Goal(instruction, source.Length > 0, available) with { Offline = offlineOnly };
+        bool note = false;
         using var op = CancellationTokenSource.CreateLinkedTokenSource(token);
         drafting = busy = op;
         AgentWork? work = null;
@@ -60,16 +65,29 @@ public sealed partial class Host
             {
                 taskDetail = attempt == 0 ? "Planning on this PC…" : "Checking a revised plan…";
                 Refresh();
-                string proposal = await agent.PlanAsync(request, op.Token);
-                op.Token.ThrowIfCancellationRequested();
                 try
                 {
+                    string proposal = await agent.PlanAsync(request, op.Token);
+                    op.Token.ThrowIfCancellationRequested();
                     var calls = AgentPlan.Read(proposal, request);
-                    if (calls is [{ Tool: "answer" }] && !(offlineOnly && named.Length > 0)) return null;
+                    if (general && !question && calls is [{ Tool: "answer" }] && WritePad.IsMatch(instruction))
+                        throw new ArgumentException("Choose the appropriate operation with Notepad as destination.");
+                    if (calls is [{ Tool: "answer" }] && (general || !(offlineOnly && named.Length > 0))) return null;
                     if (calls is [{ Tool: "clarify" }])
                         return AssistantError("I need a clearer goal. Which app should receive the result? Nothing ran.");
-                    ValidateCoverage(calls, named, request);
-                    work = await BindAgentAsync(input, calls, request, named, source, op.Token);
+                    // An explicitly requested editor is a delivery constraint.
+                    // Restore it when the planner produced content and omitted the sink.
+                    if (general && !question && WritePad.IsMatch(instruction) && calls.Length < Limit &&
+                        calls[0].Tool is "compose" or "calculate" or "inspect_apps" or "research" or "use_previous" or "use_source" &&
+                        !calls.Any(c => c.Tool is "notepad" or "save_note" or "copy" || c is { Tool: "open", Value: "Notepad" }))
+                        calls = [calls[0], new("notepad", ""), .. calls.Skip(1)];
+                    if (general && calls.Any(c => c.Tool == "research"))
+                        return ReviewWeb(input, PlanLookup(calls, request), false);
+                    if (general) ValidateGoal(calls, request, named);
+                    else ValidateCoverage(calls, named, request);
+                    note = general && calls[^1].Tool == "save_note";
+                    work = await BindAgentAsync(input, note ? calls[..^1] : calls, request, named,
+                        source, op.Token, previous);
                     break;
                 }
                 catch (Exception error) when (error is ArgumentException or JsonException or InvalidDataException or OverflowException or FormatException)
@@ -79,6 +97,7 @@ public sealed partial class Host
                             "Try a shorter task with a destination.") + " No apps opened.");
                     // Replan before effects. Feed back validation constraints only.
                     request = request with { Correction = error is ArgumentException ? error.Message :
+                        general ? "Check operation, argument, destination and alsoOpen. Include each requested result." :
                         "Return a valid list of steps with only tool and value fields." };
                 }
             }
@@ -93,6 +112,7 @@ public sealed partial class Host
             if (!disposed) Refresh();
         }
         if (disposed || op.IsCancellationRequested || work == null) return "";
+        if (note) return await DeliverReplyAsync(input, work.Output.Value, true, token);
         if (work.Steps.Length == 0) return Answer(input.Instruction, work.Output.Value, kind: work.Output.Kind);
         return await PreparePlanAsync(input, work.Steps, token, runNow: work.AutoRun, chain: work.Output);
     }
@@ -151,7 +171,7 @@ public sealed partial class Host
         tool is "gmail_draft" or "whatsapp_draft" or "play_youtube" or "open_gmail" or "open_whatsapp";
 
     async Task<AgentWork> BindAgentAsync(AssistantInput input, AgentStep[] calls, AgentGoal goal,
-        string[] named, string source, CancellationToken ct)
+        string[] named, string source, CancellationToken ct, string previous = "")
     {
         List<StepDraft> steps = [];
         List<string> prepared = [goal.Cloud ? "Gemini" : "Local agent"];
@@ -170,11 +190,19 @@ public sealed partial class Host
             Refresh();
             string context = text.Length == 0 && topic.Length > 0 ? "Search topic only: " + topic : text;
             string answer;
-            if (offlineOnly && agent is ILocalConversation local)
+            if ((offlineOnly || goal.General) && agent is ILocalConversation local)
             {
-                var reply = await local.RespondAsync(TurnFor(task, context, input.Style, selectedReply), ct);
+                var reply = await local.RespondAsync(TurnFor(task, context, input.Style, goal.General ? previous : selectedReply), ct);
                 if (reply.Original) throw new ArgumentException("The writer omitted a requested detail. Review the source first.");
-                answer = reply.Text;
+                answer = goal.General ? PlainWriting(reply.Text, goal.Goal) : reply.Text;
+                if (goal.General && !ValidWriting(answer, task, goal.Goal))
+                {
+                    taskDetail = "Checking the draft…";
+                    Refresh();
+                    answer = PlainWriting(await agent.ComposeAsync(task, context, input.Style, ct), goal.Goal);
+                    if (!ValidWriting(answer, task, goal.Goal))
+                        throw new ArgumentException("Provide a concise content-only writingTask. Exclude destinations.");
+                }
             }
             else answer = await agent.ComposeAsync(task, context, input.Style, ct);
             ct.ThrowIfCancellationRequested();
@@ -229,7 +257,7 @@ public sealed partial class Host
                     kind = "Draft";
                     break;
                 case "use_previous":
-                    text = onlineHistory.LastOrDefault(t => t.Result.Length > 0)?.Result ?? "";
+                    text = goal.General ? previous : onlineHistory.LastOrDefault(t => t.Result.Length > 0)?.Result ?? "";
                     if (!UsableDraft(text)) throw new ArgumentException("There is no previous online answer. Ask for the text.");
                     kind = "Draft";
                     break;
@@ -245,7 +273,10 @@ public sealed partial class Host
                         kind = "Draft";
                         break;
                     }
-                    await Compose("Write only the requested content for the user's task: " + goal.Goal);
+                    await Compose(goal.General ? "Write the finished text from the author's point of view directly to the intended audience. " +
+                        "Respect the requested document type and its purpose. Use placeholders for unknown details. " +
+                        "No preface, explanation, or instructions.\n" + WritingTask(goal.Goal, value, calls) :
+                        "Write only the requested content for the user's task: " + goal.Goal);
                     break;
                 case "notepad":
                     if (steps.Any(s => s.Name == Draft)) throw new ArgumentException("Use one new Notepad draft.");

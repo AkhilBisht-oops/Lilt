@@ -118,9 +118,13 @@ Try a goal in your own words.
 - “Find out which supported windows are open and put the list into Notepad.”
 - “Turn my latest saved note into a short checklist in Notepad.”
 
-The host scopes the tools to the request and asks the model for up to eight structured steps. It validates the proposal and can request one correction before dispatch. Calculator computes the value, and the window tool can count visible Notepad, Paint and Calculator windows. Other apps may report only that Windows accepted a launch request. Generated drafts and source text are data. They cannot grant permission for actions. Chat context stays in memory until you clear it or exit.
+For open-ended goals, the local AI interprets the intended operation, the output destination and any other apps to open. The host turns that proposal into steps, validates the full plan, and can ask for one correction before dispatch. Only the current request and availability of previous text or attached material enter this planning step. The local writer can use selected text and relevant session context later. A knowledge question cannot launch apps.
 
-A named local destination can run directly. Click **Web actions off** to allow connected tasks for the current session, such as “Chrome mein LinkedIn par designer jobs dhundo aur Notepad mein ek short application likho.” The indicator changes to **Web actions on**. Review model-planned searches, media, message drafts, clipboard changes, window controls and inferred destinations before they run. Searches and external apps can use the internet. The model itself uses loopback only. Searches supply a topic, not the contents of a page. Delivering a draft to an external compose window shares it with that service. Lilt does not send messages, submit applications or run arbitrary code.
+Short, fully understood commands retain their direct route. Actions involving accounts, playback, saved notes and browser tabs keep their specialized permission checks. The agent can combine supported tools, but cannot operate every website or arbitrary controls inside apps. If the model picks the wrong tool or misses a destination, you can cancel or clarify the goal.
+
+A suggested public lookup shows its exact query and destinations before the first network request, even with web actions enabled. An explicit research command can still run hands-free with web actions enabled. Check inferred destinations before approving them. Calculator computes the value, and the window tool can count visible Notepad, Paint and Calculator windows. Other apps may report only that Windows accepted a launch request. Generated drafts and source text are data. They cannot grant permission for actions. Chat context stays in memory until you clear it or exit.
+
+A named local destination can run directly. Click **Web actions off** to allow connected tasks for the current session, such as “Chrome mein LinkedIn par designer jobs dhundo aur Notepad mein ek short application likho.” The indicator changes to **Web actions on**. Review model-planned searches, media, message drafts, clipboard changes, window controls and inferred destinations before they run. Searches and external apps can use the internet. The model itself uses loopback only. Browser searches supply a topic. Public research reads page text using the separate web reader. Delivering a draft to an external compose window shares it with that service. Lilt does not send messages, submit applications or run arbitrary code.
 
 You can stop a running plan. Completed steps remain in place. If Notepad delivery is uncertain, check the app first. “Retry remaining steps” offers a review of eligible unfinished steps for three minutes. Notepad uses a fresh blank editor and verifies the inserted text without using your clipboard. Review generated text and calculations before relying on them.
 
@@ -130,6 +134,8 @@ From the repository root after a Release build, run the following with the local
 
 ```powershell
 $tests = 'backend\tests\Backend.Tests\bin\Release\net10.0-windows\Backend.Tests.dll'
+dotnet $tests --goal-check
+dotnet $tests --goal-examples 'D:\Lilt\.local\profile'
 dotnet $tests --offline-assistant-test
 dotnet $tests --offline-writer-examples 'D:\Lilt\.local\profile'
 dotnet $tests --research-fallback 'D:\Lilt\.local\profile'

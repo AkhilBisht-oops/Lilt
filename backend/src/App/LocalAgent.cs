@@ -35,6 +35,19 @@ internal static class AgentPlan
     }
     internal static string[] AllowedTools(AgentGoal request)
     {
+        if (request.General)
+        {
+            // The model chooses operations by meaning. A tool being visible is
+            // never authorization to run it. The host validates the entire plan.
+            var toolsForGoal = new List<string> { "answer", "clarify" };
+            if (!request.HasInput) toolsForGoal.Add("research");
+            if (request.Question) return toolsForGoal.ToArray();
+            toolsForGoal.AddRange(["compose", "notepad", "inspect_apps", "calculate", "save_note", "copy"]);
+            if (request.Apps.Length > 0) toolsForGoal.Add("open");
+            if (request.HasInput) toolsForGoal.Add("use_source");
+            if (request.HasPrevious) toolsForGoal.Add("use_previous");
+            return toolsForGoal.ToArray();
+        }
         if (request.Cloud)
         {
             // Offer capabilities, not canned phrases. Permissions stay with the host.
@@ -106,6 +119,8 @@ internal static class AgentPlan
                 arg.Any(c => char.IsControl(c) && !(draft && c is '\r' or '\n' or '\t') ||
                     char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format))
                 throw new ArgumentException("Choose only the permitted tools for this request.");
+            if (goal.General && arg.Length > 0 && name is not ("research" or "open" or "calculate" or "compose"))
+                throw new ArgumentException("Only pass a value to a tool that requires one.");
             if (draft && arg.Length == 0) throw new ArgumentException("Compose requires the complete written text.");
             if (goal.Cloud && (name is "notepad" or "gmail_draft" or "whatsapp_draft" or "use_previous" or "use_source"
                 or "open_gmail" or "open_whatsapp" or "open_spotify") && arg.Length != 0)

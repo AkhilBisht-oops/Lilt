@@ -293,8 +293,10 @@ public sealed partial class Host
             if (direct && !question && string.IsNullOrWhiteSpace(input.Source) &&
                 InternshipIntent(CommandParser.Key(CommandParser.Normalize(instruction))) is { } jobTask)
                 return await StartInternshipsAsync(input, jobTask, token);
-            if (direct && string.IsNullOrWhiteSpace(input.Source) &&
-                PublicIntent(CommandParser.Key(CommandParser.Normalize(instruction)), question, destination != null) is { } webTask)
+            var goalWords = CommandParser.Key(CommandParser.Normalize(instruction));
+            bool general = direct && CanPlanGoal(instruction, question, destination != null);
+            if (direct && string.IsNullOrWhiteSpace(input.Source) && (!general || SimpleLookup(goalWords)) &&
+                PublicIntent(goalWords, question, destination != null) is { } webTask)
                 return await StartWebAsync(input, webTask, token);
             if (direct && Cloud.Connected)
             {
@@ -335,6 +337,14 @@ public sealed partial class Host
                         return AssistantError(WebDisabled);
                     return await OnlineTaskAsync(input, instruction, question, token);
                 }
+            }
+            if (general)
+            {
+                var result = await TryAgentAsync(input, instruction, previous, token, general: true, question: question);
+                // A semantic answer decision may only enter the local conversation
+                // writer. It cannot fall through to a second action interpreter.
+                return result ?? await OfflineTaskAsync(input, instruction, previous, true, token) ??
+                    AssistantError("I couldn’t complete a local reply. No actions ran.");
             }
             if (offlineOnly && direct && await OfflineTaskAsync(input, instruction, previous, question, token) is string localResult)
                 return localResult;

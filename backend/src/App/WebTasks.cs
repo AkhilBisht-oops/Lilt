@@ -7,7 +7,7 @@ namespace Voice.App;
 public sealed partial class Host
 {
     internal PublicWeb Web { get; init; } = PublicWeb.Live;
-    sealed record WebTask(string Topic, Uri? Page, string Writing, bool Pad, bool Notes, bool Clipboard, string Folder);
+    sealed record WebTask(string Topic, Uri? Page, string Writing, bool Pad, bool Notes, bool Clipboard, string Folder, string[]? Apps = null);
     sealed record ResearchRequest(string Id, AssistantInput Input, WebTask Goal, bool Proposed, DateTimeOffset Expires);
     ResearchRequest? pendingResearch;
     ResearchSpan[] researchSpans = [];
@@ -148,6 +148,7 @@ public sealed partial class Host
         taskDetail = (task.Page == null ? "Send this topic to DuckDuckGo and read public pages." : "Read this public page.") +
             " Write locally" + (task.Pad ? " in a new unsaved Notepad draft." : " in Lilt.") +
             (task.Folder.Length > 0 ? " Then open " + task.Folder + "." : "") +
+            (task.Apps is { Length: > 0 } ? " Then open " + string.Join(", ", task.Apps) + "." : "") +
             (task.Notes || task.Clipboard ? " Review before saving or copying." : "");
         Refresh();
         return "";
@@ -252,7 +253,7 @@ public sealed partial class Host
             {
                 var reply = await local.RespondAsync(new(prompt, evidence, input.Style, "", [], DateTimeOffset.Now), token);
                 token.ThrowIfCancellationRequested();
-                string text = reply.Text.Trim();
+                string text = PlainWriting(reply.Text, input.Instruction);
                 if (!reply.Original && SupportedAnswer(text, evidence)) return (text, true);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -314,6 +315,7 @@ public sealed partial class Host
         var steps = new List<StepDraft>();
         if (task.Pad) steps.Add(new(Draft, output));
         if (task.Folder.Length != 0) steps.Add(new("Open " + task.Folder, ""));
+        foreach (var app in task.Apps ?? []) steps.Add(new("Open " + app, ""));
         if (steps.Count == 0) return Answer(input.Instruction, output, kind: "Draft", status: receipt + " Written on this PC.");
         return await PreparePlanAsync(input, ValidateAll(steps.ToArray(), transient: true), token,
             runNow: true, chain: new(output, input.Instruction, "Draft", ["Read web pages", "Write locally"], Receipt: receipt));

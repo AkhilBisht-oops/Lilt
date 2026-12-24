@@ -370,6 +370,8 @@ static partial class Program
             if (args is ["--app-catalog-test"]) { await CatalogChecks(); return; }
             if (args is ["--online-assistant-test"]) { await OnlineChecks(folder); return; }
             if (args is ["--web-live", var webRoot, var publicQuestion]) { await PublicTaskCheck(folder, webRoot, publicQuestion); return; }
+            if (args is ["--goal-check"]) { await GoalChecks(folder); return; }
+            if (args is ["--goal-examples", var rootForGoals]) { await LocalGoalExamples(folder, rootForGoals); return; }
             if (args is ["--web-check"]) { await WebChecks(folder); return; }
             if (args is ["--public-read-check", var example])
             {
@@ -433,6 +435,7 @@ static partial class Program
             await OnlineChecks(folder);
             await InternshipChecks(folder);
             await WebChecks(folder);
+            await GoalChecks(folder);
             if (args is ["--agent-voice", var modelProfile, var syntheticDir])
             {
                 await AgentVoiceChecks(folder, modelProfile, syntheticDir);
