@@ -40,6 +40,20 @@ For the D-drive development install, exit Lilt from its tray and run `pwsh -NoPr
 
 For a manual editor check, start Lilt again. Try “कल Priya Sharma को 10:30 AM पर call करना” in an empty field. Verify that nothing changes before confirmation. Test Discard, Paste and Save separately. Reopen Notes after a restart and confirm only the saved version appears.
 
+## Automatic internship search and applications
+
+Open **Assistant** with an empty Source text field. No Gemini connection is needed. With **Web actions off**, approve a single search when prompted. For hands-free use, turn on **Web actions** for the session before speaking.
+
+- “Research the latest AI internship opportunity in India then prepare a professional application letter in Notepad.”
+- “Find machine learning internships in Bengaluru.” This lists matches in Lilt.
+- “Look for a remote marketing internship in India and draft a cover letter.” This keeps the letter in Lilt.
+
+Lilt queries [Himalayas](https://himalayas.app/api) and, in India, public [Greenhouse job boards](https://developers.greenhouse.io/job-board.html) for Karya, Enterpret, Instawork and CloudSEK. It reads a limited set of full postings, checks their identities, location, role title, posting dates and any available expiry information, then picks the newest match it checked within 120 days. India is the default country. A listing may still close early. The source links in the result let you check the employer's terms and eligibility. The workflow cannot see private or login-only listings.
+
+Only read-only requests to those two services are used. They can see network details, predefined search terms, country filters and public posting identifiers. Free-form speech, chat history and keys are excluded. The application body is written locally, even while Gemini is connected. If local writing is unavailable or fails validation, Lilt can quote a short relevant excerpt from the posting. If no usable listing is available it stops. It never submits an application, attaches a résumé or opens a login. Replace [Your name] and review the draft before using it.
+
+The backend test executable accepts `--internship-check` for simulated sources, writing and app actions. The opt-in `--internship-public` check takes a local model profile path and makes live public requests with a simulated editor. `--internship-notepad` takes the same argument and opens one real unsaved Notepad draft.
+
 ## Optional Gemini Assistant
 
 Lilt starts locally and displays the active mode above the microphone. The regular dictation shortcut, microphone recognition and Notes preview stay local even when the Assistant is connected.
@@ -52,7 +66,7 @@ Lilt starts locally and displays the active mode above the microphone. The regul
 
 ### Try a task that depends on results
 
-- “Research the latest AI internships in India, then prepare a professional application letter in Notepad.” Check the search words, then choose **Search once and draft**. Lilt prepares the search preview on this PC without contacting Gemini. Approval opens the Google results page and asks Gemini to prepare a general template from the topic and writing instructions. Web actions stay at their previous setting. The template does not verify a vacancy.
+- “Research the latest AI fellowships in India, then prepare a professional application letter in Notepad.” Check the search words, then choose **Search once and draft**. Lilt prepares the search preview on this PC without contacting Gemini. Approval opens the Google results page and asks Gemini to prepare a general template from the topic and writing instructions. Web actions stay at their previous setting. The template does not verify a vacancy.
 - To tailor the letter, paste the public posting into **Writing tools → Source text**, choose **Use this source with my request** and approve sharing that text. You can do this directly without opening Google. Check the draft and choose **Open in Notepad** for a new unsaved document. Nothing is sent to an employer.
 - “Research Delhi Metro airport connections, then write a short travel brief in Notepad.” Factual requests wait for public source text. Lilt cannot read the browser's results or automatically fetch supplied links. Paste public details as above. Lilt uses no paid search tool.
 - These writing requests use a text-only Gemini call with a 30-second deadline. On timeout or a connection failure, Lilt can draft from the same material using the installed local assistant. Cancellation, quota errors and rejected responses stop the task. A fallback never repeats the search or launches Notepad.

@@ -351,8 +351,10 @@ static partial class Program
                     var offlineEffects = new ActionRecorder();
                     var localBrain = new OfflineFixtureBrain();
                     var api = new SimulatedGemini();
+                    var jobFeed = new PublicBoardFixture();
+                    using var jobHttp = new HttpClient(jobFeed);
                     using var third = new Host(new LocalStore(folder), models, offlineVoice, offlineVoice, offlineVoice, ui,
-                        new TestWriter { Installed = false }, offlineEffects, new FakeWindows(), new TestCalculator(), localBrain) { Cloud = new OnlineModel(api) };
+                        new TestWriter { Installed = false }, offlineEffects, new FakeWindows(), new TestCalculator(), localBrain) { Cloud = new OnlineModel(api), Jobs = new InternshipSearch(jobHttp) };
                     await third.InitializeAsync(default);
                     var localDialogs = new LocalImport(model) { Approve = true };
                     using var local = new Shell(third, localDialogs);
@@ -410,12 +412,33 @@ static partial class Program
                     local.ContextText = "";
                     var screen = new AssistantView { DataContext = local };
                     window.Content = screen;
-                    const string research = "research the latest AI internship opportunity in India then prepare a professional application letter in Notepad।";
+                    local.ToolsExpanded = false;
+                    offlineEffects.Done.Clear();
+                    offlineEffects.Drafts.Clear();
+                    await DictateLocal(InternshipPrompt);
+                    Check(local.Data.IsInternshipSearch && local.CanApprove && jobFeed.Requests.IsEmpty &&
+                        local.Data.ApprovalLabel.Contains("Notepad"), "spoken internship lookup asks once while web is off");
+                    localDialogs.Approve = false;
+                    await local.RunAsync("Authorise");
+                    Check(jobFeed.Requests.IsEmpty && api.Inputs.Count == 3, "no contact before approval");
+                    localDialogs.Approve = true;
+                    await local.RunAsync("Authorise");
+                    await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    var jobSources = (System.Windows.Controls.TextBlock)screen.FindName("EvidenceText");
+                    Check(offlineEffects.Drafts.Single().Contains("Example Labs") && !local.ToolsExpanded &&
+                        local.Data.InternshipSources && jobSources.Inlines.OfType<System.Windows.Documents.Hyperlink>().Count() == 2 &&
+                        api.Inputs.Count == 3 && offlineEffects.Done.Count == 0, "voice to Notepad from real-shaped listings with no paste or Gemini");
+                    await local.RunAsync("ToggleWeb");
+                    await DictateLocal("Find AI internships in India and write a cover letter in Notepad");
+                    Check(!local.CanApprove && offlineEffects.Drafts.Count == 2 && api.Inputs.Count == 3 &&
+                        offlineVoice.Inserted == 1, "hands-free when web actions are enabled, dictation unchanged");
+                    await local.RunAsync("ToggleWeb");
+                    const string research = "research the latest AI fellowship opportunity in India then prepare a professional application letter in Notepad।";
                     offlineEffects.Done.Clear();
                     offlineEffects.Drafts.Clear();
                     await DictateLocal(research);
                     Check(api.Inputs.Count == 3 && local.CanApprove && local.Data.IsResearchQuery && local.Data.OfflineOnly &&
-                        local.Data.Conversation == "latest AI internship opportunity in India", "voice lookup shows just the query while web is off");
+                        local.Data.Conversation == "latest AI fellowship opportunity in India", "voice lookup shows just the query while web is off");
                     localDialogs.Approve = false;
                     await local.RunAsync("Authorise");
                     Check(local.CanApprove && api.Inputs.Count == 3 && offlineEffects.Done.Count == 0, "declining one search leaves apps and network alone");

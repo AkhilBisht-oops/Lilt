@@ -185,6 +185,8 @@ public sealed partial class Host
         if (executing != null) { executing.Cancel(); return; }
         pendingPlan = null;
         pendingResearch = null;
+        pendingInternships = null;
+        internshipSources = false;
         researchSpans = [];
         planVisible = false;
         planText = "";
@@ -287,6 +289,9 @@ public sealed partial class Host
                 return await PrepareFormAsync(input, form.Groups["draft"].Success, token);
             if (direct && input.Source.Length == 0 && RetryRequest(instruction))
                 return await ReviewRemainingAsync(input, retry, token);
+            if (direct && !question && string.IsNullOrWhiteSpace(input.Source) &&
+                InternshipIntent(CommandParser.Key(CommandParser.Normalize(instruction))) is { } jobTask)
+                return await StartInternshipsAsync(input, jobTask, token);
             if (direct && Cloud.Connected)
             {
                 var words = CommandParser.Key(CommandParser.Normalize(instruction));

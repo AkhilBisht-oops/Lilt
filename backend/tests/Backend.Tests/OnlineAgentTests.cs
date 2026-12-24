@@ -98,7 +98,7 @@ static partial class Program
         using var key = FixtureKey();
         api.Return("reply", "OK");
         await host.RunAsync(new(Request.ConnectOnline, key), default);
-        const string goal = "Research the latest AI internships in India then prepare a professional application letter in Notepad";
+        const string goal = "Research the latest AI placement opportunities in India then prepare a professional application letter in Notepad";
         var task = new AssistantInput(goal, "", "");
         await host.RunAsync(new(Request.AskAssistant, task), default);
         var consent = new AssistantApproval(host.Current.PendingApprovalId!, task);
@@ -107,7 +107,7 @@ static partial class Program
         Check(host.Current.CanDeliverReply && host.Current.TaskInfo.Contains("on this PC") &&
             host.Current.Conversation.Length > 50 && fx.Done.Count == 1, "actual local template after timeout");
         Console.WriteLine("Synthetic template · " + host.Current.Conversation);
-        Check(host.Current.Conversation.Contains("AI intern", StringComparison.OrdinalIgnoreCase) &&
+        Check(host.Current.Conversation.Contains("AI", StringComparison.OrdinalIgnoreCase) &&
             host.Current.Conversation.Contains("India", StringComparison.OrdinalIgnoreCase), "template preserved field and location");
         Check(!host.Current.Conversation.Contains("currently open", StringComparison.OrdinalIgnoreCase) &&
             !host.Current.Conversation.Contains("attached", StringComparison.OrdinalIgnoreCase) &&
@@ -162,10 +162,10 @@ static partial class Program
         Check(host.Current.OnlineConnected && host.Current.OfflineOnly && transport.Inputs.All(v => v == "Connection check"),
             "fixed sample, web permission separate");
 
-        const string research = "research the latest AI internship opportunity in India then prepare a professional application letter in Notepad।";
+        const string research = "research the latest AI fellowship opportunity in India then prepare a professional application letter in Notepad।";
         int startResearch = transport.Inputs.Count;
         await Ask(research);
-        Check(host.Current.IsResearchQuery && host.Current.Conversation == "latest AI internship opportunity in India" &&
+        Check(host.Current.IsResearchQuery && host.Current.Conversation == "latest AI fellowship opportunity in India" &&
             host.Current.OfflineOnly && host.Current.ApprovalLabel == "Search once and draft" &&
             transport.Inputs.Count == startResearch && effects.Done.Count == 0, "screenshot stops for approval before the network");
         var ticket = new AssistantApproval(host.Current.PendingApprovalId!, current);
@@ -174,7 +174,7 @@ static partial class Program
         Check(effects.Done.Count == 0 && transport.Inputs.Count == startResearch, "edited query cannot use the search approval");
         transport.Write("Here is a template:\nDear Hiring Team,\nYou are currently hiring. Are there opportunities? Please find attached my resume.");
         await Do(Request.Authorise, ticket);
-        Check(effects.Done.Single().Text == "https://www.google.com/search?q=latest%20AI%20internship%20opportunity%20in%20India" &&
+        Check(effects.Done.Single().Text == "https://www.google.com/search?q=latest%20AI%20fellowship%20opportunity%20in%20India" &&
             host.Current.OfflineOnly && host.Current.CanDeliverReply && host.Current.TaskInfo.Contains("General template") &&
             host.Current.TaskInfo.Contains("Open in Notepad") && host.Current.Conversation == "Dear Hiring Team,\nAre there opportunities?" &&
             effects.Drafts.Count == 0 && host.Current.Findings.Count == 0,

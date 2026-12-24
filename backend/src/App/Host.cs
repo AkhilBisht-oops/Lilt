@@ -125,9 +125,11 @@ public sealed partial class Host : IPresentationHost, IDisposable
             OnlineConnected = Cloud.Connected,
             OfflineOnly = offlineOnly,
             CanDeliverReply = CanDeliverReply,
-            PendingApprovalId = pendingResearch?.Id ?? pendingPlan?.Id ?? proposal?.Id,
+            PendingApprovalId = pendingInternships?.Id ?? pendingResearch?.Id ?? pendingPlan?.Id ?? proposal?.Id,
             Findings = researchSpans,
             IsResearchQuery = pendingResearch != null,
+            IsInternshipSearch = pendingInternships != null,
+            InternshipSources = internshipSources,
             Routines = profile.Routines.Select(r => r.Trigger).ToArray(),
             Steps = CommandParser.Steps.Where(DesktopApps.Available).ToArray(),
             RoutineLog = string.Join("\n", activityLog.Reverse()),
@@ -144,7 +146,9 @@ public sealed partial class Host : IPresentationHost, IDisposable
             Chat = chat.AsEnumerable().Reverse().ToArray(),
             TaskInfo = taskDetail,
             TaskPercent = executing != null ? progress : drafting == null ? null : 0,
-            ApprovalLabel = pendingResearch != null ?
+            ApprovalLabel = pendingInternships != null ?
+                (pendingInternships.Task.Pad ? "Search and write in Notepad" : pendingInternships.Task.Letter ? "Search and draft" : "Search internships") :
+                pendingResearch != null ?
                 (pendingResearch.Goal?.Template == true ? "Search once and draft" : offlineOnly ? "Allow one search" : "Open Google search") :
                 pendingPlan?.Application != null ? "Fill reviewed fields" :
                 pendingPlan?.Steps.Any(s => s.Step.Name is ServiceOrder.Mail or ServiceOrder.Chat) == true ? "Open draft" :
@@ -452,7 +456,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
                 }
                 return "Google AI Studio preview only.";
             case Request.VisitCitation:
-                if (p is not string url || offlineOnly || !Cloud.Connected || !PublicLink(url) ||
+                if (p is not string url || (!internshipSources && (offlineOnly || !Cloud.Connected)) || !PublicLink(url) ||
                     !researchSpans.Any(s => s.Url == url)) return "This citation is no longer available.";
                 if (actions is WindowsAssistantActions)
                 {
@@ -461,6 +465,7 @@ public sealed partial class Host : IPresentationHost, IDisposable
                 }
                 return "Source preview only.";
             case Request.Authorise:
+                if (pendingInternships != null) return await ApproveInternshipsAsync((AssistantApproval)p!, token);
                 if (pendingResearch != null) return await ContinueResearchAsync((AssistantApproval)p!, token);
                 return pendingPlan != null ? await RunPlanAsync((AssistantApproval)p!, token) : Approve((AssistantApproval)p!, token);
             case Request.TestRoutine or Request.SaveRoutine or Request.RemoveRoutine or Request.DismissReminder or Request.ClearActivity:

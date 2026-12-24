@@ -101,6 +101,9 @@ public record Snapshot(Preferences Options, string User, string Version, string 
     public bool OnlineConnected { get; init; }
     public IReadOnlyList<ResearchSpan> Findings { get; init; } = [];
     public bool IsResearchQuery { get; init; }
+    public bool IsInternshipSearch { get; init; }
+    public bool InternshipSources { get; init; }
+    public string SourcesLabel => InternshipSources ? "Public listings checked" : "Links in your source";
     public bool CanDeliverReply { get; init; }
     public string AssistantStyle { get; init; } = "";
     public string ApprovalLabel { get; init; } = "Approve action";

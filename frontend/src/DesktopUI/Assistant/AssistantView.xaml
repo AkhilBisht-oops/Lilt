@@ -65,7 +65,7 @@
         <TextBox Text="{Binding Data.Conversation,Mode=OneWay}" Visibility="{Binding HasAnswer,Converter={StaticResource Bool}}" AutomationProperties.LiveSetting="Polite" AutomationProperties.Name="Response" TextWrapping="Wrap" IsReadOnly="True" FontSize="16" MaxHeight="285" VerticalScrollBarVisibility="Auto" BorderThickness="0" Padding="0,6" Margin="0"/>
         <ScrollViewer x:Name="Sources" Visibility="Collapsed" MaxHeight="172" VerticalScrollBarVisibility="Auto" Margin="0,6">
           <StackPanel>
-            <TextBlock Text="Links in your source" Style="{StaticResource Label}"/>
+            <TextBlock Text="{Binding Data.SourcesLabel}" Style="{StaticResource Label}"/>
             <TextBlock x:Name="EvidenceText" TextWrapping="Wrap" Tag="{Binding Data.Findings,NotifyOnTargetUpdated=True}"
                        TargetUpdated="RenderFindings" Margin="0,3,10,5"/>
           </StackPanel>

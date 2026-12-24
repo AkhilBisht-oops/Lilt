@@ -369,6 +369,9 @@ static partial class Program
             }
             if (args is ["--app-catalog-test"]) { await CatalogChecks(); return; }
             if (args is ["--online-assistant-test"]) { await OnlineChecks(folder); return; }
+            if (args is ["--internship-check"]) { await InternshipChecks(folder); return; }
+            if (args is ["--internship-public" or "--internship-notepad", var jobsRoot])
+            { await InternshipPublic(folder, jobsRoot, args[0] == "--internship-notepad"); return; }
             if (args is ["--research-fallback", var assetsRoot]) { await ResearchFallbackChecks(folder, assetsRoot); return; }
             if (args is ["--offline-assistant-test"]) { await OfflineAssistantChecks(folder); return; }
             if (args is ["--offline-writer-examples", var localRoot]) { await OfflineWriterExamples(localRoot); return; }
@@ -418,6 +421,7 @@ static partial class Program
             await LocalAgentChecks(folder);
             await OfflineAssistantChecks(folder);
             await OnlineChecks(folder);
+            await InternshipChecks(folder);
             if (args is ["--agent-voice", var modelProfile, var syntheticDir])
             {
                 await AgentVoiceChecks(folder, modelProfile, syntheticDir);
