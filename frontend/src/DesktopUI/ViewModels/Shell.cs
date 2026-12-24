@@ -179,7 +179,8 @@ public sealed class Shell : Observable, IDisposable
     public bool CanApprove => Data.PendingApprovalId != null && !Generating;
     public bool WritingOnly => !Data.RunningPlan;
     public bool Generating => Data.TaskPercent != null && (!Preview || Title == "Assistant");
-    public string WriterLabel => Preview ? "Simulated response" : Data.WriterAvailable ? "Qwen3  ·  On this PC" : "Local commands only";
+    public string WriterLabel => Preview ? "Simulated response" : Data.OnlineConnected ?
+        "Share only public source text. You’ll be asked before it goes to Gemini." : Data.WriterAvailable ? "Qwen3  ·  On this PC" : "Local commands only";
     public AssistantInput AssistantDraft => new(Prompt, ContextText, WritingStyle);
     void InputChanged()
     {
@@ -576,13 +577,18 @@ public sealed class Shell : Observable, IDisposable
                 " characters in Writing tools with this request to Gemini? Only share non-sensitive, public information.")) return false;
             if (!Data.OnlineConnected || AssistantDraft != attached) return false;
         }
+        if (r == Request.VisitCitation && Data.OfflineOnly)
+        {
+            Message = "Web actions are off. Open the link in your browser or allow web actions first.";
+            return false;
+        }
         if (r == Request.VisitCitation && (payload is not string link ||
             !Data.Findings.Any(s => s.Url == link) || !dialogs.Confirm("Open this source in the default browser?\n" + link))) return false;
         if (r == Request.Authorise && Data.PendingApprovalId == null) return false;
         if (r == Request.Confirm && !Live.NeedsReview) return false;
         if (r is Request.ClearHistory or Request.ClearLocal or Request.RemoveEntry or Request.RemoveHistory or Request.Authorise or Request.Confirm or Request.Undo or Request.RemoveRoutine)
         {
-            string question = r switch { Request.RemoveRoutine => "Remove the saved routine “" + payload + "”?", Request.Undo => Data.UndoLabel + "?", Request.ClearLocal => "Clear the profile, routines, reminders, history and installed models? This cannot be undone. Notes, exported files and the Windows clipboard are kept.", Request.ClearHistory => "Permanently clear all saved transcripts?", Request.Authorise => (Data.IsResearchQuery ? "Open Google results for this query?\n" : Data.IsPlan ? "Run every step shown in this plan?\n" : "Approve this action?\n") + Data.TaskInfo + "\n\n" + (Data.Conversation.Length > 420 || Data.Conversation.Count(c => c == '\n') > 8 ? "This applies to the entire result shown in the preview." : Data.Conversation), Request.Confirm => "Approve this text?\n" + Live.Text, _ => "Delete this entry?" };
+            string question = r switch { Request.RemoveRoutine => "Remove the saved routine “" + payload + "”?", Request.Undo => Data.UndoLabel + "?", Request.ClearLocal => "Clear the profile, routines, reminders, history and installed models? This cannot be undone. Notes, exported files and the Windows clipboard are kept.", Request.ClearHistory => "Permanently clear all saved transcripts?", Request.Authorise => (Data.IsResearchQuery ? "Allow this Google search once?\n" : Data.IsPlan ? "Run every step shown in this plan?\n" : "Approve this action?\n") + Data.TaskInfo + "\n\n" + (Data.Conversation.Length > 420 || Data.Conversation.Count(c => c == '\n') > 8 ? "This applies to the entire result shown in the preview." : Data.Conversation), Request.Confirm => "Approve this text?\n" + Live.Text, _ => "Delete this entry?" };
             var pending = Data.PendingApprovalId;
             var draft = AssistantDraft;
             var review = Live;

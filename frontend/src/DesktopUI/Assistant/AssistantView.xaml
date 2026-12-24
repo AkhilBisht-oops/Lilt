@@ -129,6 +129,18 @@
             <TextBlock Text="Source text" Style="{StaticResource Label}"/>
           </DockPanel>
           <TextBox x:Name="SourceText" Text="{Binding ContextText,UpdateSourceTrigger=PropertyChanged}" SelectionChanged="HighlightChanged" AutomationProperties.Name="Source text" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="74" MaxHeight="155" MaxLength="6000" VerticalScrollBarVisibility="Auto" IsReadOnly="{Binding EditingRequest}"/>
+          <Button x:Name="UseSource" Content="Use this source with my request" Command="{Binding Run}" CommandParameter="Ask"
+                  HorizontalAlignment="Left" Margin="0,4,0,6" ToolTip="Review before sharing the text with Gemini">
+            <Button.Style>
+              <Style TargetType="Button" BasedOn="{StaticResource Primary}">
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding Data.OnlineConnected}" Value="False"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                  <DataTrigger Binding="{Binding ContextText}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                  <DataTrigger Binding="{Binding HasPrompt}" Value="False"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </Button.Style>
+          </Button>
           <WrapPanel Visibility="{Binding CanWrite,Converter={StaticResource Bool}}">
             <Button Content="Shorten" Command="{Binding Run}" CommandParameter="Suggest"/>
             <Button Content="Reply" Command="{Binding Run}" CommandParameter="Reply"/>

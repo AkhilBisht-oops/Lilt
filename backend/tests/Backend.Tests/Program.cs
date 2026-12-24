@@ -369,6 +369,7 @@ static partial class Program
             }
             if (args is ["--app-catalog-test"]) { await CatalogChecks(); return; }
             if (args is ["--online-assistant-test"]) { await OnlineChecks(folder); return; }
+            if (args is ["--research-fallback", var assetsRoot]) { await ResearchFallbackChecks(folder, assetsRoot); return; }
             if (args is ["--offline-assistant-test"]) { await OfflineAssistantChecks(folder); return; }
             if (args is ["--offline-writer-examples", var localRoot]) { await OfflineWriterExamples(localRoot); return; }
             if (args is ["--local-agent-test"]) { await LocalAgentChecks(folder); return; }

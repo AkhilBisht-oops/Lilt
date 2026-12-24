@@ -408,12 +408,44 @@ static partial class Program
                     Check(api.Inputs.Count == 3 && offlineVoice.Inserted == 1 && local.Data.OnlineConnected,
                         "ordinary dictation still inserts privately while Assistant is connected");
                     local.ContextText = "";
+                    var screen = new AssistantView { DataContext = local };
+                    window.Content = screen;
+                    const string research = "research the latest AI internship opportunity in India then prepare a professional application letter in Notepad।";
+                    offlineEffects.Done.Clear();
+                    offlineEffects.Drafts.Clear();
+                    await DictateLocal(research);
+                    Check(api.Inputs.Count == 3 && local.CanApprove && local.Data.IsResearchQuery && local.Data.OfflineOnly &&
+                        local.Data.Conversation == "latest AI internship opportunity in India", "voice lookup shows just the query while web is off");
+                    localDialogs.Approve = false;
+                    await local.RunAsync("Authorise");
+                    Check(local.CanApprove && api.Inputs.Count == 3 && offlineEffects.Done.Count == 0, "declining one search leaves apps and network alone");
+                    localDialogs.Approve = true;
+                    api.Write("Dear [company], I am interested in the opportunity.");
+                    await local.RunAsync("Authorise");
+                    Check(api.Inputs.Count == 4 && local.ToolsExpanded && local.Data.CanDeliverReply &&
+                        local.Data.OfflineOnly && offlineEffects.Done.Single().Effect == AssistantEffect.WebSearch &&
+                        offlineEffects.Drafts.Count == 0, "approved once, template and source tools visible together");
+                    local.ContextText = "Public listing for the Data Science internship at Sample Co.";
+                    await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    var useSource = (System.Windows.Controls.Button)screen.FindName("UseSource");
+                    Check(useSource.Visibility == System.Windows.Visibility.Visible && useSource.CommandParameter as string == "Ask",
+                        "visible source continuation uses the existing approval path");
+                    localDialogs.Approve = false;
+                    await local.RunAsync("Ask");
+                    Check(api.Inputs.Count == 4, "declined listing stays on this PC");
+                    localDialogs.Approve = true;
+                    api.Write("Dear Sample Co., I am applying for the Data Science internship.");
+                    await local.RunAsync("Ask");
+                    Check(local.Data.CanDeliverReply && offlineEffects.Drafts.Count == 0 && api.Inputs.Count == 5,
+                        "voice goal retained for a new source preview");
+                    await local.RunAsync("DraftReply");
+                    Check(offlineEffects.Drafts.Single().Contains("Sample Co.") && offlineEffects.Done.Count == 1 &&
+                        offlineVoice.Inserted == 1, "explicit delivery of tailored draft without re-running the lookup or dictation");
+                    local.ContextText = "";
                     await local.RunAsync("ToggleWeb");
                     Check(local.AgentMode.Contains("Gemini connected") && local.AgentMode.Contains("Web actions on"),
                         "connection and independent web status");
-                    var screen = new AssistantView { DataContext = local };
-                    window.Content = screen;
-                    local.Prompt = "Research public transport in Delhi and summarize the results";
+                    local.Prompt = "I need research on public transport in Delhi and a summary of the results";
                     api.Return("observe","",("request_sources","Delhi public transport"));
                     await local.RunAsync("Ask");
                     Check(local.CanApprove && local.Data.IsResearchQuery, "query visible before opening browser");

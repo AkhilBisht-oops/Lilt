@@ -124,7 +124,7 @@ static partial class Program
         await Do(Request.ToggleWeb);
         int at = api.Inputs.Count;
         api.Return("observe","",("request_sources","Public transport report"));
-        await Ask("Research public transport and write a brief in Notepad");
+        await Ask("I need public transport research for a brief in Notepad");
         Check(host.Current.IsResearchQuery && api.Inputs.Count == at + 1 && host.Current.Conversation == "Public transport report" &&
             fx.Done.Count == 0, "pending query only, no browser until approved");
         var stale = new AssistantApproval(host.Current.PendingApprovalId!, current);
@@ -132,7 +132,7 @@ static partial class Program
         try { await Do(Request.Authorise, stale); } catch (InvalidOperationException) { }
         Check(api.Inputs.Count == at + 1 && host.Current.PendingApprovalId == null && fx.Done.Count == 0, "stale approval cannot run");
         api.Return("observe","",("request_sources","Public transport report"));
-        await Ask("Research public transport and write a brief in Notepad");
+        await Ask("I need public transport research for a brief in Notepad");
         await Approve();
         Check(api.Inputs.Count == at + 2 && fx.Done.Single().Effect == AssistantEffect.WebSearch &&
             fx.Done.Single().Text == "https://www.google.com/search?q=Public%20transport%20report" &&
@@ -140,7 +140,7 @@ static partial class Program
             "browser search approval never calls a paid tool or fabricates a brief");
         fx.Done.Clear();
         api.Plan(("compose","42 electric buses entered service."), ("notepad",""));
-        await Ask("Research public transport and write a brief in Notepad", "42 electric buses entered service. https://example.org/report");
+        await Ask("I need public transport research for a brief in Notepad", "42 electric buses entered service. https://example.org/report");
         Check(api.Inputs[^1].Contains("42 electric buses") && host.Current.Findings.Single().Url == "https://example.org/report" &&
             host.Current.PendingApprovalId != null && !host.Current.IsResearchQuery && fx.Drafts.Count == 0,
             "a reviewed source informs the plan and a draft still needs review");
@@ -151,7 +151,7 @@ static partial class Program
         await Ask("Summarize the text", "No links. file:///C:/private https://127.0.0.1/test");
         Check(host.Current.Findings.Count == 0 && fx.Done.Count == 0, "never promote model or nonpublic source links");
         api.Return("observe","",("request_sources","public briefing"));
-        await Ask("Research a public briefing");
+        await Ask("I need a current public briefing");
         await Do(Request.ToggleWeb);
         Check(host.Current.PendingApprovalId == null && host.Current.Findings.Count == 0, "web toggle revokes query");
 

@@ -316,6 +316,13 @@ public sealed partial class Host
                     EditorProject.Matches(words, false);
                 if (!local)
                 {
+                    if (!question && ResearchIntent(words) is { } research)
+                    {
+                        if (string.IsNullOrWhiteSpace(input.Source))
+                            return ReviewResearch(input, research.Browser, research.Topic, research);
+                        if (research.Writing.Length != 0)
+                            return await ResearchDraftAsync(input, research, token);
+                    }
                     if (offlineOnly && !question && (NetworkAction.IsMatch(words) ||
                         CommandStart.IsMatch(words) && DesktopApps.Mentioned(words).Any(IsOnlineApp)))
                         return AssistantError(WebDisabled);

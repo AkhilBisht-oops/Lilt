@@ -47,12 +47,15 @@ Lilt starts locally and displays the active mode above the microphone. The regul
 1. Open **Assistant → Connect Gemini → Get a Gemini key** or visit [Google AI Studio](https://aistudio.google.com/apikey). Create a Gemini API key in a **Free Tier project with billing disabled**. Do not enable billing or add a payment method to use this setup. Lilt cannot determine the billing status of a project from its key.
 2. Use the masked field and choose **Test and connect**. Only a fixed sample is sent for the test. [Gemini 3.1 Flash-Lite pricing](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.1-flash-lite) covers free text generation within the project's quota. Check [your limits](https://aistudio.google.com/rate-limit) in AI Studio. A quota error stops the request. No other model, paid search tool or provider takes over.
 3. Speak once and pause, or type a goal. Try “Use Calculator for 37 times 19, write the project total in Notepad and bring up Documents.” Check amounts and names in generated drafts.
-4. **Web actions off** controls browser and media actions independently. Turn web actions on to open searches and review drafts for online services. Sites can see queries or drafts once opened. Send messages and submit forms yourself.
+4. **Web actions off** controls browser and media actions independently. You can approve a single explicit research query while keeping this setting off. Enable web actions for general browser, media and online service tasks. Sites can see queries or drafts once opened. Send messages and submit forms yourself.
 5. **Clear chat** forgets local chat context. Choose **Online · Gemini connected → Disconnect** or exit from the tray to discard the session key and online planning context. Disconnecting keeps your local chat until you clear it or exit. Reconnect after restarting.
 
 ### Try a task that depends on results
 
-- “Research Delhi Metro airport connections, then write a short travel brief in Notepad.” With **Web actions** enabled, review the proposed query and choose **Open Google search**. Lilt opens results in a browser without using paid search grounding. Copy public text into **Writing tools → Source text** and resend your request. You can include public HTTPS source links. Lilt displays links from the supplied text and does not read private tabs or automatically fetch those pages.
+- “Research the latest AI internships in India, then prepare a professional application letter in Notepad.” Check the search words, then choose **Search once and draft**. Lilt prepares the search preview on this PC without contacting Gemini. Approval opens the Google results page and asks Gemini to prepare a general template from the topic and writing instructions. Web actions stay at their previous setting. The template does not verify a vacancy.
+- To tailor the letter, paste the public posting into **Writing tools → Source text**, choose **Use this source with my request** and approve sharing that text. You can do this directly without opening Google. Check the draft and choose **Open in Notepad** for a new unsaved document. Nothing is sent to an employer.
+- “Research Delhi Metro airport connections, then write a short travel brief in Notepad.” Factual requests wait for public source text. Lilt cannot read the browser's results or automatically fetch supplied links. Paste public details as above. Lilt uses no paid search tool.
+- These writing requests use a text-only Gemini call with a 30-second deadline. On timeout or a connection failure, Lilt can draft from the same material using the installed local assistant. Cancellation, quota errors and rejected responses stop the task. A fallback never repeats the search or launches Notepad.
 - “Calculate 45 times 3 in Calculator. Use the verified result to write a short expense summary in Notepad.” A task that needs an intermediate Windows result can perform one named low-risk action and pass the outcome back for the next decision. Lilt blocks repeated launches of that app in the remaining plan.
 - “Open Paint and remind me in 15 minutes to check the design.” Review the reminder and launch together. Reminders run while Lilt is open.
 
@@ -68,7 +71,7 @@ The Gemini client uses the [generateContent API](https://ai.google.dev/api/gener
 
 Low-risk, named local actions can run directly. Web destinations, clipboard writes, window changes, inferred app choices and attached sources require review before execution. Browser searches open results for you to review. Mail and WhatsApp actions prepare drafts. There is no unrestricted shell, filesystem tool, auto-send or application submission. If the connection fails, disconnect to return to the local Assistant.
 
-The backend test executable accepts `--online-assistant-test` for isolated simulated API checks. Run `--app-catalog-test` to check Windows app discovery locally without launching anything. The Windows desktop suite also covers links from attached text, Assistant speech, source consent and ordinary hotkey insertion while connected. Neither suite needs an API key. To verify a live account, use **Test and connect** in the app.
+The backend test executable accepts `--online-assistant-test` for isolated simulated API checks. Use `--research-fallback` with a profile directory containing the local writing model to simulate a Gemini timeout with synthetic application requests. This check runs the installed local writer and simulates the browser and Notepad. Run `--app-catalog-test` to check Windows app discovery locally without launching anything. The Windows desktop suite also covers links from attached text, Assistant speech, source consent and ordinary hotkey insertion while connected. Neither suite needs an API key. To verify a live account, use **Test and connect** in the app.
 
 ## Local agent in Assistant
 
@@ -101,6 +104,7 @@ From the repository root after a Release build, run the following with the local
 $tests = 'backend\tests\Backend.Tests\bin\Release\net10.0-windows\Backend.Tests.dll'
 dotnet $tests --offline-assistant-test
 dotnet $tests --offline-writer-examples 'D:\Lilt\.local\profile'
+dotnet $tests --research-fallback 'D:\Lilt\.local\profile'
 dotnet $tests --local-agent-test
 dotnet $tests --agent-examples 'D:\Lilt\.local\profile'
 ```

@@ -144,7 +144,9 @@ public sealed partial class Host : IPresentationHost, IDisposable
             Chat = chat.AsEnumerable().Reverse().ToArray(),
             TaskInfo = taskDetail,
             TaskPercent = executing != null ? progress : drafting == null ? null : 0,
-            ApprovalLabel = pendingResearch != null ? "Open Google search" : pendingPlan?.Application != null ? "Fill reviewed fields" :
+            ApprovalLabel = pendingResearch != null ?
+                (pendingResearch.Goal?.Template == true ? "Search once and draft" : offlineOnly ? "Allow one search" : "Open Google search") :
+                pendingPlan?.Application != null ? "Fill reviewed fields" :
                 pendingPlan?.Steps.Any(s => s.Step.Name is ServiceOrder.Mail or ServiceOrder.Chat) == true ? "Open draft" :
                 pendingPlan != null ? "Run plan" : proposal?.Effect switch
             {
